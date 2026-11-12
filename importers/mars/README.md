@@ -44,20 +44,28 @@ importer refuses, since it doesn't correct clock offsets yet.
   accelerometer to the gyro timestamps. The magnetometer columns are ignored.
 - **Trimming**: frames outside the IMU time range are dropped (typically one
   at the start), and the number is reported.
-- **Not used**: GPS files, MARS's focal length estimate (`fx`, `fy`).
+- **Not used**: GPS files (recording location is a privacy decision; add it
+  when needed), MARS's focal length estimate (`fx`, `fy`).
 
-## recording.yaml fields
+## What ends up in the dataset
 
-Besides the common fields:
-
-- `camera.rolling_shutter_readout_s`: median `Frame readout time` (Camera2
-  `SENSOR_ROLLING_SHUTTER_SKEW`)
-- `camera.exposure_s`, `camera.iso`: min / median / max
-- `camera.focus_locked`: autofocus off for the whole recording
-- `recorder_details`: camera IDs, sensor orientation, pixel array size,
-  camera output size, and the texture transform MARS used to render frames
-  into the video (relates image axes to sensor axes)
-- `conversion.frames_dropped_without_imu`
+- `/camera/image_raw`, `/imu/data_raw`, and `/camera/frame_metadata` (exposure,
+  rolling-shutter readout, ISO and focus distance of every frame, from
+  `movie_metadata.csv`).
+- `recording.yaml`:
+  - `camera.facing`, `camera.id` (logical and physical Camera2 IDs),
+    `camera.timestamp_refers_to: start_of_exposure` (MARS uses Camera2
+    `SENSOR_TIMESTAMP`), `camera.rolling_shutter_readout_s` (median per-frame
+    value).
+  - `imu.bias_corrected: true`: MARS records Android's bias-corrected
+    `TYPE_GYROSCOPE` / `TYPE_ACCELEROMETER`.
+  - No `camera.device` intrinsics: MARS's `fx`/`fy` is either the factory
+    value at full sensor resolution or an estimate for the video, and the
+    files don't say which. Principal point and distortion aren't recorded.
+  - `extra.mars`: original recording name, camera timestamp source, pixel
+    array and camera output size, sensor orientation, the texture transform
+    MARS used to render frames into the video (relates image axes to sensor
+    axes), and the number of frames dropped for lack of IMU data.
 
 ## Tests
 

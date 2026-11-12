@@ -1,4 +1,4 @@
-"""Check a dataset for problems that would break calibration or VIO.
+"""Check a dataset for problems that would break calibration or odometry.
 
 Works on any dataset in the project format, whichever recorder or importer
 produced it. Run it as ``check-dataset <dataset-dir>``. The exit code is 1 if
@@ -18,15 +18,15 @@ from ruamel.yaml import YAML
 
 from vamr_dataset.format import (
     BAG_DIR,
-    FORMAT_NAME,
-    FORMAT_VERSION,
+    FRAME_METADATA_TOPIC,
+    GPS_TOPIC,
     IMAGE_ENCODING,
-    IMAGE_MSGTYPE,
     IMAGE_TOPIC,
-    IMU_MSGTYPE,
     IMU_TOPIC,
     METADATA_FILE,
+    TOPIC_TYPES,
 )
+from vamr_dataset.recording import validate_recording
 from vamr_dataset.writer import TYPESTORE
 
 # Thresholds. Rates are medians over the whole recording.
@@ -76,12 +76,11 @@ def _check_stream(
     dt = np.diff(t_ns)
     bad = int(np.sum(dt <= 0))
     if bad:
-        report.errors.append(
-            f"{name}: timestamps not strictly increasing ({bad} times)"
-        )
-    median = float(np.median(dt[dt > 0])) if np.any(dt > 0) else 0.0
-    if median <= 0:
+        report.errors.append(f"{name}: timestamps not strictly increasing ({bad} times)")
+    positive = dt[dt > 0]
+    if not len(positive):
         return None
+    median = float(np.median(positive))
     rate = 1e9 / median
     gaps = dt > gap_factor * median
     report.info.append(
@@ -101,62 +100,78 @@ def check_dataset(path: Path | str) -> Report:
     path = Path(path)
     report = Report()
 
+    recording: dict = {}
     meta_file = path / METADATA_FILE
     if not meta_file.is_file():
         report.errors.append(f"missing {METADATA_FILE}")
     else:
-        meta = YAML(typ="safe").load(meta_file.read_text()) or {}
-        if meta.get("format") != FORMAT_NAME:
-            report.errors.append(
-                f"{METADATA_FILE}: format is {meta.get('format')!r}, "
-                f"expected {FORMAT_NAME!r}"
-            )
-        elif meta.get("format_version") != FORMAT_VERSION:
-            report.errors.append(
-                f"{METADATA_FILE}: format_version is {meta.get('format_version')!r}, "
-                f"this checker understands {FORMAT_VERSION}"
-            )
+        doc = YAML(typ="safe").load(meta_file.read_text())
+        problems = validate_recording(doc)
+        report.errors += [f"{METADATA_FILE}: {p}" for p in problems]
+        if not problems:
+            recording = doc
 
     bag = path / BAG_DIR
     if not bag.is_dir():
         report.errors.append(f"missing bag directory {BAG_DIR}/")
         return report
 
-    expected = {IMAGE_TOPIC: IMAGE_MSGTYPE, IMU_TOPIC: IMU_MSGTYPE}
     image_t: list[int] = []
+    sizes: set[tuple[int, int]] = set()
+    encodings: set[str] = set()
     imu_t: list[int] = []
     accel: list[tuple[float, float, float]] = []
     gyro: list[tuple[float, float, float]] = []
-    sizes: set[tuple[int, int]] = set()
-    encodings: set[str] = set()
+    meta_t: list[int] = []
+    exposures: list[float] = []
+    gps: list[tuple[float, float]] = []
+    stamp_offsets: list[int] = []  # bag receive time - header.stamp
 
     with Reader(bag) as reader:
         topics = {c.topic: c.msgtype for c in reader.connections}
-        for topic, msgtype in expected.items():
-            if topic not in topics:
-                report.errors.append(f"bag has no {topic} topic")
-            elif topics[topic] != msgtype:
-                report.errors.append(
-                    f"{topic} has type {topics[topic]}, expected {msgtype}"
-                )
-        conns = [
-            c
-            for c in reader.connections
-            if c.topic in expected and c.msgtype == expected[c.topic]
-        ]
-        for conn, _, raw in reader.messages(connections=conns):
+        if IMAGE_TOPIC not in topics:
+            report.errors.append(f"bag has no {IMAGE_TOPIC} topic")
+        for topic, msgtype in topics.items():
+            expected = TOPIC_TYPES.get(topic)
+            if expected is None:
+                report.warnings.append(f"unknown topic {topic} ({msgtype}), ignored")
+            elif msgtype != expected:
+                report.errors.append(f"{topic} has type {msgtype}, expected {expected}")
+        conns = [c for c in reader.connections if TOPIC_TYPES.get(c.topic) == c.msgtype]
+        for conn, bag_t, raw in reader.messages(connections=conns):
             msg = TYPESTORE.deserialize_cdr(raw, conn.msgtype)
+            t = _stamp_ns(msg.header)
+            stamp_offsets.append(bag_t - t)
             if conn.topic == IMAGE_TOPIC:
-                image_t.append(_stamp_ns(msg.header))
+                image_t.append(t)
                 sizes.add((msg.width, msg.height))
                 encodings.add(msg.encoding)
-            else:
-                imu_t.append(_stamp_ns(msg.header))
-                a = msg.linear_acceleration
-                g = msg.angular_velocity
+            elif conn.topic == IMU_TOPIC:
+                imu_t.append(t)
+                a, g = msg.linear_acceleration, msg.angular_velocity
                 accel.append((a.x, a.y, a.z))
                 gyro.append((g.x, g.y, g.z))
+            elif conn.topic == FRAME_METADATA_TOPIC:
+                meta_t.append(t)
+                exposures.append(msg.exposure_time_s)
+            elif conn.topic == GPS_TOPIC:
+                gps.append((msg.latitude, msg.longitude))
 
+    # Playback tools (ros2 bag play) schedule by receive time, odometry uses
+    # header.stamp; the format asks for both to be equal. Live recordings
+    # (ros2 bag record) differ by the transport delay, hence only a warning.
+    offsets = np.array(stamp_offsets, dtype=np.int64)
+    off = offsets != 0
+    if off.any():
+        worst = int(np.abs(offsets).max())
+        report.warnings.append(
+            f"{int(off.sum())} message(s) have a bag receive time different from "
+            f"header.stamp (up to {worst / 1e6:.1f} ms); replaying by bag time "
+            f"shifts them against each other"
+        )
+
+    # Images. Messages are read in receive-time order; check the header stamps.
+    image_ns = np.array(image_t, dtype=np.int64)
     if encodings - {IMAGE_ENCODING}:
         report.errors.append(
             f"{IMAGE_TOPIC}: encoding {sorted(encodings)}, expected {IMAGE_ENCODING}"
@@ -166,18 +181,29 @@ def check_dataset(path: Path | str) -> Report:
     elif sizes:
         (w, h) = next(iter(sizes))
         report.info.append(f"{IMAGE_TOPIC}: {w}x{h} {IMAGE_ENCODING}")
-
-    # Messages are read in receive-time order; check the header stamps.
-    image_ns = np.array(image_t, dtype=np.int64)
-    imu_ns = np.array(imu_t, dtype=np.int64)
+        declared = recording.get("camera", {}).get("image_size")
+        if declared is not None and tuple(declared) != (w, h):
+            report.errors.append(
+                f"{METADATA_FILE}: camera.image_size is {declared} but the images "
+                f"are {[w, h]}"
+            )
     if IMAGE_TOPIC in topics:
         cam_rate = _check_stream(report, IMAGE_TOPIC, image_ns, CAMERA_GAP_FACTOR)
         if cam_rate is not None and cam_rate < MIN_CAMERA_RATE_HZ:
             report.warnings.append(
-                f"{IMAGE_TOPIC}: {cam_rate:.1f} Hz is low for VIO "
+                f"{IMAGE_TOPIC}: {cam_rate:.1f} Hz is low for odometry "
                 f"(expected at least {MIN_CAMERA_RATE_HZ:g} Hz)"
             )
-    if IMU_TOPIC in topics:
+
+    # IMU (optional).
+    imu_ns = np.array(imu_t, dtype=np.int64)
+    if IMU_TOPIC not in topics:
+        report.info.append("no IMU data: visual odometry only")
+        if "imu" in recording:
+            report.warnings.append(
+                f"{METADATA_FILE} has an imu section but the bag has no {IMU_TOPIC}"
+            )
+    else:
         imu_rate = _check_stream(report, IMU_TOPIC, imu_ns, IMU_GAP_FACTOR)
         if imu_rate is not None:
             if imu_rate < MIN_IMU_RATE_HZ:
@@ -190,44 +216,71 @@ def check_dataset(path: Path | str) -> Report:
                     f"{IMU_TOPIC}: {imu_rate:.1f} Hz is low; "
                     f"{GOOD_IMU_RATE_HZ:g} Hz or more is recommended"
                 )
-
-    if len(image_ns) and len(imu_ns):
-        before = int(np.sum(image_ns < imu_ns.min()))
-        after = int(np.sum(image_ns > imu_ns.max()))
-        if before or after:
+        if len(image_ns) and len(imu_ns):
+            before = int(np.sum(image_ns < imu_ns.min()))
+            after = int(np.sum(image_ns > imu_ns.max()))
+            if before or after:
+                report.errors.append(
+                    f"IMU data doesn't cover all images: {before} image(s) before "
+                    f"the first IMU sample, {after} after the last"
+                )
+        accel_arr = np.array(accel, dtype=np.float64).reshape(-1, 3)
+        gyro_arr = np.array(gyro, dtype=np.float64).reshape(-1, 3)
+        finite = np.isfinite(accel_arr).all(axis=1) & np.isfinite(gyro_arr).all(axis=1)
+        if not finite.all():
             report.errors.append(
-                f"IMU data doesn't cover all frames: {before} frame(s) before the "
-                f"first IMU sample, {after} after the last"
+                f"{IMU_TOPIC}: {int((~finite).sum())} sample(s) contain NaN or "
+                f"infinite values"
             )
-        overlap = min(image_ns.max(), imu_ns.max()) - max(image_ns.min(), imu_ns.min())
-        if overlap <= 0:
-            report.errors.append("camera and IMU time ranges don't overlap")
+        if finite.any():
+            mag = float(np.mean(np.linalg.norm(accel_arr[finite], axis=1)))
+            report.info.append(f"{IMU_TOPIC}: mean |accel| {mag:.2f} m/s^2")
+            if abs(mag - GRAVITY) > GRAVITY_TOLERANCE:
+                report.warnings.append(
+                    f"{IMU_TOPIC}: mean accelerometer magnitude {mag:.2f} m/s^2 is "
+                    f"far from gravity ({GRAVITY} m/s^2); check units or that "
+                    f"gravity is included"
+                )
 
-    accel_arr = np.array(accel, dtype=np.float64).reshape(-1, 3)
-    gyro_arr = np.array(gyro, dtype=np.float64).reshape(-1, 3)
-    finite = np.isfinite(accel_arr).all(axis=1) & np.isfinite(gyro_arr).all(axis=1)
-    if not finite.all():
-        report.errors.append(
-            f"{IMU_TOPIC}: {int((~finite).sum())} sample(s) contain NaN or "
-            f"infinite values"
-        )
-    if finite.any():
-        mag = float(np.mean(np.linalg.norm(accel_arr[finite], axis=1)))
-        report.info.append(f"{IMU_TOPIC}: mean |accel| {mag:.2f} m/s^2")
-        if abs(mag - GRAVITY) > GRAVITY_TOLERANCE:
-            report.warnings.append(
-                f"{IMU_TOPIC}: mean accelerometer magnitude {mag:.2f} m/s^2 is far "
-                f"from gravity ({GRAVITY} m/s^2); check units or that gravity is "
-                f"included"
+    # Frame metadata (optional): one per image, matched by stamp.
+    if FRAME_METADATA_TOPIC in topics:
+        image_set = set(image_t)
+        unmatched = sum(1 for t in meta_t if t not in image_set)
+        if unmatched:
+            report.errors.append(
+                f"{FRAME_METADATA_TOPIC}: {unmatched} message(s) have no image "
+                f"with the same stamp"
             )
+        missing = len(image_set - set(meta_t))
+        if missing:
+            report.warnings.append(
+                f"{FRAME_METADATA_TOPIC}: {missing} image(s) have no metadata"
+            )
+        exp = np.array(exposures, dtype=np.float64)
+        exp = exp[np.isfinite(exp)]
+        if len(exp):
+            report.info.append(
+                f"{FRAME_METADATA_TOPIC}: {len(meta_t)} messages, exposure "
+                f"{exp.min() * 1e3:.1f}-{exp.max() * 1e3:.1f} ms"
+            )
+            if exp.max() > 0.015:
+                report.warnings.append(
+                    f"{FRAME_METADATA_TOPIC}: exposure up to {exp.max() * 1e3:.0f} "
+                    f"ms; long exposures blur images when the phone moves"
+                )
+
+    # GPS (optional).
+    if GPS_TOPIC in topics:
+        bad = [p for p in gps if not (-90 <= p[0] <= 90 and -180 <= p[1] <= 180)]
+        if bad:
+            report.errors.append(f"{GPS_TOPIC}: {len(bad)} fix(es) out of range")
+        report.info.append(f"{GPS_TOPIC}: {len(gps)} fixes")
 
     return report
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Check a camera + IMU dataset for problems."
-    )
+    parser = argparse.ArgumentParser(description="Check a dataset for problems.")
     parser.add_argument("dataset", type=Path, help="dataset directory")
     args = parser.parse_args(argv)
     print(f"Checking {args.dataset}")

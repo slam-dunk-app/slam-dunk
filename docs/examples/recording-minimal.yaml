@@ -1,0 +1,7 @@
+# The least a recording can contain: images only (visual odometry), no
+# camera information beyond the image size.
+format: vamr-dataset
+format_version: 2
+
+camera:
+  image_size: [640, 480]

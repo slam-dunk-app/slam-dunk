@@ -4,7 +4,7 @@ import pytest
 from conftest import T0_NS, Spec, frame_level
 from rosbags.rosbag2 import Reader
 from ruamel.yaml import YAML
-from vamr_dataset import BAG_DIR, IMAGE_TOPIC, IMU_TOPIC, METADATA_FILE
+from vamr_dataset import BAG_DIR, FRAME_METADATA_TOPIC, IMAGE_TOPIC, IMU_TOPIC, METADATA_FILE
 from vamr_dataset.check import check_dataset
 from vamr_dataset.writer import TYPESTORE
 
@@ -14,7 +14,7 @@ from mars_importer.recording import parse_seconds_ns
 
 
 def read_bag(dataset):
-    images, imu, bag_times = [], [], []
+    images, imu, bag_times, metadata = [], [], [], []
     with Reader(dataset / BAG_DIR) as reader:
         for conn, t, raw in reader.messages():
             msg = TYPESTORE.deserialize_cdr(raw, conn.msgtype)
@@ -23,10 +23,12 @@ def read_bag(dataset):
             bag_times.append(t)
             if conn.topic == IMAGE_TOPIC:
                 images.append((stamp, msg.data.reshape(msg.height, msg.width)))
+            elif conn.topic == FRAME_METADATA_TOPIC:
+                metadata.append((stamp, msg))
             else:
                 assert conn.topic == IMU_TOPIC
                 imu.append((stamp, msg))
-    return images, imu, bag_times
+    return images, imu, bag_times, metadata
 
 
 def test_parse_seconds_ns():
@@ -45,7 +47,7 @@ def test_converts_frames_imu_and_metadata(make_recording, tmp_path):
     spec = Spec()
     assert result.frames_written == spec.n_frames
     assert result.frames_dropped_no_imu == 0
-    images, imu, bag_times = read_bag(out)
+    images, imu, bag_times, metadata = read_bag(out)
 
     # Exact ns timestamps from movie_metadata.csv, not the us-truncated ones.
     assert [t for t, _ in images] == spec.frame_ns()
@@ -63,10 +65,25 @@ def test_converts_frames_imu_and_metadata(make_recording, tmp_path):
     assert bag_times == sorted(bag_times)
 
     meta = YAML(typ="safe").load((out / METADATA_FILE).read_text())
-    assert meta["image_size"] == {"width": 64, "height": 48}
-    assert meta["camera"]["rolling_shutter_readout_s"] == pytest.approx(0.01801098)
-    assert meta["camera"]["focus_locked"] is True
-    assert meta["recorder_details"]["physical_camera_id"] == 3
+    assert meta["format_version"] == 2
+    cam = meta["camera"]
+    assert cam["image_size"] == [64, 48]
+    assert cam["facing"] == "back"
+    assert cam["id"] == "logical 0, physical 3"
+    assert cam["timestamp_refers_to"] == "start_of_exposure"
+    assert cam["rolling_shutter_readout_s"] == pytest.approx(0.01801098)
+    assert "device" not in cam and "calibration" not in cam
+    assert meta["imu"] == {"bias_corrected": True}
+    assert meta["extra"]["mars"]["sensor_orientation_deg"] == 90
+    assert meta["extra"]["mars"]["frames_dropped_without_imu"] == 0
+
+    # One frame metadata message per image, same stamp, values from the CSV.
+    assert [t for t, _ in metadata] == [t for t, _ in images]
+    first = metadata[0][1]
+    assert first.exposure_time_s == pytest.approx(0.010)
+    assert first.rolling_shutter_readout_s == pytest.approx(0.01801098)
+    assert first.iso == 200
+    assert first.focus_distance_diopters == 0.0
 
     report = check_dataset(out)
     assert report.ok, report.format()
@@ -80,7 +97,7 @@ def test_drops_frames_outside_imu_range(make_recording, tmp_path):
     out = tmp_path / "dataset"
     result = convert(rec, out, log=lambda s: None)
     assert result.frames_dropped_no_imu == 3
-    images, _, _ = read_bag(out)
+    images, _, _, _ = read_bag(out)
     assert [t for t, _ in images] == frames[2:-1]
     assert abs(float(images[0][1].mean()) - frame_level(2)) < 4
     assert check_dataset(out).ok

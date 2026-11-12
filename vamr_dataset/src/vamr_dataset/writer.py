@@ -1,15 +1,16 @@
-"""Write a dataset: a rosbag2 with camera and IMU topics plus recording.yaml."""
+"""Write a dataset: a rosbag2 plus recording.yaml. See docs/dataset-format.md."""
 
 from __future__ import annotations
 
+import copy
 import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-from rosbags.rosbag2 import StoragePlugin, Writer
-from rosbags.typesys import Stores, get_typestore
+from rosbags.rosbag2 import CompressionFormat, CompressionMode, StoragePlugin, Writer
+from rosbags.typesys import Stores, get_types_from_msg, get_typestore
 from ruamel.yaml import YAML
 
 from vamr_dataset.format import (
@@ -17,6 +18,12 @@ from vamr_dataset.format import (
     CAMERA_FRAME_ID,
     FORMAT_NAME,
     FORMAT_VERSION,
+    FRAME_METADATA_MSG,
+    FRAME_METADATA_MSGTYPE,
+    FRAME_METADATA_TOPIC,
+    GPS_FRAME_ID,
+    GPS_MSGTYPE,
+    GPS_TOPIC,
     IMAGE_ENCODING,
     IMAGE_MSGTYPE,
     IMAGE_TOPIC,
@@ -25,9 +32,11 @@ from vamr_dataset.format import (
     IMU_TOPIC,
     METADATA_FILE,
 )
+from vamr_dataset.recording import RecordingError, validate_recording
 
-# sensor_msgs/Image and sensor_msgs/Imu are identical across ROS 2 releases.
+# Standard messages are identical across ROS 2 releases; add our own type.
 TYPESTORE = get_typestore(Stores.ROS2_HUMBLE)
+TYPESTORE.register(get_types_from_msg(FRAME_METADATA_MSG, FRAME_METADATA_MSGTYPE))
 
 _Time = TYPESTORE.types["builtin_interfaces/msg/Time"]
 _Header = TYPESTORE.types["std_msgs/msg/Header"]
@@ -35,11 +44,15 @@ _Image = TYPESTORE.types[IMAGE_MSGTYPE]
 _Imu = TYPESTORE.types[IMU_MSGTYPE]
 _Vector3 = TYPESTORE.types["geometry_msgs/msg/Vector3"]
 _Quaternion = TYPESTORE.types["geometry_msgs/msg/Quaternion"]
+_FrameMetadata = TYPESTORE.types[FRAME_METADATA_MSGTYPE]
+_NavSatFix = TYPESTORE.types[GPS_MSGTYPE]
+_NavSatStatus = TYPESTORE.types["sensor_msgs/msg/NavSatStatus"]
 
-# Covariances are unknown (all zeros). orientation_covariance[0] = -1 marks
-# the orientation as not provided, per the sensor_msgs/Imu convention.
+# Covariances are unknown (zeros). orientation_covariance[0] = -1 marks the
+# orientation as not provided, per the sensor_msgs/Imu convention.
 _ZERO_COV = np.zeros(9, dtype=np.float64)
 _NO_ORIENTATION_COV = np.array([-1.0] + [0.0] * 8, dtype=np.float64)
+_NAN = float("nan")
 
 
 def _header(t_ns: int, frame_id: str) -> Any:
@@ -50,33 +63,44 @@ def _header(t_ns: int, frame_id: str) -> Any:
 class DatasetWriter:
     """Writes one dataset directory.
 
-    Messages are stamped with the sensor timestamp, both in the message header
-    and as the bag's receive time. Write them in increasing time order across
-    both topics so that tools replaying the bag see the true interleaving.
+    `recording` is the content of recording.yaml without `format` and
+    `format_version`. `camera.image_size` may be left out; it's filled in from
+    the images. Topics appear in the bag only if something was written to
+    them. Write messages in timestamp order across all topics.
+
+    Everything is written to a temporary directory next to `out_dir` and moved
+    into place when the block ends without error, so an existing dataset (with
+    overwrite=True) survives a failed conversion.
 
     Usage::
 
-        with DatasetWriter(out_dir, metadata) as w:
+        with DatasetWriter(out_dir, {"camera": {"facing": "back"}}) as w:
             w.add_imu(t_ns, gyro_xyz, accel_xyz)
             w.add_image(t_ns, gray_image)
+            w.add_frame_metadata(t_ns, exposure_time_s=0.01)
     """
 
     def __init__(
         self,
         out_dir: Path | str,
-        metadata: dict[str, Any],
+        recording: dict[str, Any],
         *,
         overwrite: bool = False,
     ) -> None:
         self.out_dir = Path(out_dir)
-        self.metadata = metadata
         self.overwrite = overwrite
+        self.recording = copy.deepcopy(recording)
+        self.recording.setdefault("camera", {})
+        # Validate now, before any data is written (image_size may come later).
+        probe = {"format": FORMAT_NAME, "format_version": FORMAT_VERSION, **self.recording}
+        probe["camera"] = {"image_size": [1, 1], **probe["camera"]}
+        problems = validate_recording(probe)
+        if problems:
+            raise RecordingError("; ".join(problems))
         if self.out_dir.exists() and not overwrite:
             raise FileExistsError(
                 f"{self.out_dir} already exists (pass overwrite=True to replace it)"
             )
-        # Write into a temporary sibling and only move it into place once
-        # complete, so an existing dataset survives a failed conversion.
         self.out_dir.parent.mkdir(parents=True, exist_ok=True)
         self._tmp_dir = Path(
             tempfile.mkdtemp(prefix=f".{self.out_dir.name}.", dir=self.out_dir.parent)
@@ -84,20 +108,13 @@ class DatasetWriter:
         self._writer = Writer(
             self._tmp_dir / BAG_DIR, version=8, storage_plugin=StoragePlugin.MCAP
         )
-        self._image_conn = None
-        self._imu_conn = None
-        self.image_count = 0
-        self.imu_count = 0
+        self._writer.set_compression(CompressionMode.STORAGE, CompressionFormat.ZSTD)
+        self._conns: dict[str, Any] = {}
+        self.counts: dict[str, int] = {}
         self.image_size: tuple[int, int] | None = None  # (width, height)
 
     def __enter__(self) -> DatasetWriter:
         self._writer.open()
-        self._image_conn = self._writer.add_connection(
-            IMAGE_TOPIC, IMAGE_MSGTYPE, typestore=TYPESTORE
-        )
-        self._imu_conn = self._writer.add_connection(
-            IMU_TOPIC, IMU_MSGTYPE, typestore=TYPESTORE
-        )
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
@@ -110,26 +127,16 @@ class DatasetWriter:
             # Leaves nothing behind on failure; a no-op after a successful move.
             shutil.rmtree(self._tmp_dir, ignore_errors=True)
 
-    def _move_into_place(self) -> None:
-        if not self.out_dir.exists():
-            self._tmp_dir.rename(self.out_dir)
-            return
-        if not self.overwrite:
-            raise FileExistsError(f"{self.out_dir} appeared while writing")
-        backup = Path(
-            tempfile.mkdtemp(prefix=f".{self.out_dir.name}.old.", dir=self.out_dir.parent)
-        )
-        backup.rmdir()
-        self.out_dir.rename(backup)
-        try:
-            self._tmp_dir.rename(self.out_dir)
-        except BaseException:
-            backup.rename(self.out_dir)
-            raise
-        shutil.rmtree(backup, ignore_errors=True)
+    def _write(self, topic: str, msgtype: str, t_ns: int, msg: Any) -> None:
+        conn = self._conns.get(topic)
+        if conn is None:
+            conn = self._writer.add_connection(topic, msgtype, typestore=TYPESTORE)
+            self._conns[topic] = conn
+        self._writer.write(conn, int(t_ns), TYPESTORE.serialize_cdr(msg, msgtype))
+        self.counts[topic] = self.counts.get(topic, 0) + 1
 
     def add_image(self, t_ns: int, gray: np.ndarray) -> None:
-        """Add one 8-bit grayscale frame (height x width)."""
+        """Add one 8-bit grayscale image (height x width)."""
         if gray.dtype != np.uint8 or gray.ndim != 2:
             raise ValueError("expected a 2-D uint8 grayscale image")
         height, width = gray.shape
@@ -148,43 +155,109 @@ class DatasetWriter:
             step=width,
             data=np.ascontiguousarray(gray).reshape(-1),
         )
-        self._writer.write(
-            self._image_conn, int(t_ns), TYPESTORE.serialize_cdr(msg, IMAGE_MSGTYPE)
-        )
-        self.image_count += 1
+        self._write(IMAGE_TOPIC, IMAGE_MSGTYPE, t_ns, msg)
 
     def add_imu(self, t_ns: int, gyro: Any, accel: Any) -> None:
-        """Add one IMU sample: gyro in rad/s, accel in m/s^2, sensor axes."""
+        """Add one IMU sample: gyro in rad/s, accel in m/s^2, IMU axes."""
         msg = _Imu(
             header=_header(t_ns, IMU_FRAME_ID),
             orientation=_Quaternion(x=0.0, y=0.0, z=0.0, w=1.0),
             orientation_covariance=_NO_ORIENTATION_COV,
-            angular_velocity=_Vector3(
-                x=float(gyro[0]), y=float(gyro[1]), z=float(gyro[2])
-            ),
+            angular_velocity=_Vector3(x=float(gyro[0]), y=float(gyro[1]), z=float(gyro[2])),
             angular_velocity_covariance=_ZERO_COV,
             linear_acceleration=_Vector3(
                 x=float(accel[0]), y=float(accel[1]), z=float(accel[2])
             ),
             linear_acceleration_covariance=_ZERO_COV,
         )
-        self._writer.write(
-            self._imu_conn, int(t_ns), TYPESTORE.serialize_cdr(msg, IMU_MSGTYPE)
+        self._write(IMU_TOPIC, IMU_MSGTYPE, t_ns, msg)
+
+    def add_frame_metadata(
+        self,
+        t_ns: int,
+        *,
+        exposure_time_s: float = _NAN,
+        rolling_shutter_readout_s: float = _NAN,
+        iso: float = _NAN,
+        focus_distance_diopters: float = _NAN,
+    ) -> None:
+        """Add the metadata of the image with timestamp t_ns. Unknown: NaN."""
+        msg = _FrameMetadata(
+            header=_header(t_ns, CAMERA_FRAME_ID),
+            exposure_time_s=float(exposure_time_s),
+            rolling_shutter_readout_s=float(rolling_shutter_readout_s),
+            iso=float(iso),
+            focus_distance_diopters=float(focus_distance_diopters),
         )
-        self.imu_count += 1
+        self._write(FRAME_METADATA_TOPIC, FRAME_METADATA_MSGTYPE, t_ns, msg)
+
+    def add_gps(
+        self,
+        t_ns: int,
+        latitude: float,
+        longitude: float,
+        altitude: float = _NAN,
+        *,
+        status: int = 0,
+        position_covariance: Any = None,
+    ) -> None:
+        """Add one GPS fix (degrees, metres above the WGS84 ellipsoid).
+
+        status: NavSatStatus (-1 no fix, 0 fix, 1 SBAS, 2 GBAS).
+        position_covariance: 3x3 in m^2 (east, north, up), or None if unknown.
+        """
+        cov = (
+            np.zeros(9)
+            if position_covariance is None
+            else np.asarray(position_covariance, dtype=np.float64).reshape(9)
+        )
+        msg = _NavSatFix(
+            header=_header(t_ns, GPS_FRAME_ID),
+            status=_NavSatStatus(status=int(status), service=1),  # 1 = GPS
+            latitude=float(latitude),
+            longitude=float(longitude),
+            altitude=float(altitude),
+            position_covariance=cov,
+            position_covariance_type=0 if position_covariance is None else 3,
+        )
+        self._write(GPS_TOPIC, GPS_MSGTYPE, t_ns, msg)
 
     def _write_metadata(self) -> None:
-        doc: dict[str, Any] = {
-            "format": FORMAT_NAME,
-            "format_version": FORMAT_VERSION,
-        }
+        doc: dict[str, Any] = {"format": FORMAT_NAME, "format_version": FORMAT_VERSION}
+        doc.update(copy.deepcopy(self.recording))
+        camera = doc["camera"]
         if self.image_size is not None:
-            doc["image_size"] = {
-                "width": self.image_size[0],
-                "height": self.image_size[1],
-            }
-        doc.update(self.metadata)
+            given = camera.get("image_size")
+            if given is not None and tuple(given) != self.image_size:
+                raise RecordingError(
+                    f"camera.image_size is {given} but the images are "
+                    f"{list(self.image_size)}"
+                )
+            camera["image_size"] = list(self.image_size)
+        # Keep image_size first for readability.
+        doc["camera"] = {"image_size": camera.pop("image_size", None), **camera}
+        problems = validate_recording(doc)
+        if problems:
+            raise RecordingError("; ".join(problems))
         yaml = YAML()
-        yaml.default_flow_style = False
+        yaml.default_flow_style = None
         with open(self._tmp_dir / METADATA_FILE, "w") as f:
             yaml.dump(doc, f)
+
+    def _move_into_place(self) -> None:
+        if not self.out_dir.exists():
+            self._tmp_dir.rename(self.out_dir)
+            return
+        if not self.overwrite:
+            raise FileExistsError(f"{self.out_dir} appeared while writing")
+        backup = Path(
+            tempfile.mkdtemp(prefix=f".{self.out_dir.name}.old.", dir=self.out_dir.parent)
+        )
+        backup.rmdir()
+        self.out_dir.rename(backup)
+        try:
+            self._tmp_dir.rename(self.out_dir)
+        except BaseException:
+            backup.rename(self.out_dir)
+            raise
+        shutil.rmtree(backup, ignore_errors=True)

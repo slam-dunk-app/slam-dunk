@@ -44,6 +44,7 @@ EXPOSURE_COL = "Exposure time[nanosec]"
 READOUT_COL = "Frame readout time[nanosec]"
 ISO_COL = "ISO"
 AF_MODE_COL = "AF mode"
+FOCUS_COL = "Focus distance"  # Camera2 LENS_FOCUS_DISTANCE, diopters; optional
 # Copied into the dataset metadata as-is when present.
 CAMERA_INFO_COLS = {
     "Logical camera ID": "logical_camera_id",
@@ -108,6 +109,7 @@ class MarsRecording:
     iso: np.ndarray  # (F,)
     readout_ns: np.ndarray  # (F,) rolling-shutter skew per encoded frame
     af_mode: np.ndarray  # (F,)
+    focus_diopters: np.ndarray  # (F,), NaN where unknown
     camera_info: dict = field(default_factory=dict)
     texture_transform: list[float] | None = None
     notes: list[str] = field(default_factory=list)
@@ -160,7 +162,8 @@ class MarsRecording:
         ft_path = path / "frame_timestamps.txt"
         ft_header, ft_rows = _read_csv(ft_path)
         ft_idx = _require_cols(ft_path, ft_header, (FRAME_TIME_COL,))[FRAME_TIME_COL]
-        frame_ns, exposure, iso, readout, af = [], [], [], [], []
+        focus_idx = header.index(FOCUS_COL) if FOCUS_COL in header else None
+        frame_ns, exposure, iso, readout, af, focus = [], [], [], [], [], []
         unmatched = 0
         for r in ft_rows:
             t = parse_seconds_ns(r[ft_idx])
@@ -172,12 +175,14 @@ class MarsRecording:
                 iso.append(np.nan)
                 readout.append(np.nan)
                 af.append(np.nan)
+                focus.append(np.nan)
             else:
                 frame_ns.append(parse_seconds_ns(m[idx[TIME_COL]]))
-                exposure.append(_number(m[idx[EXPOSURE_COL]]))
-                iso.append(_number(m[idx[ISO_COL]]))
-                readout.append(_number(m[idx[READOUT_COL]]))
-                af.append(_number(m[idx[AF_MODE_COL]]))
+                exposure.append(_float(m[idx[EXPOSURE_COL]]))
+                iso.append(_float(m[idx[ISO_COL]]))
+                readout.append(_float(m[idx[READOUT_COL]]))
+                af.append(_float(m[idx[AF_MODE_COL]]))
+                focus.append(np.nan if focus_idx is None else _float(m[focus_idx]))
         if not frame_ns:
             raise MarsFormatError(f"{ft_path.name} lists no frames")
         if unmatched:
@@ -197,12 +202,21 @@ class MarsRecording:
             iso=np.array(iso, dtype=np.float64),
             readout_ns=np.array(readout, dtype=np.float64),
             af_mode=np.array(af, dtype=np.float64),
+            focus_diopters=np.array(focus, dtype=np.float64),
             camera_info=camera_info,
             texture_transform=_read_texture_transform(
                 path / "frame_texture_transforms.csv", notes
             ),
             notes=notes,
         )
+
+
+def _float(text: str) -> float:
+    """Parse a number; NaN for missing values (MARS writes "null")."""
+    try:
+        return float(text)
+    except ValueError:
+        return float("nan")
 
 
 def _number(text: str):

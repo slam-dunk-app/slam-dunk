@@ -1,87 +1,212 @@
 # Dataset format
 
-Every recording we process, whichever phone app made it, is first turned into
-this format. Calibration, the SLAM backends and evaluation only ever read this
-format, so supporting a new recorder means writing one importer and nothing
-else.
+Version 2.
 
-Version 1. The reference implementation is [`vamr_dataset`](../vamr_dataset).
+Every recording we process, whichever phone app made it, is in this format.
+Calibration, the SLAM backends and evaluation only read this format, so a new
+recorder only has to write it (or have an importer that converts to it).
 
-## Layout
+The reference implementation is [`vamr_dataset`](../vamr_dataset): it writes
+datasets and checks them (`check-dataset <dataset>`). The schema of
+`recording.yaml` is
+[`recording.schema.json`](../vamr_dataset/src/vamr_dataset/recording.schema.json);
+examples are in [`examples/`](examples).
+
+## Overview
 
 A dataset is a directory:
 
 ```
 <dataset>/
-  recording.yaml     metadata (see below)
-  bag/               rosbag2, MCAP storage
+  recording.yaml     information that is fixed for the whole recording
+  bag/               rosbag2 with MCAP storage: everything measured over time
     bag.mcap
-    metadata.yaml
+    metadata.yaml    (rosbag2's own index)
 ```
 
-## Topics
+Only images are required. IMU data is optional: visual-inertial odometry
+needs it, visual odometry doesn't. Everything else is optional too, because
+different phones and platforms can provide different things. Anything that can
+change during a recording is a topic in the bag; anything fixed is in
+`recording.yaml`.
 
-| Topic | Type | Content |
-|---|---|---|
-| `/camera/image_raw` | `sensor_msgs/msg/Image` | `mono8` frames, `frame_id: camera` |
-| `/imu/data_raw` | `sensor_msgs/msg/Imu` | gyro (rad/s) and accelerometer (m/s², gravity included), `frame_id: imu` |
+## Conventions
 
-## Rules
-
-- **Timestamps** are the sensors' own capture times, in the header stamp. In
-  datasets written by `vamr_dataset` the bag's receive time is set to the
-  same value.
-- **One clock.** Camera and IMU stamps are on the same clock. An importer that
-  can't guarantee this must correct it or refuse to convert. A small constant
-  offset between the two sensors remains; calibration (Kalibr) estimates it.
-- **The IMU covers every frame**: the first IMU sample is no later than the
-  first frame, the last no earlier than the last frame.
-- **Images are as the recorder stored them**: not rotated or undistorted, and
-  the same size throughout. Note that phone apps often store frames rotated
-  relative to the sensor (e.g. portrait), so the rolling-shutter readout
-  direction isn't necessarily along image rows. `recording.yaml` records what
-  the importer knows about this.
-- **IMU axes are the phone's own.** The IMU message's orientation is unset
-  (`orientation_covariance[0] = -1`) and the other covariances are zero
-  (unknown). Calibration estimates the camera–IMU transform.
-- No intrinsics are included. Values reported by phone apps can't be trusted
-  enough; calibration provides them.
+- **One clock.** All timestamps in the bag, on every topic, are on the same
+  clock, in nanoseconds, in the message header (`header.stamp`). A recorder
+  that gets camera and IMU timestamps on different clocks must convert them,
+  or not produce a dataset. The clock itself is arbitrary (e.g. time since
+  boot); only differences matter.
+- **Units** are SI: metres, seconds, radians.
+- **Camera frame:** x right, y down, z forward along the optical axis, for the
+  images as stored.
+- **IMU frame:** the axes of the IMU data as recorded, i.e. the phone's own
+  sensor axes (on Android and iOS: x right, y up, z out of the screen, with the
+  phone in its natural orientation).
+- **Intrinsics** are in pixels of the images as stored, after any cropping,
+  scaling or rotation the recorder applied. Pixel (0, 0) is the centre of the
+  top-left pixel (OpenCV convention).
+- **Calibration conventions follow [Kalibr](https://github.com/ethz-asl/kalibr)**
+  (also used by OpenVINS), see the fields below.
+- **Unknown values:** optional fields in `recording.yaml` are left out. In
+  messages, which can't leave fields out, unknown floating-point values are
+  NaN.
 
 ## recording.yaml
 
-`bag/metadata.yaml` is rosbag2's own index of the bag (storage, topics,
-message types and counts, time range). `recording.yaml` holds what the bag
-can't: what the dataset is, where it came from, and facts about the sensors
-that ROS messages don't carry. It doesn't repeat anything from the bag index.
-
-Fields every dataset has:
+Only `format`, `format_version` and `camera.image_size` are required.
 
 ```yaml
 format: vamr-dataset
-format_version: 1
-image_size: {width: 720, height: 1280}
-source:
-  recorder: MARS logger (Android)   # which app recorded it
-  converter: mars-importer 0.1.0    # which importer wrote this dataset
+format_version: 2
+
+device:                         # who recorded it; for diagnosis only
+  model: Google Pixel 9a
+  platform: android 16
+  recorder: vamr-recorder 0.1.0
+
+camera:
+  image_size: [720, 1280]       # required: [width, height] of the stored images
+  id: back ultra-wide (3)       # which camera
+  facing: back                  # back | front | external
+  timestamp_refers_to: start_of_exposure
+  rolling_shutter_readout_s: 0.018
+  device:                       # values the phone or platform provides
+    intrinsics: [499.6, 499.6, 359.5, 639.5]
+    distortion: {model: radtan, values: [0.0137, -0.0239, 0.00003, 0.00067]}
+    T_imu_camera: [[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, 0], [0, 0, 0, 1]]
+  calibration:                  # values from a calibration
+    intrinsics: [501.7, 500.2, 359.5, 638.2]
+    T_imu_camera: [[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, 0], [0, 0, 0, 1]]
+    time_offset_s: 0.016
+
+imu:
+  rate_hz: 460
+  bias_corrected: true
+  calibration:
+    accel_noise_density: 0.02
+    accel_random_walk: 0.003
+    gyro_noise_density: 0.002
+    gyro_random_walk: 0.0002
+
+extra: {}                       # anything recorder-specific
 ```
 
-Importers add what they know, for example `camera.rolling_shutter_readout_s`,
-`camera.exposure_s`, `camera.focus_locked`, and recorder-specific details
-under `recorder_details`. Read the importer's README for its fields.
+### device
 
-## Checking a dataset
+Free text, all optional: `model` (phone model), `platform` (OS and version),
+`recorder` (app or importer and its version).
 
-```sh
-uv run check-dataset <dataset>
+### camera
+
+| Field | Meaning |
+|---|---|
+| `image_size` | **Required.** `[width, height]` of the images in pixels. All images have this size. |
+| `id` | Which camera of the phone, free text, e.g. `back ultra-wide (3)`. A calibration applies to one camera only. |
+| `facing` | `back`, `front` or `external`. |
+| `timestamp_refers_to` | What an image's timestamp marks: `start_of_exposure`, `middle_of_exposure` or `unknown`. On Android it's `start_of_exposure` (documented for `CaptureResult.SENSOR_TIMESTAMP`). |
+| `rolling_shutter_readout_s` | Nominal time from reading the first to the last image row, in seconds. Per-frame values, if any, are in `/camera/frame_metadata`. |
+| `device` | Camera parameters as the phone or platform provides them: factory calibration, platform defaults, or values derived from conventions. See below. |
+| `calibration` | The same parameters, from a calibration. |
+
+`device` and `calibration` have the same optional fields. Users of the data
+take each value from `calibration` if present, otherwise from `device`,
+otherwise they estimate it.
+
+| Field | Meaning |
+|---|---|
+| `intrinsics` | `[fx, fy, cx, cy]` of a pinhole camera, in pixels. |
+| `distortion` | `{model, values}`. `radtan`: `[k1, k2, p1, p2]` or `[k1, k2, p1, p2, k3]` (OpenCV order; note that Android's `LENS_DISTORTION` is ordered `[k1, k2, k3, p1, p2]`). `equidistant`: `[k1, k2, k3, k4]`. |
+| `T_imu_camera` | 4×4 transform (list of rows) taking points from the camera frame to the IMU frame: `p_imu = T_imu_camera · p_camera`. Same as Kalibr's and OpenVINS's `T_imu_cam`. |
+| `time_offset_s` | Offset between the camera and IMU timestamps: `t_imu = t_camera + time_offset_s`. Same as Kalibr's `timeshift_cam_imu`. |
+
+### imu
+
+Leave the whole section out if there's no IMU data.
+
+| Field | Meaning |
+|---|---|
+| `rate_hz` | Nominal sampling rate. |
+| `bias_corrected` | `true` if the platform already subtracted its own bias estimate (Android `TYPE_GYROSCOPE`), `false` for raw values (Android `TYPE_GYROSCOPE_UNCALIBRATED`). Raw values are preferable: the platform's bias estimate can change suddenly, which VIO sees as a jump. |
+| `calibration` | IMU noise from a calibration (e.g. an Allan variance): `accel_noise_density` (m/s²/√Hz), `accel_random_walk` (m/s³/√Hz), `gyro_noise_density` (rad/s/√Hz), `gyro_random_walk` (rad/s²/√Hz). Phones don't report these. |
+
+### extra
+
+Free-form, for anything recorder-specific that doesn't fit above. Nothing in
+the pipeline relies on it.
+
+## Topics
+
+| Topic | Type | |
+|---|---|---|
+| `/camera/image_raw` | `sensor_msgs/msg/Image` | **Required.** |
+| `/imu/data_raw` | `sensor_msgs/msg/Imu` | Optional. |
+| `/camera/frame_metadata` | `vamr_msgs/msg/FrameMetadata` | Optional. |
+| `/gps/fix` | `sensor_msgs/msg/NavSatFix` | Optional. |
+
+### /camera/image_raw
+
+- Encoding `mono8`, size `camera.image_size`, `frame_id: camera`.
+- `header.stamp` is the image's timestamp, see `camera.timestamp_refers_to`.
+- Timestamps strictly increase.
+
+### /imu/data_raw
+
+- `angular_velocity` in rad/s, `linear_acceleration` in m/s² including
+  gravity, both in the IMU frame. `frame_id: imu`.
+- Gyroscope and accelerometer in the same message, so both at the same
+  timestamp. A recorder whose platform delivers them separately interpolates
+  one onto the other's timestamps.
+- `orientation` is not provided: `orientation_covariance[0] = -1`, the other
+  covariances are zero (unknown).
+- If present, IMU samples cover all images: the first sample is no later than
+  the first image, the last no earlier than the last image.
+
+### /camera/frame_metadata
+
+One message per image, with the same `header.stamp` as the image it
+describes; that's how the two are matched. Defined in
+[`vamr_msgs/msg/FrameMetadata.msg`](../vamr_msgs/msg/FrameMetadata.msg):
+
+```
+std_msgs/Header header             # frame_id: camera
+float64 exposure_time_s            # exposure time of this frame
+float64 rolling_shutter_readout_s  # time from first to last image row
+float32 iso                        # sensor sensitivity (ISO)
+float32 focus_distance_diopters    # 1 / focus distance in m; 0 = infinity
 ```
 
-It reports rates, gaps, timestamp order, IMU coverage of the frames and a
-gravity sanity check. Exit code 1 means errors that would break calibration or
-VIO; warnings don't fail.
+Unknown values are NaN. MCAP stores the message definition in the file, so
+tools that don't know the type (e.g. Lichtblick) can still read it.
+
+### /gps/fix
+
+Standard `sensor_msgs/msg/NavSatFix`, `frame_id: gps`, stamped on the same
+clock as everything else. Recording location is a privacy decision: recorders
+should leave it off unless the user turns it on.
+
+## Storage
+
+- Storage plugin MCAP. Chunk compression with zstd is recommended: it roughly
+  halves the size of image data without loss, and every reader decompresses
+  it transparently. `vamr_dataset` writes zstd-compressed MCAP.
+- rosbag2 metadata version 8 or later.
+- Messages should be written in timestamp order across all topics, with the
+  bag's receive time equal to `header.stamp`.
 
 ## Compatibility
 
-The bag is written with [`rosbags`](https://gitlab.com/ternaris/rosbags)
-(rosbag2 metadata version 8, MCAP storage). ROS 2 Jazzy and newer read MCAP
-out of the box; Humble needs the `ros-humble-rosbag2-storage-mcap` package.
-Foxglove opens `bag.mcap` directly.
+- ROS 2 Jazzy and later read MCAP out of the box; Humble needs
+  `ros-humble-rosbag2-storage-mcap`. Foxglove and Lichtblick open `bag.mcap`
+  directly.
+- ROS tools that publish or print `/camera/frame_metadata` need the
+  `vamr_msgs` package built. Backends don't use that topic; play only the
+  topics they need (`ros2 bag play --topics ...`).
+
+## Changes from version 1
+
+- `camera` and `imu` sections with optional device and calibration values
+  replace version 1's free-form metadata.
+- IMU data is optional.
+- New optional topics `/camera/frame_metadata` and `/gps/fix`.
+- zstd-compressed MCAP.

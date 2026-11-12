@@ -9,7 +9,7 @@ from typing import Callable
 
 import av
 import numpy as np
-from vamr_dataset import DatasetWriter
+from vamr_dataset import IMAGE_TOPIC, IMU_TOPIC, DatasetWriter
 
 from mars_importer.recording import MarsFormatError, MarsRecording
 
@@ -26,46 +26,49 @@ class ConversionResult:
     notes: list[str] = field(default_factory=list)
 
 
-def _stats(values: np.ndarray, scale: float = 1.0) -> dict | None:
-    v = values[np.isfinite(values)]
-    if not len(v):
-        return None
-    # Round away float noise (inputs are integer ns or small integers).
-    return {
-        "min": round(float(v.min()) * scale, 12),
-        "median": round(float(np.median(v)) * scale, 12),
-        "max": round(float(v.max()) * scale, 12),
+# Camera2 LENS_FACING values.
+_FACING = {0: "front", 1: "back", 2: "external"}
+
+
+def _recording(rec: MarsRecording, dropped: int) -> dict:
+    """recording.yaml content (see docs/dataset-format.md)."""
+    info = rec.camera_info
+    camera: dict = {
+        # MARS stamps frames with Camera2 SENSOR_TIMESTAMP.
+        "timestamp_refers_to": "start_of_exposure",
     }
+    if "physical_camera_id" in info:
+        camera["id"] = (
+            f"logical {info.get('logical_camera_id', '?')}, "
+            f"physical {info['physical_camera_id']}"
+        )
+    if info.get("lens_facing") in _FACING:
+        camera["facing"] = _FACING[info["lens_facing"]]
+    readout = rec.readout_ns[np.isfinite(rec.readout_ns)]
+    if len(readout):
+        camera["rolling_shutter_readout_s"] = round(float(np.median(readout)) * 1e-9, 12)
+    # No device intrinsics: MARS's fx/fy is either the factory value at full
+    # sensor resolution or an estimate for the video, and the files don't say
+    # which. Principal point and distortion aren't recorded.
 
-
-def _metadata(rec: MarsRecording, dropped: int) -> dict:
-    camera: dict = {"rolling_shutter_readout_s": None}
-    readout = _stats(rec.readout_ns, 1e-9)
-    if readout is not None:
-        camera["rolling_shutter_readout_s"] = readout["median"]
-    camera["exposure_s"] = _stats(rec.exposure_ns, 1e-9)
-    camera["iso"] = _stats(rec.iso)
-    af = rec.af_mode[np.isfinite(rec.af_mode)]
-    # Camera2 CONTROL_AF_MODE 0 is OFF: focus fixed for the whole recording.
-    camera["focus_locked"] = bool(len(af) and np.all(af == 0))
-    recorder_details = dict(rec.camera_info)
+    mars = {
+        "recording": rec.path.name,
+        "camera_timestamp_source": rec.clock_source,
+        "frames_dropped_without_imu": dropped,
+        **{k: v for k, v in info.items() if k not in ("lens_facing",)},
+    }
     if rec.texture_transform is not None:
-        recorder_details["texture_transform"] = rec.texture_transform
+        mars["texture_transform"] = rec.texture_transform
     return {
-        "source": {
-            "recorder": "MARS logger (Android)",
-            "recorder_layout": "v3",
-            "recording": rec.path.name,
-            "converter": f"mars-importer {version('mars-importer')}",
+        "device": {
+            "recorder": f"MARS logger (Android, v3 files) via mars-importer "
+            f"{version('mars-importer')}"
         },
-        "clock": (
-            "Android CLOCK_BOOTTIME, shared by camera and IMU "
-            f"(camera timestamp source {rec.clock_source})"
-        ),
         "camera": camera,
-        "imu": {"axes": "Android sensor coordinate system of the phone"},
-        "recorder_details": recorder_details,
-        "conversion": {"frames_dropped_without_imu": dropped},
+        # MARS records TYPE_GYROSCOPE / TYPE_ACCELEROMETER, which Android has
+        # already bias-corrected.
+        "imu": {"bias_corrected": True},
+        "extra": {"mars": mars},
     }
 
 
@@ -99,7 +102,7 @@ def convert(
     frame_i = 0
     first_pts_ns = None
     with av.open(str(rec.video_path)) as container, DatasetWriter(
-        out_dir, _metadata(rec, dropped), overwrite=overwrite
+        out_dir, _recording(rec, dropped), overwrite=overwrite
     ) as writer:
         stream = container.streams.video[0]
         stream.thread_type = "AUTO"
@@ -129,6 +132,13 @@ def convert(
                     writer.add_imu(rec.imu_ns[imu_i], rec.gyro[imu_i], rec.accel[imu_i])
                     imu_i += 1
                 writer.add_image(t, frame.to_ndarray(format="gray"))
+                writer.add_frame_metadata(
+                    t,
+                    exposure_time_s=rec.exposure_ns[frame_i] * 1e-9,
+                    rolling_shutter_readout_s=rec.readout_ns[frame_i] * 1e-9,
+                    iso=rec.iso[frame_i],
+                    focus_distance_diopters=rec.focus_diopters[frame_i],
+                )
             frame_i += 1
             if frame_i % 300 == 0:
                 log(f"  {frame_i}/{n_frames} frames")
@@ -142,8 +152,8 @@ def convert(
             imu_i += 1
 
     return ConversionResult(
-        frames_written=writer.image_count,
-        imu_written=writer.imu_count,
+        frames_written=writer.counts.get(IMAGE_TOPIC, 0),
+        imu_written=writer.counts.get(IMU_TOPIC, 0),
         frames_dropped_no_imu=dropped,
         notes=notes,
     )

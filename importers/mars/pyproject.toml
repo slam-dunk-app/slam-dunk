@@ -1,11 +1,11 @@
 [project]
 name = "mars-importer"
-version = "0.1.0"
+version = "0.2.0"
 description = "Convert MARS logger (Android, v3) recordings into the project's dataset format"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "vamr-dataset",
+    "vamr-dataset>=0.2",
     "av>=12",
     "numpy>=1.24",
 ]

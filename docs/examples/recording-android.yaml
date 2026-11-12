@@ -1,0 +1,46 @@
+# A recording from an Android phone that provides most optional values,
+# with a camera calibration and IMU noise from earlier calibrations.
+format: vamr-dataset
+format_version: 2
+
+device:
+  model: Google Pixel 9a
+  platform: android 16
+  recorder: vamr-recorder 0.1.0
+
+camera:
+  image_size: [720, 1280]
+  id: back ultra-wide (3)
+  facing: back
+  timestamp_refers_to: start_of_exposure
+  rolling_shutter_readout_s: 0.018
+  device:
+    intrinsics: [499.6, 499.6, 359.5, 639.5]
+    distortion:
+      model: radtan
+      values: [0.0137, -0.0239, 0.00003, 0.00067, 0.0107]
+    T_imu_camera:
+      - [1, 0, 0, 0]
+      - [0, -1, 0, 0]
+      - [0, 0, -1, 0]
+      - [0, 0, 0, 1]
+  calibration:
+    intrinsics: [501.7, 500.2, 359.5, 638.2]
+    distortion:
+      model: radtan
+      values: [-0.007, 0.001, -0.003, -0.001]
+    T_imu_camera:
+      - [1.0, 0.004, 0.008, 0.002]
+      - [0.004, -1.0, -0.016, -0.009]
+      - [0.008, 0.016, -1.0, 0.016]
+      - [0, 0, 0, 1]
+    time_offset_s: 0.016
+
+imu:
+  rate_hz: 460
+  bias_corrected: false
+  calibration:
+    accel_noise_density: 0.02
+    accel_random_walk: 0.003
+    gyro_noise_density: 0.002
+    gyro_random_walk: 0.0002
