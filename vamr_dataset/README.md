@@ -16,7 +16,7 @@ recording = {  # recording.yaml without format/format_version; all optional
 }
 with DatasetWriter(out_dir, recording) as w:  # write in timestamp order
     w.add_imu(t_ns, gyro_xyz, accel_xyz)
-    w.add_image(t_ns, gray_uint8_image)       # camera.image_size is filled in
+    w.add_image(t_ns, gray_uint8_image)
     w.add_frame_metadata(t_ns, exposure_time_s=0.008)
     w.add_gps(t_ns, latitude_deg, longitude_deg, altitude_m)
 ```

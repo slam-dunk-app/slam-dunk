@@ -1,7 +1,4 @@
-# The least a recording can contain: images only (visual odometry), no
-# camera information beyond the image size.
+# The least a recording.yaml can contain. Together with a bag that has only
+# images, this is a dataset for visual odometry.
 format: vamr-dataset
 format_version: 2
-
-camera:
-  image_size: [640, 480]

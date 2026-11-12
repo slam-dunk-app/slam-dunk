@@ -181,12 +181,6 @@ def check_dataset(path: Path | str) -> Report:
     elif sizes:
         (w, h) = next(iter(sizes))
         report.info.append(f"{IMAGE_TOPIC}: {w}x{h} {IMAGE_ENCODING}")
-        declared = recording.get("camera", {}).get("image_size")
-        if declared is not None and tuple(declared) != (w, h):
-            report.errors.append(
-                f"{METADATA_FILE}: camera.image_size is {declared} but the images "
-                f"are {[w, h]}"
-            )
     if IMAGE_TOPIC in topics:
         cam_rate = _check_stream(report, IMAGE_TOPIC, image_ns, CAMERA_GAP_FACTOR)
         if cam_rate is not None and cam_rate < MIN_CAMERA_RATE_HZ:

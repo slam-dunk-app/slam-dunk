@@ -12,6 +12,7 @@ import numpy as np
 from rosbags.rosbag2 import CompressionFormat, CompressionMode, StoragePlugin, Writer
 from rosbags.typesys import Stores, get_types_from_msg, get_typestore
 from ruamel.yaml import YAML
+from ruamel.yaml.comments import CommentedSeq
 
 from vamr_dataset.format import (
     BAG_DIR,
@@ -55,6 +56,20 @@ _NO_ORIENTATION_COV = np.array([-1.0] + [0.0] * 8, dtype=np.float64)
 _NAN = float("nan")
 
 
+def _inline_number_lists(node: Any) -> Any:
+    """Write lists of plain values on one line ([1, 2, 3]), everything else
+    as indented blocks, for a readable recording.yaml."""
+    if isinstance(node, dict):
+        return {k: _inline_number_lists(v) for k, v in node.items()}
+    if isinstance(node, list):
+        items = [_inline_number_lists(v) for v in node]
+        seq = CommentedSeq(items)
+        if all(not isinstance(v, (dict, list)) for v in node):
+            seq.fa.set_flow_style()
+        return seq
+    return node
+
+
 def _header(t_ns: int, frame_id: str) -> Any:
     sec, nanosec = divmod(int(t_ns), 1_000_000_000)
     return _Header(stamp=_Time(sec=sec, nanosec=nanosec), frame_id=frame_id)
@@ -64,9 +79,8 @@ class DatasetWriter:
     """Writes one dataset directory.
 
     `recording` is the content of recording.yaml without `format` and
-    `format_version`. `camera.image_size` may be left out; it's filled in from
-    the images. Topics appear in the bag only if something was written to
-    them. Write messages in timestamp order across all topics.
+    `format_version`. Topics appear in the bag only if something was written
+    to them. Write messages in timestamp order across all topics.
 
     Everything is written to a temporary directory next to `out_dir` and moved
     into place when the block ends without error, so an existing dataset (with
@@ -90,11 +104,8 @@ class DatasetWriter:
         self.out_dir = Path(out_dir)
         self.overwrite = overwrite
         self.recording = copy.deepcopy(recording)
-        self.recording.setdefault("camera", {})
-        # Validate now, before any data is written (image_size may come later).
-        probe = {"format": FORMAT_NAME, "format_version": FORMAT_VERSION, **self.recording}
-        probe["camera"] = {"image_size": [1, 1], **probe["camera"]}
-        problems = validate_recording(probe)
+        # Validate now, before any data is written.
+        problems = validate_recording(self._document())
         if problems:
             raise RecordingError("; ".join(problems))
         if self.out_dir.exists() and not overwrite:
@@ -222,27 +233,18 @@ class DatasetWriter:
         )
         self._write(GPS_TOPIC, GPS_MSGTYPE, t_ns, msg)
 
+    def _document(self) -> dict[str, Any]:
+        return {
+            "format": FORMAT_NAME,
+            "format_version": FORMAT_VERSION,
+            **copy.deepcopy(self.recording),
+        }
+
     def _write_metadata(self) -> None:
-        doc: dict[str, Any] = {"format": FORMAT_NAME, "format_version": FORMAT_VERSION}
-        doc.update(copy.deepcopy(self.recording))
-        camera = doc["camera"]
-        if self.image_size is not None:
-            given = camera.get("image_size")
-            if given is not None and tuple(given) != self.image_size:
-                raise RecordingError(
-                    f"camera.image_size is {given} but the images are "
-                    f"{list(self.image_size)}"
-                )
-            camera["image_size"] = list(self.image_size)
-        # Keep image_size first for readability.
-        doc["camera"] = {"image_size": camera.pop("image_size", None), **camera}
-        problems = validate_recording(doc)
-        if problems:
-            raise RecordingError("; ".join(problems))
         yaml = YAML()
-        yaml.default_flow_style = None
+        yaml.default_flow_style = False
         with open(self._tmp_dir / METADATA_FILE, "w") as f:
-            yaml.dump(doc, f)
+            yaml.dump(_inline_number_lists(self._document()), f)
 
     def _move_into_place(self) -> None:
         if not self.out_dir.exists():

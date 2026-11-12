@@ -45,7 +45,7 @@ def validate_recording(doc: Any) -> list[str]:
         return problems
 
     # What the schema can't express.
-    camera = doc["camera"]
+    camera = doc.get("camera", {})
     for part in ("device", "calibration"):
         T = camera.get(part, {}).get("T_imu_camera")
         if T is None:

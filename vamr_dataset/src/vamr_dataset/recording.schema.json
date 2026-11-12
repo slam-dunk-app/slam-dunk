@@ -4,7 +4,7 @@
   "title": "recording.yaml of a vamr-dataset, format version 2",
   "description": "See docs/dataset-format.md for the meaning of each field.",
   "type": "object",
-  "required": ["format", "format_version", "camera"],
+  "required": ["format", "format_version"],
   "additionalProperties": false,
   "properties": {
     "format": {"const": "vamr-dataset"},
@@ -20,15 +20,8 @@
     },
     "camera": {
       "type": "object",
-      "required": ["image_size"],
       "additionalProperties": false,
       "properties": {
-        "image_size": {
-          "type": "array",
-          "items": {"type": "integer", "minimum": 1},
-          "minItems": 2,
-          "maxItems": 2
-        },
         "id": {"type": "string"},
         "facing": {"enum": ["back", "front"]},
         "timestamp_refers_to": {

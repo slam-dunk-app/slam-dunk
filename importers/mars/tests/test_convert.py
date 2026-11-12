@@ -67,7 +67,7 @@ def test_converts_frames_imu_and_metadata(make_recording, tmp_path):
     meta = YAML(typ="safe").load((out / METADATA_FILE).read_text())
     assert meta["format_version"] == 2
     cam = meta["camera"]
-    assert cam["image_size"] == [64, 48]
+    assert "image_size" not in cam
     assert cam["facing"] == "back"
     assert cam["id"] == "logical 0, physical 3"
     assert cam["timestamp_refers_to"] == "start_of_exposure"

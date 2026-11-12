@@ -54,7 +54,7 @@ change during a recording is a topic in the bag; anything fixed is in
 
 ## recording.yaml
 
-Only `format`, `format_version` and `camera.image_size` are required.
+Only `format` and `format_version` are required.
 
 ```yaml
 format: vamr-dataset
@@ -66,7 +66,6 @@ device:                         # who recorded it; for diagnosis only
   recorder: vamr-recorder 0.1.0
 
 camera:
-  image_size: [720, 1280]       # required: [width, height] of the stored images
   id: back ultra-wide (3)       # which camera
   facing: back                  # back | front
   timestamp_refers_to: start_of_exposure
@@ -101,7 +100,6 @@ Free text, all optional: `model` (phone model), `platform` (OS and version),
 
 | Field | Meaning |
 |---|---|
-| `image_size` | **Required.** `[width, height]` of the images in pixels. All images have this size. |
 | `id` | Which camera of the phone, free text, e.g. `back ultra-wide (3)`. A calibration applies to one camera only. |
 | `facing` | `back` or `front`. |
 | `timestamp_refers_to` | What an image's timestamp marks: `start_of_exposure`, `middle_of_exposure` or `unknown`. On Android it's `start_of_exposure` (documented for `CaptureResult.SENSOR_TIMESTAMP`). |
@@ -146,7 +144,8 @@ the pipeline relies on it.
 
 ### /camera/image_raw
 
-- Encoding `mono8`, size `camera.image_size`, `frame_id: camera`.
+- Encoding `mono8`, `frame_id: camera`. All images have the same size; the
+  intrinsics refer to it.
 - `header.stamp` is the image's timestamp, see `camera.timestamp_refers_to`.
 - Timestamps strictly increase.
 

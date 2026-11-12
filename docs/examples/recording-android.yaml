@@ -9,7 +9,6 @@ device:
   recorder: vamr-recorder 0.1.0
 
 camera:
-  image_size: [720, 1280]
   id: back ultra-wide (3)
   facing: back
   timestamp_refers_to: start_of_exposure

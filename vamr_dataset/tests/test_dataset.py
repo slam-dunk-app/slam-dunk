@@ -12,7 +12,6 @@ from vamr_dataset import (
     BAG_DIR,
     FRAME_METADATA_TOPIC,
     GPS_TOPIC,
-    IMU_TOPIC,
     METADATA_FILE,
     DatasetWriter,
     RecordingError,
@@ -71,24 +70,24 @@ def test_message_definition_copy_matches_ros_package():
     "change, expected",
     [
         ({"format_version": 1}, "format_version is 1"),
-        ({"camera": {}}, "image_size"),
-        ({"camera": {"image_size": [1, 1], "facing": "up"}}, "facing"),
-        ({"camera": {"image_size": [1, 1], "facing": "external"}}, "facing"),
-        ({"camera": {"image_size": [1, 1], "device": {"intrinsics": [1, 2, 3]}}}, "intrinsics"),
+        ({"camera": {"image_size": [1, 1]}}, "image_size"),
+        ({"camera": {"facing": "up"}}, "facing"),
+        ({"camera": {"facing": "external"}}, "facing"),
+        ({"camera": {"device": {"intrinsics": [1, 2, 3]}}}, "intrinsics"),
         (
-            {"camera": {"image_size": [1, 1], "calibration": {"distortion": {"model": "equidistant", "values": [1, 2, 3, 4, 5]}}}},
+            {"camera": {"calibration": {"distortion": {"model": "equidistant", "values": [1, 2, 3, 4, 5]}}}},
             "distortion",
         ),
         (
-            {"camera": {"image_size": [1, 1], "device": {"T_imu_camera": [[2, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]}}},
+            {"camera": {"device": {"T_imu_camera": [[2, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]}}},
             "not a rotation",
         ),
-        ({"camera": {"image_size": [1, 1]}, "imu": {"rate": 100}}, "imu"),
-        ({"camera": {"image_size": [1, 1]}, "colour": "red"}, "colour"),
+        ({"imu": {"rate": 100}}, "imu"),
+        ({"colour": "red"}, "colour"),
     ],
 )
 def test_invalid_recordings(change, expected):
-    doc = {"format": "vamr-dataset", "format_version": 2, "camera": {"image_size": [1, 1]}}
+    doc = {"format": "vamr-dataset", "format_version": 2}
     doc.update(change)
     problems = validate_recording(doc)
     assert problems and any(expected in p for p in problems), problems
@@ -119,7 +118,7 @@ def test_full_roundtrip(tmp_path):
 
     meta = load_yaml(out / METADATA_FILE)
     assert meta["format"] == "vamr-dataset" and meta["format_version"] == 2
-    assert meta["camera"]["image_size"] == [6, 4]  # filled in from the images
+    assert "image_size" not in meta["camera"]
     assert meta["camera"]["facing"] == "back"
     assert meta["imu"] == {"rate_hz": 200, "bias_corrected": False}
 
@@ -158,10 +157,10 @@ def test_writer_rejects_invalid_recording_before_writing(tmp_path):
     assert not any(tmp_path.iterdir())
 
 
-def test_writer_rejects_wrong_image_size(tmp_path):
-    with pytest.raises(RecordingError, match="image_size"):
-        write(tmp_path / "ds", GOOD_CAM, recording={"camera": {"image_size": [640, 480]}})
-    assert not (tmp_path / "ds").exists()
+def test_minimal_recording_yaml(tmp_path):
+    out = write(tmp_path / "ds", GOOD_CAM)
+    assert load_yaml(out / METADATA_FILE) == {"format": "vamr-dataset", "format_version": 2}
+    assert check_dataset(out).ok
 
 
 def test_writer_refuses_existing_dir(tmp_path):
@@ -287,7 +286,7 @@ def test_missing_metadata_and_cli_exit_code(tmp_path, capsys):
     ],
 )
 def test_non_finite_recording_values_are_rejected(camera, imu):
-    doc = {"format": "vamr-dataset", "format_version": 2, "camera": {"image_size": [1, 1], **camera}}
+    doc = {"format": "vamr-dataset", "format_version": 2, "camera": {**camera}}
     if imu is not None:
         doc["imu"] = imu
     problems = validate_recording(doc)
@@ -297,14 +296,13 @@ def test_non_finite_recording_values_are_rejected(camera, imu):
 def test_non_finite_values_are_rejected_from_yaml_text():
     doc = YAML(typ="safe").load(
         "format: vamr-dataset\nformat_version: 2\n"
-        "camera: {image_size: [1, 1], rolling_shutter_readout_s: .nan}\n"
+        "camera: {rolling_shutter_readout_s: .nan}\n"
     )
     assert any("camera.rolling_shutter_readout_s" in p for p in validate_recording(doc))
 
 
 def test_extra_may_contain_anything():
-    doc = {"format": "vamr-dataset", "format_version": 2, "camera": {"image_size": [1, 1]},
-           "extra": {"x": float("nan")}}
+    doc = {"format": "vamr-dataset", "format_version": 2, "extra": {"x": float("nan")}}
     assert validate_recording(doc) == []
 
 
@@ -318,7 +316,6 @@ def test_bag_time_differing_from_header_stamp_warns(tmp_path):
             msg = _Image(header=_header(t, "camera"), height=4, width=6, encoding="mono8",
                          is_bigendian=0, step=6, data=IMG.reshape(-1))
             w._write(IMAGE_TOPIC, IMAGE_MSGTYPE, t + 7_000_000, msg)  # received 7 ms late
-        w.image_size = (6, 4)
     report = check_dataset(out)
     assert any("receive time different from header.stamp (up to 7.0 ms)" in x
                for x in report.warnings), report.format()
