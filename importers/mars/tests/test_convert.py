@@ -179,3 +179,45 @@ def test_no_gps_file_is_fine(make_recording, tmp_path):
     (rec / "all_gps.csv").unlink()
     result = convert(rec, tmp_path / "dataset", log=lambda s: None)
     assert result.gps_written == 0
+
+
+def test_gps_service_is_unknown(make_recording, tmp_path):
+    t0_mono_ms = (T0_NS - MONO_TO_BOOT_NS) // 1_000_000
+    rec = make_recording(gps_fixes=((t0_mono_ms + 100, 47.0, 8.0, 0.0),))
+    out = tmp_path / "dataset"
+    convert(rec, out, log=lambda s: None)
+    with Reader(out / BAG_DIR) as reader:
+        conn = next(c for c in reader.connections if c.topic == GPS_TOPIC)
+        _, _, raw = next(reader.messages(connections=[conn]))
+    assert TYPESTORE.deserialize_cdr(raw, conn.msgtype).status.service == 0
+
+
+def test_gps_clock_offset_is_interpolated(make_recording, tmp_path):
+    """The offset between the clocks drifts slightly: use the local value."""
+    t0_mono_ms = (T0_NS - MONO_TO_BOOT_NS) // 1_000_000
+    rec = make_recording(gps_fixes=((t0_mono_ms + 100, 47.0, 8.0, 0.0),))
+    mono0 = (t0_mono_ms - 1000) * 1_000_000
+    mono1 = (t0_mono_ms + 1000) * 1_000_000
+    (rec / "edge_epochs.txt").write_text(
+        "#Camera frame timestamp source according to CameraCharacteristics."
+        "SENSOR_INFO_TIMESTAMP_SOURCE is SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME.\n"
+        f"{mono0 + MONO_TO_BOOT_NS}\t{mono0}\t{MONO_TO_BOOT_NS}\n"
+        f"{mono1 + MONO_TO_BOOT_NS + 200_000}\t{mono1}\t{MONO_TO_BOOT_NS + 200_000}\n"
+    )
+    out = tmp_path / "dataset"
+    convert(rec, out, log=lambda s: None)
+    with Reader(out / BAG_DIR) as reader:
+        conn = next(c for c in reader.connections if c.topic == GPS_TOPIC)
+        _, t, _ = next(reader.messages(connections=[conn]))
+    # 1.1 s of 2 s into the interval: 55% of the 0.2 ms drift.
+    assert t == (t0_mono_ms + 100) * 1_000_000 + MONO_TO_BOOT_NS + 110_000
+
+
+def test_gps_skipped_when_clock_offset_jumps(make_recording, tmp_path):
+    t0_mono_ms = (T0_NS - MONO_TO_BOOT_NS) // 1_000_000
+    rec = make_recording(gps_fixes=((t0_mono_ms + 100, 47.0, 8.0, 0.0),))
+    with open(rec / "edge_epochs.txt", "a") as f:  # deep sleep: 5 s jump
+        f.write(f"500000000000000\t200000000000000\t{MONO_TO_BOOT_NS + 5_000_000_000}\n")
+    result = convert(rec, tmp_path / "dataset", log=lambda s: None)
+    assert result.gps_written == 0
+    assert any("deep sleep" in n for n in result.notes)

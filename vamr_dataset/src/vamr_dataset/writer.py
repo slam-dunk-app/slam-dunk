@@ -210,11 +210,15 @@ class DatasetWriter:
         altitude: float = _NAN,
         *,
         status: int = 0,
+        service: int = 0,
         position_covariance: Any = None,
     ) -> None:
         """Add one GPS fix (degrees, metres above the WGS84 ellipsoid).
 
         status: NavSatStatus (-1 no fix, 0 fix, 1 SBAS, 2 GBAS).
+        service: NavSatStatus bitmask of the satellite systems used (1 GPS,
+            2 GLONASS, 4 COMPASS, 8 GALILEO); 0 if unknown, e.g. for a
+            network-based location.
         position_covariance: 3x3 in m^2 (east, north, up), or None if unknown.
         """
         cov = (
@@ -224,7 +228,7 @@ class DatasetWriter:
         )
         msg = _NavSatFix(
             header=_header(t_ns, GPS_FRAME_ID),
-            status=_NavSatStatus(status=int(status), service=1),  # 1 = GPS
+            status=_NavSatStatus(status=int(status), service=int(service)),
             latitude=float(latitude),
             longitude=float(longitude),
             altitude=float(altitude),

@@ -74,12 +74,36 @@ def _recording(rec: MarsRecording, dropped: int) -> dict:
     }
 
 
-def _write_event(writer: DatasetWriter, rec: MarsRecording, event) -> None:
-    t, kind, i = event
-    if kind == 0:
-        writer.add_imu(t, rec.gyro[i], rec.accel[i])
-    else:
-        writer.add_gps(t, *rec.gps_lat_lon_alt[i])
+class _ImuGpsWriter:
+    """Writes IMU samples and GPS fixes merged in timestamp order (IMU first
+    on ties), without building a combined list. Both inputs are sorted."""
+
+    def __init__(self, writer: DatasetWriter, rec: MarsRecording) -> None:
+        self.w, self.rec = writer, rec
+        self.imu_i = 0
+        self.gps_i = 0
+
+    def write_until(self, t: int | None) -> None:
+        """Write everything with timestamp <= t (everything if t is None)."""
+        rec = self.rec
+        n_imu, n_gps = len(rec.imu_ns), len(rec.gps_ns)
+        while True:
+            t_imu = rec.imu_ns[self.imu_i] if self.imu_i < n_imu else None
+            t_gps = rec.gps_ns[self.gps_i] if self.gps_i < n_gps else None
+            if t_imu is not None and (t_gps is None or t_imu <= t_gps):
+                if t is not None and t_imu > t:
+                    return
+                self.w.add_imu(t_imu, rec.gyro[self.imu_i], rec.accel[self.imu_i])
+                self.imu_i += 1
+            elif t_gps is not None:
+                if t is not None and t_gps > t:
+                    return
+                # MARS doesn't say whether a fix came from satellites or the
+                # network: service 0 (unknown).
+                self.w.add_gps(t_gps, *rec.gps_lat_lon_alt[self.gps_i], service=0)
+                self.gps_i += 1
+            else:
+                return
 
 
 def convert(
@@ -108,17 +132,12 @@ def convert(
         f"Converting {rec.path.name}: {n_frames} frames, {len(rec.imu_ns)} IMU samples"
     )
 
-    # IMU samples and GPS fixes, merged in timestamp order (IMU first on ties).
-    events = sorted(
-        [(int(t), 0, i) for i, t in enumerate(rec.imu_ns)]
-        + [(int(t), 1, i) for i, t in enumerate(rec.gps_ns)]
-    )
-    event_i = 0
     frame_i = 0
     first_pts_ns = None
     with av.open(str(rec.video_path)) as container, DatasetWriter(
         out_dir, _recording(rec, dropped), overwrite=overwrite
     ) as writer:
+        imu_gps = _ImuGpsWriter(writer, rec)
         stream = container.streams.video[0]
         stream.thread_type = "AUTO"
         if stream.frames and stream.frames != n_frames:
@@ -143,9 +162,7 @@ def convert(
                     f"frame_timestamps.txt; frames and timestamps don't line up"
                 )
             if keep[frame_i]:
-                while event_i < len(events) and events[event_i][0] <= t:
-                    _write_event(writer, rec, events[event_i])
-                    event_i += 1
+                imu_gps.write_until(t)
                 writer.add_image(t, frame.to_ndarray(format="gray"))
                 writer.add_frame_metadata(
                     t,
@@ -162,8 +179,7 @@ def convert(
                 f"movie.mp4 has {frame_i} frames but frame_timestamps.txt lists "
                 f"{n_frames}"
             )
-        for event in events[event_i:]:
-            _write_event(writer, rec, event)
+        imu_gps.write_until(None)
 
     return ConversionResult(
         frames_written=writer.counts.get(IMAGE_TOPIC, 0),

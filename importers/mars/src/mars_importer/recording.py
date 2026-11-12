@@ -247,18 +247,25 @@ def _read_clock_source(path: Path) -> str:
     raise MarsFormatError(f"{path.name} doesn't say which clock the camera uses")
 
 
-def _monotonic_to_boot_ns(edge_epochs: Path) -> int | None:
-    """Offset from Android's monotonic clock to its boot clock, in ns.
+# Offsets between the clocks may only drift this much during a recording.
+# Uptime stops in deep sleep while the boot clock keeps running; a larger
+# change means that happened, and GPS stamps can't be converted reliably.
+MAX_CLOCK_OFFSET_CHANGE_NS = 1_000_000
 
-    edge_epochs.txt has rows of (elapsedRealtimeNanos, nanoTime, difference),
-    sampled at the start and end of the recording (and in between).
+
+def _clock_pairs(edge_epochs: Path) -> np.ndarray:
+    """(monotonic_ns, boot_minus_monotonic_ns) rows from edge_epochs.txt.
+
+    Its rows are (elapsedRealtimeNanos, nanoTime, difference), sampled at the
+    start and end of the recording (and in between).
     """
-    diffs = []
+    rows = []
     for line in edge_epochs.read_text().splitlines():
         parts = line.split()
         if len(parts) == 3 and all(p.lstrip("-").isdigit() for p in parts):
-            diffs.append(int(parts[2]))
-    return int(np.median(diffs)) if diffs else None
+            boot, mono = int(parts[0]), int(parts[1])
+            rows.append((mono, boot - mono))
+    return np.array(sorted(rows), dtype=np.int64).reshape(-1, 2)
 
 
 # One fix as MARS writes it: "%d.%03d %.9f %.9f %.6f %d.%03d" (uptime in s,
@@ -290,11 +297,22 @@ def _read_gps(
     leftover = _GPS_FIX.sub("", body).strip()
     if leftover:
         notes.append(f"all_gps.csv: ignored text that isn't a fix: {leftover[:60]!r}")
-    offset = _monotonic_to_boot_ns(edge_epochs)
-    if offset is None:
+    pairs = _clock_pairs(edge_epochs)
+    if not len(pairs):
         notes.append("all_gps.csv: no clock pairs in edge_epochs.txt, GPS not imported")
         return empty
-    t = np.array([parse_seconds_ns(f[0]) + offset for f in fixes], dtype=np.int64)
+    change = int(pairs[:, 1].max() - pairs[:, 1].min())
+    if change > MAX_CLOCK_OFFSET_CHANGE_NS:
+        notes.append(
+            f"all_gps.csv: the offset between the phone's clocks changed by "
+            f"{change / 1e6:.1f} ms during the recording (deep sleep?), GPS not "
+            f"imported"
+        )
+        return empty
+    mono = np.array([parse_seconds_ns(f[0]) for f in fixes], dtype=np.int64)
+    # Offset interpolated between the clock pairs (constant outside them).
+    offset = np.interp(mono, pairs[:, 0], pairs[:, 1]).round().astype(np.int64)
+    t = mono + offset
     lla = np.array([[float(f[1]), float(f[2]), float(f[3])] for f in fixes])
     lla[lla[:, 2] == 0.0, 2] = np.nan
     order = np.argsort(t, kind="stable")
@@ -318,6 +336,8 @@ def _read_imu(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     ).reshape(-1, 6)
     if len(t) == 0:
         raise MarsFormatError("gyro_accel.csv has no samples")
+    if np.any(np.diff(t) < 0):
+        raise MarsFormatError("gyro_accel.csv: timestamps go backwards")
     return t, vals[:, 0:3], vals[:, 3:6]
 
 
