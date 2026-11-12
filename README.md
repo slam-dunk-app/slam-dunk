@@ -67,6 +67,7 @@ uv run pytest vamr_dataset/tests importers/mars/tests    # tests
 ## 📚 Core References & Useful Links
 
 - **Course Project Brief**: [project_description.md](project_description.md)
+- **Supervisor's Project Description & FAQ** (living Google Doc, updated as questions come up): [Google Doc](https://docs.google.com/document/d/1UZMFMlPbsW2nUMbi_L9CFvf7PW4Wn4dcIYOyNWpaLNY/edit)
 - **Sensor Logging**: [Mobile AR Sensor Logger](https://github.com/OSUPCVLab/mobile-ar-sensor-logger) (Huai et al., IEEE SENSORS 2019)
 - **Calibration**: [Kalibr](https://github.com/ethz-asl/kalibr) | [Kalibr ROS 2](https://github.com/roboticsmick/kalibr_ros2)
 - **SLAM Backends**:

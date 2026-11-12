@@ -277,6 +277,7 @@ A lean, outcome-driven progression focused on rapid prototypes over administrati
 ## 7. Context & Guidelines for AI/LLM Assistants
 
 > **Notice to LLMs & Coding Agents collaborating on this repository**:
+> - **Supervisor's FAQ**: The project description, grading criteria and the supervisor's answers to our questions live in a [Google Doc](https://docs.google.com/document/d/1UZMFMlPbsW2nUMbi_L9CFvf7PW4Wn4dcIYOyNWpaLNY/edit) that the supervisor keeps updating. Read the current version before making scope or design decisions; it is public and can be fetched as Markdown from `https://docs.google.com/document/d/1UZMFMlPbsW2nUMbi_L9CFvf7PW4Wn4dcIYOyNWpaLNY/export?format=md`. Do not commit a copy, since it would go stale.
 > - **Primary Objective**: Maintain focus on the "5-minute zero-friction" user experience. Always prioritize scripts and designs that minimize manual human intervention.
 > - **Coordinate Frames**: Adhere strictly to **ROS REP-103** ($X$ forward, $Y$ left, $Z$ up) for robot bodies and standard optical frames ($Z$ forward, $X$ right, $Y$ down) for camera sensors.
 > - **Docker Conventions**: Keep containers headless where possible to ensure cross-platform compatibility across macOS (Apple Silicon ARM64) and Linux (x86_64). Use web-based visualizers (Foxglove WebSocket or lightweight web interfaces) rather than forcing native X11 windows.
