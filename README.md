@@ -46,6 +46,24 @@ The plan covers:
 
 ---
 
+## 🧰 Converting a recording
+
+All recordings are converted into one [dataset format](docs/dataset-format.md)
+(rosbag2 with `/camera/image_raw` and `/imu/data_raw`, plus `recording.yaml`)
+before anything else touches them. The Python tools need
+[uv](https://docs.astral.sh/uv/getting-started/installation/):
+
+```sh
+uv run mars2dataset <mars-recording-dir> <dataset-dir>   # MARS logger (Android)
+uv run check-dataset <dataset-dir>                       # check any dataset
+uv run pytest vamr_dataset/tests importers/mars/tests    # tests
+```
+
+- [`vamr_dataset/`](vamr_dataset): writes and checks the format.
+- [`importers/mars/`](importers/mars): MARS logger importer. Removable by deleting the directory.
+
+---
+
 ## 📚 Core References & Useful Links
 
 - **Course Project Brief**: [project_description.md](project_description.md)

@@ -1,0 +1,18 @@
+[project]
+name = "vamr-dataset"
+version = "0.1.0"
+description = "Write and check camera + IMU datasets in the project's rosbag2 format"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "rosbags>=0.10",
+    "ruamel.yaml>=0.17",
+]
+
+[project.scripts]
+check-dataset = "vamr_dataset.check:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

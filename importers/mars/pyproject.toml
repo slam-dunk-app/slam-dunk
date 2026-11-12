@@ -1,0 +1,21 @@
+[project]
+name = "mars-importer"
+version = "0.1.0"
+description = "Convert MARS logger (Android, v3) recordings into the project's dataset format"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "vamr-dataset",
+    "av>=12",
+    "numpy>=1.24",
+]
+
+[project.scripts]
+mars2dataset = "mars_importer.cli:main"
+
+[tool.uv.sources]
+vamr-dataset = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
