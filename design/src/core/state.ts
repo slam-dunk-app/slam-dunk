@@ -51,7 +51,11 @@ export interface Recording {
 /** What the sensors deliver, as measured. The status page shows these. */
 export interface Measurements {
   readonly camera: { readonly height: number; readonly fps: number; readonly focusLocked: boolean };
-  readonly imu: { readonly rateHz: number; readonly sharedClock: boolean };
+  /**
+   * `onCameraClock`: the IMU's timestamps are on the camera's clock, or the recorder can convert
+   * them onto it. If not, the dataset format allows no IMU data, so the recording is camera only.
+   */
+  readonly imu: { readonly rateHz: number; readonly onCameraClock: boolean };
   readonly gps: { readonly accuracyM: number; readonly intervalS: number };
   readonly freeBytes: number;
   /** Bytes written per second of recording. */

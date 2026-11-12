@@ -105,14 +105,19 @@ There are three kinds:
    the camera message: an icon, a title, one sentence and one action. A full
    storage gets an error card instead, since the feed still works.
 2. **Will record, but worse** (motion sensors or location not allowed while
-   turned on, IMU not sharing the camera's clock, less than two minutes of
-   storage left). The status dot turns amber and a **warning card** announces
-   the problem once. It goes away after `motion.card.autoDismiss`, or earlier
-   when dismissed.
+   turned on, IMU timestamps that can't be put on the camera's clock, less
+   than two minutes of storage left). The status dot turns amber and a
+   **warning card** announces the problem once. It goes away after
+   `motion.card.autoDismiss`, or earlier when dismissed.
 3. **Fails during recording** (storage full, camera lost). The recording stops
    cleanly and keeps everything recorded so far. An **error card** says what
    happened and how much was saved, e.g. "Recording stopped: storage full.
    42 s saved." It stays until dismissed.
+
+The dataset format allows IMU data only on the same clock as the camera. The
+recorder puts the IMU's timestamps on the camera's clock wherever the platform
+makes that possible. Where it can't, it records no IMU data rather than data
+on a clock of its own, and says so: "Recording camera only".
 
 Rules for cards:
 
@@ -179,12 +184,12 @@ cards.
 2. **One row each for camera, IMU, GPS and storage.** Each row shows only the
    measured numbers that tell whether the data will be good:
 
-| Row     | Healthy                                           | Detail                                         |
-| ------- | ------------------------------------------------- | ---------------------------------------------- |
-| Camera  | check mark and "Healthy" (`color.status.healthy`) | resolution, frame rate, focus locked           |
-| IMU     | same                                              | rate, and whether it shares the camera's clock |
-| GPS     | same                                              | accuracy and how often                         |
-| Storage | "≈ N min left"                                    | free space                                     |
+| Row     | Healthy                                           | Detail                                    |
+| ------- | ------------------------------------------------- | ----------------------------------------- |
+| Camera  | check mark and "Healthy" (`color.status.healthy`) | resolution, frame rate, focus locked      |
+| IMU     | same                                              | rate, and that it's on the camera's clock |
+| GPS     | same                                              | accuracy and how often                    |
+| Storage | "≈ N min left"                                    | free space                                |
 
 A sensor turned off in settings is greyed out (`opacity.disabledRow`) and
 says "Off", whatever its permission. A missing permission is an amber dot
@@ -234,11 +239,11 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Pinned: camera in use       | **Camera in use** · Another app is using it. · _Retry_                                                                                                           |
 | Pinned / card: motion       | **Motion sensors not allowed** · Recording camera only. · _Allow_ — card: "Motion sensors not allowed – recording camera only"                                   |
 | Pinned / card: location     | **Location not allowed** · Recording without GPS. · _Allow_ — card: "Location not allowed – recording without GPS"                                               |
-| Pinned / card: IMU clock    | **IMU not synced with camera** · Its timestamps may drift. — card: "IMU not synced with camera – timestamps may drift"                                           |
+| Pinned / card: IMU clock    | **IMU clock doesn't match camera** · Recording camera only. — card: "IMU clock doesn't match camera – recording camera only"                                     |
 | Pinned / card: storage low  | **Storage almost full** · About N min of recording left. — card: "N min of storage left"                                                                         |
 | Pinned / card: storage full | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                     |
 | Error cards                 | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved.                                                                         |
-| Status rows                 | Healthy · No access · In use · Not synced · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · ≈ N min left · N GB free |
+| Status rows                 | Healthy · No access · In use · Can't sync · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · ≈ N min left · N GB free |
 | Settings                    | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / The camera is always recorded.                                                         |
 | Recordings                  | N recordings · N GB / Show folder / Share / Delete / No recordings yet.                                                                                          |
 

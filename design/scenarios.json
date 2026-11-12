@@ -10,7 +10,7 @@
   "fixtures": {
     "measurements": {
       "camera": { "height": 720, "fps": 30, "focusLocked": true },
-      "imu": { "rateHz": 200, "sharedClock": true },
+      "imu": { "rateHz": 200, "onCameraClock": true },
       "gps": { "accuracyM": 4, "intervalS": 1 },
       "freeBytes": 23000000000,
       "dataRate": 27666667
@@ -89,6 +89,11 @@
       "name": "status-camera-denied",
       "description": "Status page without camera access: the camera message gives way to the page.",
       "state": { "page": "status", "camera": "denied" }
+    },
+    {
+      "name": "status-imu-clock",
+      "description": "Status page when the IMU's clock can't be matched to the camera's: camera only.",
+      "state": { "page": "status", "imuOnCameraClock": false }
     },
     {
       "name": "status-gps-off",

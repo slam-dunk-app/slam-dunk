@@ -24,6 +24,8 @@ export interface StateSpec {
   readonly location?: Access;
   readonly imu?: boolean;
   readonly gps?: boolean;
+  /** False for an IMU whose timestamps can't be put on the camera's clock. Default true. */
+  readonly imuOnCameraClock?: boolean;
   /** Seconds the recording has been running, or absent for not recording. */
   readonly recordingFor?: number;
   readonly page?: PageId;
@@ -109,7 +111,11 @@ export const DEFAULT_FEED = "bright";
  */
 export function initialState(s: Scenarios, spec: StateSpec, now: number): AppState {
   const wall = Date.parse(s.now);
-  const m = s.fixtures.measurements;
+  const fixture = s.fixtures.measurements;
+  const m =
+    spec.imuOnCameraClock === undefined
+      ? fixture
+      : { ...fixture, imu: { ...fixture.imu, onCameraClock: spec.imuOnCameraClock } };
   const recordings: Recording[] =
     spec.recordings === "none"
       ? []

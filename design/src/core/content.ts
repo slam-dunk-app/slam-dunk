@@ -81,14 +81,14 @@ export function issues(s: AppState): Issue[] {
       action: "Allow",
       card: "Motion sensors not allowed – recording camera only",
     });
-  } else if (on.imu && !m.imu.sharedClock) {
+  } else if (on.imu && !m.imu.onCameraClock) {
     list.push({
       id: "imu",
       level: "warning",
-      title: "IMU not synced with camera",
-      detail: "Its timestamps may drift.",
+      title: "IMU clock doesn't match camera",
+      detail: "Recording camera only.",
       action: null,
-      card: "IMU not synced with camera – timestamps may drift",
+      card: "IMU clock doesn't match camera – recording camera only",
     });
   }
   if (on.gps && p.location === "denied") {
@@ -169,7 +169,7 @@ export function rows(s: AppState): Row[] {
           word: "No access",
           detail: "Camera only",
         }
-      : m.imu.sharedClock
+      : m.imu.onCameraClock
         ? {
             id: "imu",
             icon: "imu",
@@ -183,8 +183,8 @@ export function rows(s: AppState): Row[] {
             icon: "imu",
             name: "IMU",
             state: "warning",
-            word: "Not synced",
-            detail: `${m.imu.rateHz} Hz · own clock`,
+            word: "Can't sync",
+            detail: "Camera only",
           };
 
   const gps: Row = !on.gps

@@ -34,14 +34,23 @@ describe("status rows", () => {
     expect(r[1]?.state).toBe("warning");
   });
 
-  it("warn when the IMU doesn't share the camera's clock", () => {
+  it("record camera only when the IMU's clock can't be matched to the camera's", () => {
     const s = state();
     const unsynced = {
       ...s,
-      measurements: { ...s.measurements, imu: { rateHz: 200, sharedClock: false } },
+      measurements: { ...s.measurements, imu: { rateHz: 200, onCameraClock: false } },
     };
-    expect(rows(unsynced)[1]).toMatchObject({ state: "warning", word: "Not synced" });
-    expect(issues(unsynced)[0]).toMatchObject({ id: "imu", action: null });
+    expect(rows(unsynced)[1]).toMatchObject({
+      state: "warning",
+      word: "Can't sync",
+      detail: "Camera only",
+    });
+    expect(issues(unsynced)[0]).toMatchObject({
+      id: "imu",
+      level: "warning",
+      detail: "Recording camera only.",
+      action: null,
+    });
   });
 });
 

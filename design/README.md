@@ -138,7 +138,8 @@ fixed time and time zone, sample data (`fixtures`), and the scenarios:
 - **Videos** set up a state and run timed actions for `duration` ms.
 
 A state names only what differs from the defaults (camera, motion and location
-allowed; IMU and GPS on; not recording; no page open; the sample recordings).
+allowed; IMU and GPS on, the IMU on the camera's clock; not recording; no page
+open; the sample recordings).
 Actions tap controls by name (`recordings`, `close`, `toggle:gps`,
 `select:1`, …), go `back`, change `permissions`, or fill the storage
 (`storageFull`). [`src/scenarios/index.ts`](src/scenarios/index.ts) has the
