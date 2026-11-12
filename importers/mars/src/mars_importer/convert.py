@@ -9,7 +9,7 @@ from typing import Callable
 
 import av
 import numpy as np
-from vamr_dataset import IMAGE_TOPIC, IMU_TOPIC, DatasetWriter
+from vamr_dataset import GPS_TOPIC, IMAGE_TOPIC, IMU_TOPIC, DatasetWriter
 
 from mars_importer.recording import MarsFormatError, MarsRecording
 
@@ -22,6 +22,7 @@ PTS_TOLERANCE_NS = 1_000_000
 class ConversionResult:
     frames_written: int
     imu_written: int
+    gps_written: int
     frames_dropped_no_imu: int
     notes: list[str] = field(default_factory=list)
 
@@ -73,6 +74,14 @@ def _recording(rec: MarsRecording, dropped: int) -> dict:
     }
 
 
+def _write_event(writer: DatasetWriter, rec: MarsRecording, event) -> None:
+    t, kind, i = event
+    if kind == 0:
+        writer.add_imu(t, rec.gyro[i], rec.accel[i])
+    else:
+        writer.add_gps(t, *rec.gps_lat_lon_alt[i])
+
+
 def convert(
     recording_dir: Path | str,
     out_dir: Path | str,
@@ -99,7 +108,12 @@ def convert(
         f"Converting {rec.path.name}: {n_frames} frames, {len(rec.imu_ns)} IMU samples"
     )
 
-    imu_i = 0
+    # IMU samples and GPS fixes, merged in timestamp order (IMU first on ties).
+    events = sorted(
+        [(int(t), 0, i) for i, t in enumerate(rec.imu_ns)]
+        + [(int(t), 1, i) for i, t in enumerate(rec.gps_ns)]
+    )
+    event_i = 0
     frame_i = 0
     first_pts_ns = None
     with av.open(str(rec.video_path)) as container, DatasetWriter(
@@ -129,9 +143,9 @@ def convert(
                     f"frame_timestamps.txt; frames and timestamps don't line up"
                 )
             if keep[frame_i]:
-                while imu_i < len(rec.imu_ns) and rec.imu_ns[imu_i] <= t:
-                    writer.add_imu(rec.imu_ns[imu_i], rec.gyro[imu_i], rec.accel[imu_i])
-                    imu_i += 1
+                while event_i < len(events) and events[event_i][0] <= t:
+                    _write_event(writer, rec, events[event_i])
+                    event_i += 1
                 writer.add_image(t, frame.to_ndarray(format="gray"))
                 writer.add_frame_metadata(
                     t,
@@ -148,13 +162,13 @@ def convert(
                 f"movie.mp4 has {frame_i} frames but frame_timestamps.txt lists "
                 f"{n_frames}"
             )
-        while imu_i < len(rec.imu_ns):
-            writer.add_imu(rec.imu_ns[imu_i], rec.gyro[imu_i], rec.accel[imu_i])
-            imu_i += 1
+        for event in events[event_i:]:
+            _write_event(writer, rec, event)
 
     return ConversionResult(
         frames_written=writer.counts.get(IMAGE_TOPIC, 0),
         imu_written=writer.counts.get(IMU_TOPIC, 0),
+        gps_written=writer.counts.get(GPS_TOPIC, 0),
         frames_dropped_no_imu=dropped,
         notes=notes,
     )

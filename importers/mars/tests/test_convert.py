@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import math
+
 import pytest
-from conftest import T0_NS, Spec, frame_level
+from conftest import MONO_TO_BOOT_NS, T0_NS, Spec, frame_level
 from rosbags.rosbag2 import Reader
 from ruamel.yaml import YAML
-from vamr_dataset import BAG_DIR, FRAME_METADATA_TOPIC, IMAGE_TOPIC, IMU_TOPIC, METADATA_FILE
+from vamr_dataset import BAG_DIR, FRAME_METADATA_TOPIC, GPS_TOPIC, IMAGE_TOPIC, IMU_TOPIC, METADATA_FILE
 from vamr_dataset.check import check_dataset
 from vamr_dataset.writer import TYPESTORE
 
@@ -25,6 +27,8 @@ def read_bag(dataset):
                 images.append((stamp, msg.data.reshape(msg.height, msg.width)))
             elif conn.topic == FRAME_METADATA_TOPIC:
                 metadata.append((stamp, msg))
+            elif conn.topic == GPS_TOPIC:
+                pass
             else:
                 assert conn.topic == IMU_TOPIC
                 imu.append((stamp, msg))
@@ -137,3 +141,41 @@ def test_cli(make_recording, tmp_path, capsys):
     # Refuses to overwrite unless asked.
     assert main([str(rec), str(out)]) == 2
     assert main([str(rec), str(out), "--overwrite"]) == 0
+
+
+def test_gps_from_glued_records(make_recording, tmp_path):
+    """all_gps.csv: monotonic ms stamps, no line breaks, altitude 0 = unknown."""
+    t0_mono_ms = (T0_NS - MONO_TO_BOOT_NS) // 1_000_000
+    fixes = (
+        (t0_mono_ms - 500, 47.376903530, 8.546263690, 0.0),  # before the first frame
+        (t0_mono_ms + 100, 47.377021780, 8.543692580, 512.25),
+        (t0_mono_ms + 100, 47.0, 8.0, 0.0),  # repeated stamp: dropped
+        (t0_mono_ms + 900, -33.856784000, 151.215297000, 0.0),  # after the last frame
+    )
+    rec = make_recording(gps_fixes=fixes)
+    out = tmp_path / "dataset"
+    result = convert(rec, out, log=lambda s: None)
+    assert result.gps_written == 3
+    assert any("repeated timestamp" in n for n in result.notes)
+
+    gps, times = [], []
+    with Reader(out / BAG_DIR) as reader:
+        for conn, t, raw in reader.messages():
+            times.append(t)
+            if conn.topic == GPS_TOPIC:
+                gps.append(TYPESTORE.deserialize_cdr(raw, conn.msgtype))
+    assert times == sorted(times), "all topics interleaved in timestamp order"
+    stamps = [m.header.stamp.sec * 1_000_000_000 + m.header.stamp.nanosec for m in gps]
+    assert stamps == [(ms * 1_000_000) + MONO_TO_BOOT_NS for ms, *_ in (fixes[0], fixes[1], fixes[3])]
+    assert gps[1].latitude == pytest.approx(47.37702178)
+    assert gps[1].altitude == pytest.approx(512.25)
+    assert math.isnan(gps[0].altitude) and math.isnan(gps[2].altitude)
+    assert gps[2].latitude == pytest.approx(-33.856784)
+    assert check_dataset(out).ok
+
+
+def test_no_gps_file_is_fine(make_recording, tmp_path):
+    rec = make_recording()
+    (rec / "all_gps.csv").unlink()
+    result = convert(rec, tmp_path / "dataset", log=lambda s: None)
+    assert result.gps_written == 0

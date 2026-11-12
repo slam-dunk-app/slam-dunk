@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(
         f"Wrote {args.output}: {result.frames_written} frames, "
-        f"{result.imu_written} IMU samples"
+        f"{result.imu_written} IMU samples, {result.gps_written} GPS fixes"
     )
     for note in result.notes:
         print(f"  note: {note}")

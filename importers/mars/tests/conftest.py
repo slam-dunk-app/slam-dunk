@@ -17,6 +17,7 @@ import pytest
 
 WIDTH, HEIGHT = 64, 48
 T0_NS = 491207_714744427  # arbitrary boot-clock time with sub-us digits
+MONO_TO_BOOT_NS = 275417457264465  # boot clock - monotonic clock
 
 
 def frame_level(i: int) -> int:
@@ -37,6 +38,8 @@ class Spec:
     clock_source: str = "SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME"
     extra_timestamp_rows: int = 0  # frame_timestamps.txt rows with no video frame
     v2_imu_header: bool = False
+    # (uptime ms, lat, lon, altitude) per fix, written to all_gps.csv
+    gps_fixes: tuple = ()
 
     def frame_ns(self) -> list[int]:
         return [T0_NS + i * self.frame_period_ns for i in range(self.n_frames)]
@@ -98,11 +101,18 @@ def write_recording(path: Path, spec: Spec) -> Path:
         t += spec.imu_period_ns
     (path / "gyro_accel.csv").write_text("\n".join(rows) + "\n")
 
+    header = "uptime[sec],lat[deg],lon[deg],ellipsoid height[m],Unix time[sec]\n"
+    fixes = "".join(  # MARS writes no line break between fixes
+        f"{ms // 1000}.{ms % 1000:03d} {lat:.9f} {lon:.9f} {alt:.6f} 1794475432.{i:03d}"
+        for i, (ms, lat, lon, alt) in enumerate(spec.gps_fixes)
+    )
+    (path / "all_gps.csv").write_text(header + fixes)
+
     (path / "edge_epochs.txt").write_text(
         "#Camera frame timestamp source according to CameraCharacteristics."
         f"SENSOR_INFO_TIMESTAMP_SOURCE is {spec.clock_source}.\n"
         "#elapsedRealtimeNanos()\tnanoTime()\tDifference\n"
-        "491207778943109\t215790321678644\t275417457264465\n"
+        f"491207778943109\t215790321678644\t{MONO_TO_BOOT_NS}\n"
     )
     return path
 

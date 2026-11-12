@@ -9,6 +9,7 @@ A recording is a directory written by one press of the record button:
     gyro_accel.csv               gyro + accelerometer, accel interpolated to gyro times
     edge_epochs.txt              which clock the camera timestamps use
     frame_texture_transforms.csv optional: transform used to render each frame
+    all_gps.csv                  optional: location fixes (see _read_gps)
 
 Only the v3 layout (timestamps written as seconds with 9 decimals) is
 supported. Older layouts (v2, timestamps in integer nanoseconds) are rejected.
@@ -17,6 +18,7 @@ supported. Older layouts (v2, timestamps in integer nanoseconds) are rejected.
 from __future__ import annotations
 
 import csv
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -112,6 +114,10 @@ class MarsRecording:
     focus_diopters: np.ndarray  # (F,), NaN where unknown
     camera_info: dict = field(default_factory=dict)
     texture_transform: list[float] | None = None
+    # GPS fixes, empty if none: boot-clock time, degrees, ellipsoid height in
+    # metres (NaN if unknown).
+    gps_ns: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.int64))
+    gps_lat_lon_alt: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -132,6 +138,7 @@ class MarsRecording:
         notes: list[str] = []
 
         clock_source = _read_clock_source(path / "edge_epochs.txt")
+        gps_ns, gps_lla = _read_gps(path / "all_gps.csv", path / "edge_epochs.txt", notes)
         if clock_source != SAME_CLOCK_SOURCE:
             raise MarsFormatError(
                 f"camera timestamp source is {clock_source}, not {SAME_CLOCK_SOURCE}. "
@@ -204,6 +211,8 @@ class MarsRecording:
             af_mode=np.array(af, dtype=np.float64),
             focus_diopters=np.array(focus, dtype=np.float64),
             camera_info=camera_info,
+            gps_ns=gps_ns,
+            gps_lat_lon_alt=gps_lla,
             texture_transform=_read_texture_transform(
                 path / "frame_texture_transforms.csv", notes
             ),
@@ -236,6 +245,64 @@ def _read_clock_source(path: Path) -> str:
         if marker in line:
             return line.split(marker, 1)[1].strip().rstrip(".").strip()
     raise MarsFormatError(f"{path.name} doesn't say which clock the camera uses")
+
+
+def _monotonic_to_boot_ns(edge_epochs: Path) -> int | None:
+    """Offset from Android's monotonic clock to its boot clock, in ns.
+
+    edge_epochs.txt has rows of (elapsedRealtimeNanos, nanoTime, difference),
+    sampled at the start and end of the recording (and in between).
+    """
+    diffs = []
+    for line in edge_epochs.read_text().splitlines():
+        parts = line.split()
+        if len(parts) == 3 and all(p.lstrip("-").isdigit() for p in parts):
+            diffs.append(int(parts[2]))
+    return int(np.median(diffs)) if diffs else None
+
+
+# One fix as MARS writes it: "%d.%03d %.9f %.9f %.6f %d.%03d" (uptime in s,
+# latitude, longitude, altitude, Unix time in s), without a line break between
+# fixes. The fixed number of decimals keeps glued fixes separable.
+_GPS_FIX = re.compile(
+    r"(\d+\.\d{3}) (-?\d+\.\d{9}) (-?\d+\.\d{9}) (-?\d+\.\d{6}) (\d+\.\d{3})"
+)
+
+
+def _read_gps(
+    path: Path, edge_epochs: Path, notes: list[str]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Read all_gps.csv: GPS fixes on the boot clock.
+
+    MARS stamps a fix with SystemClock.uptimeMillis() when it arrives, i.e. on
+    the monotonic clock in milliseconds; edge_epochs.txt gives the offset to
+    the boot clock that camera and IMU use. Android reports altitude 0 when a
+    fix has none, so 0 becomes NaN.
+    """
+    empty = np.zeros(0, dtype=np.int64), np.zeros((0, 3))
+    if not path.is_file():
+        return empty
+    text = path.read_text()
+    body = text.split("\n", 1)[1] if "\n" in text else ""
+    fixes = _GPS_FIX.findall(body)
+    if not fixes:
+        return empty
+    leftover = _GPS_FIX.sub("", body).strip()
+    if leftover:
+        notes.append(f"all_gps.csv: ignored text that isn't a fix: {leftover[:60]!r}")
+    offset = _monotonic_to_boot_ns(edge_epochs)
+    if offset is None:
+        notes.append("all_gps.csv: no clock pairs in edge_epochs.txt, GPS not imported")
+        return empty
+    t = np.array([parse_seconds_ns(f[0]) + offset for f in fixes], dtype=np.int64)
+    lla = np.array([[float(f[1]), float(f[2]), float(f[3])] for f in fixes])
+    lla[lla[:, 2] == 0.0, 2] = np.nan
+    order = np.argsort(t, kind="stable")
+    t, lla = t[order], lla[order]
+    keep = np.concatenate([[True], np.diff(t) > 0])  # drop repeated stamps
+    if not keep.all():
+        notes.append(f"all_gps.csv: dropped {int((~keep).sum())} fix(es) with a repeated timestamp")
+    return t[keep], lla[keep]
 
 
 def _read_imu(path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

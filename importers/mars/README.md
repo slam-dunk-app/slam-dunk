@@ -44,16 +44,21 @@ importer refuses, since it doesn't correct clock offsets yet.
   accelerometer to the gyro timestamps. The magnetometer columns are ignored.
 - **Trimming**: frames outside the IMU time range are dropped (typically one
   at the start), and the number is reported.
-- **Not used yet**: GPS files. MARS stamps them on a different clock
-  (monotonic instead of boot time) and `all_gps.csv` lacks line breaks; both
-  are fixable with the clock pair in `edge_epochs.txt`.
+- **GPS**: `all_gps.csv` becomes `/gps/fix`. MARS stamps each fix with
+  `SystemClock.uptimeMillis()` when it arrives (monotonic clock, ms); the
+  importer converts that to the boot clock with the clock pairs in
+  `edge_epochs.txt`. MARS writes no line breaks between fixes, but each field
+  has a fixed number of decimals, so they're still separable. Android reports
+  altitude 0 when a fix has none; that becomes NaN. MARS records neither the
+  fix's source (GNSS or network) nor its accuracy, so the covariance is
+  unknown. (`gps.csv` is always empty in MARS v3.)
 - **Not used**: MARS's focal length estimate (`fx`, `fy`).
 
 ## What ends up in the dataset
 
-- `/camera/image_raw`, `/imu/data_raw`, and `/camera/frame_metadata` (exposure,
+- `/camera/image_raw`, `/imu/data_raw`, `/camera/frame_metadata` (exposure,
   rolling-shutter readout, ISO and focus distance of every frame, from
-  `movie_metadata.csv`).
+  `movie_metadata.csv`), and `/gps/fix` if MARS recorded any fixes.
 - `recording.yaml`:
   - `camera.facing`, `camera.id` (logical and physical Camera2 IDs),
     `camera.timestamp_refers_to: start_of_exposure` (MARS uses Camera2
