@@ -7,7 +7,9 @@
  */
 
 import assert from "node:assert/strict";
-import { launchBrowser, serveDev, serveMock } from "./browser.ts";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { launchBrowser, ROOT, serveDev, serveMock } from "./browser.ts";
 
 const { server, url } = await serveMock();
 const dev = await serveDev();
@@ -171,6 +173,18 @@ try {
       assert.equal(await lost.locator(".feed-fallback").count(), 0);
     },
   );
+
+  const local = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  local.on("pageerror", (e) => errors.push(String(e)));
+  local.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  await check("the built mock opens straight from the file system", async () => {
+    await local.goto(pathToFileURL(join(ROOT, "out", "mock", "index.html")).href);
+    await local.locator(".screen:not(.no-glass)").waitFor();
+    await local.locator('[data-action="drop:status"]').click();
+    await local.getByRole("dialog").waitFor();
+  });
 
   const check2 = await browser.newPage();
   check2.on("pageerror", (e) => errors.push(String(e)));

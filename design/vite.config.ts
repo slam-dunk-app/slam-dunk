@@ -1,13 +1,15 @@
 import { defineConfig } from "vitest/config";
+import { viteSingleFile } from "vite-plugin-singlefile";
 
 export default defineConfig({
-  // Relative asset paths, so the built mock works from any directory or URL.
+  // One self-contained index.html, with scripts, styles and photos inlined: it opens straight
+  // from the file system, where browsers block module scripts and taint images for WebGL.
+  plugins: [viteSingleFile()],
   base: "./",
   build: {
     outDir: "out/mock",
     emptyOutDir: true,
     target: "es2023",
-    assetsInlineLimit: 0,
   },
   test: {
     include: ["src/**/*.test.ts", "tools/**/*.test.ts"],

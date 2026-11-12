@@ -16,7 +16,7 @@ Open the mock to see it: `npm run dev` (see [Working on it](#working-on-it)).
 |               | [`icons/`](icons)                  | The icons, as SVG.                                                               |
 |               | [`scenarios.json`](scenarios.json) | Named states and scripted sequences that every platform renders, for comparison. |
 | **Reference** | [`src/`](src)                      | The mock: the app on the web, built from the files above.                        |
-| **Built**     | `out/` (not committed)             | The built mock, stills, videos and canonical tokens.                             |
+| **Built**     | `out/` (not committed)             | The built mock (one HTML file), stills, videos and canonical tokens.             |
 
 The binding files decide. The mock shows how they are meant to look and move,
 especially motion, which is hard to put into words. Where the mock and the
@@ -110,7 +110,7 @@ npm ci
 npm run dev          # the mock, with live reload
 npm run check        # types, lint, formatting, tests, build
 npm run smoke        # the built mock in a real browser, incl. without WebGL
-npm run build        # the mock as a static site in out/mock/
+npm run build        # the mock as one self-contained file: out/mock/index.html
 npm run tokens       # out/tokens.canonical.json
 npm run stills       # out/stills/*.png and out/stills/index.html
 npm run videos       # out/videos/*.mp4 (about 20 minutes with software rendering)
@@ -124,8 +124,9 @@ Stills and videos are rendered on a simulated clock, one frame at a time with
 software WebGL, so they come out the same on every machine and don't depend on
 its speed.
 
-The mock runs on a phone too: open the built site, and the app fills the
-screen, with the simulation controls below it.
+The built mock is one file you can open in any browser or send around. It runs
+on a phone too: there the app fills the screen, with the simulation controls
+below it.
 
 ## Scenarios
 
