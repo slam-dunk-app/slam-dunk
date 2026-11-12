@@ -73,6 +73,7 @@ def test_message_definition_copy_matches_ros_package():
         ({"format_version": 1}, "format_version is 1"),
         ({"camera": {}}, "image_size"),
         ({"camera": {"image_size": [1, 1], "facing": "up"}}, "facing"),
+        ({"camera": {"image_size": [1, 1], "facing": "external"}}, "facing"),
         ({"camera": {"image_size": [1, 1], "device": {"intrinsics": [1, 2, 3]}}}, "intrinsics"),
         (
             {"camera": {"image_size": [1, 1], "calibration": {"distortion": {"model": "equidistant", "values": [1, 2, 3, 4, 5]}}}},

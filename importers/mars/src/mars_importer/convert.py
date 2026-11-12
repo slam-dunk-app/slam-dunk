@@ -26,8 +26,9 @@ class ConversionResult:
     notes: list[str] = field(default_factory=list)
 
 
-# Camera2 LENS_FACING values.
-_FACING = {0: "front", 1: "back", 2: "external"}
+# Camera2 LENS_FACING values. EXTERNAL (2) has no counterpart in the format,
+# so the field is left out for it.
+_FACING = {0: "front", 1: "back"}
 
 
 def _recording(rec: MarsRecording, dropped: int) -> dict:

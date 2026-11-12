@@ -30,7 +30,7 @@
           "maxItems": 2
         },
         "id": {"type": "string"},
-        "facing": {"enum": ["back", "front", "external"]},
+        "facing": {"enum": ["back", "front"]},
         "timestamp_refers_to": {
           "enum": ["start_of_exposure", "middle_of_exposure", "unknown"]
         },

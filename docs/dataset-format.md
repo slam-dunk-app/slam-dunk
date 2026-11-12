@@ -68,7 +68,7 @@ device:                         # who recorded it; for diagnosis only
 camera:
   image_size: [720, 1280]       # required: [width, height] of the stored images
   id: back ultra-wide (3)       # which camera
-  facing: back                  # back | front | external
+  facing: back                  # back | front
   timestamp_refers_to: start_of_exposure
   rolling_shutter_readout_s: 0.018
   device:                       # values the phone or platform provides
@@ -103,7 +103,7 @@ Free text, all optional: `model` (phone model), `platform` (OS and version),
 |---|---|
 | `image_size` | **Required.** `[width, height]` of the images in pixels. All images have this size. |
 | `id` | Which camera of the phone, free text, e.g. `back ultra-wide (3)`. A calibration applies to one camera only. |
-| `facing` | `back`, `front` or `external`. |
+| `facing` | `back` or `front`. |
 | `timestamp_refers_to` | What an image's timestamp marks: `start_of_exposure`, `middle_of_exposure` or `unknown`. On Android it's `start_of_exposure` (documented for `CaptureResult.SENSOR_TIMESTAMP`). |
 | `rolling_shutter_readout_s` | Nominal time from reading the first to the last image row, in seconds. Per-frame values, if any, are in `/camera/frame_metadata`. |
 | `device` | Camera parameters as the phone or platform provides them: factory calibration, platform defaults, or values derived from conventions. See below. |
