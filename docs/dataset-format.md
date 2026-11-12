@@ -181,8 +181,15 @@ tools that don't know the type (e.g. Lichtblick) can still read it.
 ### /gps/fix
 
 Standard `sensor_msgs/msg/NavSatFix`, `frame_id: gps`, stamped on the same
-clock as everything else. Recording location is a privacy decision: recorders
-should leave it off unless the user turns it on.
+clock as everything else.
+
+Recorders should record GPS by default whenever the platform has granted
+location access: discovering after a recording that GPS is missing means
+recording again. The platform's permission prompt is what protects the user,
+as it is for the camera.
+
+GPS reveals where a recording was made. Check that before publishing a
+dataset.
 
 ## Storage
 

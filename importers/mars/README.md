@@ -44,8 +44,10 @@ importer refuses, since it doesn't correct clock offsets yet.
   accelerometer to the gyro timestamps. The magnetometer columns are ignored.
 - **Trimming**: frames outside the IMU time range are dropped (typically one
   at the start), and the number is reported.
-- **Not used**: GPS files (recording location is a privacy decision; add it
-  when needed), MARS's focal length estimate (`fx`, `fy`).
+- **Not used yet**: GPS files. MARS stamps them on a different clock
+  (monotonic instead of boot time) and `all_gps.csv` lacks line breaks; both
+  are fixable with the clock pair in `edge_epochs.txt`.
+- **Not used**: MARS's focal length estimate (`fx`, `fy`).
 
 ## What ends up in the dataset
 
