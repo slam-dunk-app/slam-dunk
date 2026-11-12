@@ -1,0 +1,244 @@
+/**
+ * The behaviour rules, as scenarios. Each platform should port these tests.
+ */
+
+import { describe, expect, it } from "vitest";
+import { T } from "../tokens/index.ts";
+import { overall } from "./content.ts";
+import { handlesBack, pageOpen, update } from "./state.ts";
+import { context, run, state } from "./test-support.ts";
+
+const CLOSE = T.motion.pageClose;
+const tap = (drop: "status" | "recordings" | "settings") => ({ type: "tapDrop", drop }) as const;
+
+describe("pages", () => {
+  it("open from their drop and close from the same drop", () => {
+    let s = run(state(), [[0, tap("recordings")]]);
+    expect(s.page).toMatchObject({ id: "recordings", phase: "open" });
+    s = run(s, [[1000, tap("recordings")]]);
+    expect(s.page?.phase).toBe("closing");
+    s = run(s, [[1000 + CLOSE, { type: "tick" }]]);
+    expect(s.page).toBeNull();
+  });
+
+  it("close with the platform's back, which otherwise isn't ours", () => {
+    let s = state();
+    expect(handlesBack(s)).toBe(false);
+    s = run(s, [[0, tap("settings")]]);
+    expect(handlesBack(s)).toBe(true);
+    s = run(s, [[500, { type: "back" }]]);
+    expect(pageOpen(s)).toBe(false);
+    expect(handlesBack(s)).toBe(false);
+  });
+
+  it("can be opened again while the previous one is still closing", () => {
+    const s = run(state(), [
+      [0, tap("status")],
+      [500, tap("status")],
+      [600, tap("settings")],
+    ]);
+    expect(s.page).toMatchObject({ id: "settings", phase: "open" });
+  });
+
+  it("can't open while recording", () => {
+    const s = run(state({ recordingFor: 5 }), [[0, tap("status")]]);
+    expect(s.page).toBeNull();
+  });
+
+  it("dismiss the card when one opens", () => {
+    let s = run(state(), [[0, { type: "permissionsChanged", permissions: { motion: "denied" } }]]);
+    expect(s.card).not.toBeNull();
+    s = run(s, [[100, tap("status")]]);
+    expect(s.card).toBeNull();
+  });
+});
+
+describe("recording", () => {
+  it("starts and stops with the record button and keeps the recording", () => {
+    const s = run(state(), [
+      [0, { type: "tapShutter" }],
+      [42_000, { type: "tapShutter" }],
+    ]);
+    expect(s.recording).toBeNull();
+    expect(s.recordings[0]).toMatchObject({ durationMs: 42_000 });
+    expect(s.recordings).toHaveLength(6);
+    expect(s.card).toBeNull();
+  });
+
+  it("is impossible without the camera", () => {
+    for (const camera of ["denied", "busy"] as const) {
+      const s = run(state({ camera }), [[0, { type: "tapShutter" }]]);
+      expect(s.recording).toBeNull();
+      expect(overall(s)).toBe("error");
+    }
+  });
+
+  it("stops cleanly when storage runs out, and says so until dismissed", () => {
+    let s = run(state(), [
+      [0, { type: "tapShutter" }],
+      [42_000, { type: "storageFull" }],
+    ]);
+    expect(s.recording).toBeNull();
+    expect(s.recordings[0]?.durationMs).toBe(42_000);
+    expect(s.card).toMatchObject({
+      level: "error",
+      sticky: true,
+      text: "Recording stopped: storage full. 42 s saved.",
+    });
+    s = run(s, [[600_000, { type: "tick" }]]);
+    expect(s.card).not.toBeNull();
+    s = run(s, [[600_001, { type: "dismissCard" }]]);
+    expect(s.card).toBeNull();
+  });
+
+  it("stops cleanly when the camera is lost", () => {
+    const s = run(state(), [
+      [0, { type: "tapShutter" }],
+      [10_000, { type: "permissionsChanged", permissions: { camera: "busy" } }],
+    ]);
+    expect(s.recording).toBeNull();
+    expect(s.card?.text).toBe("Recording stopped: camera lost. 10 s saved.");
+  });
+
+  it("uses up storage, and deleting gives it back", () => {
+    const before = state();
+    const s = run(before, [
+      [0, { type: "tapShutter" }],
+      [60_000, { type: "tapShutter" }],
+    ]);
+    const used = before.measurements.freeBytes - s.measurements.freeBytes;
+    expect(used).toBe(s.recordings[0]?.sizeBytes);
+    const id = s.recordings[0]?.id ?? "";
+    expect(run(s, [[61_000, { type: "deleteRecording", id }]]).measurements.freeBytes).toBe(
+      before.measurements.freeBytes,
+    );
+  });
+});
+
+describe("storage", () => {
+  /** A state with room for `seconds` of recording. */
+  const room = (seconds: number) => {
+    const s = state();
+    return {
+      ...s,
+      measurements: { ...s.measurements, freeBytes: Math.round(seconds * s.measurements.dataRate) },
+    };
+  };
+
+  it("goes down while recording and stops the recording when full", () => {
+    const start = room(10);
+    let s = run(start, [
+      [0, { type: "tapShutter" }],
+      [5_000, { type: "tick" }],
+    ]);
+    expect(s.measurements.freeBytes).toBeCloseTo(start.measurements.freeBytes / 2, -2);
+    s = run(s, [[12_000, { type: "tick" }]]);
+    expect(s.recording).toBeNull();
+    expect(s.recordings[0]?.durationMs).toBeCloseTo(10_000, -1);
+    expect(s.recordings[0]?.sizeBytes).toBeLessThanOrEqual(start.measurements.freeBytes);
+    expect(s.measurements.freeBytes).toBeGreaterThanOrEqual(0);
+    expect(s.card).toMatchObject({
+      level: "error",
+      text: "Recording stopped: storage full. 10 s saved.",
+    });
+  });
+
+  it("can't record when not even a second fits", () => {
+    const s = run(room(0.5), [[0, { type: "tapShutter" }]]);
+    expect(s.recording).toBeNull();
+    expect(overall(s)).toBe("error");
+  });
+
+  it("warns once when less than two minutes are left", () => {
+    let s = run(room(150), [[0, { type: "tapShutter" }]]);
+    expect(s.card).toBeNull();
+    s = run(s, [[31_000, { type: "tick" }]]);
+    expect(s.card).toMatchObject({ level: "warning", text: "2 min of storage left" });
+    expect(overall(s)).toBe("warning");
+  });
+
+  it("never gives back more than a recording used", () => {
+    const before = room(60);
+    let s = run(before, [
+      [0, { type: "tapShutter" }],
+      [20_000, { type: "storageFull" }],
+    ]);
+    expect(s.measurements.freeBytes).toBe(0);
+    const r = s.recordings[0];
+    s = run(s, [[21_000, { type: "deleteRecording", id: r?.id ?? "" }]]);
+    expect(s.measurements.freeBytes).toBe(r?.sizeBytes);
+    expect(s.measurements.freeBytes).toBeLessThanOrEqual(before.measurements.freeBytes);
+  });
+});
+
+describe("problems", () => {
+  it("announce themselves once with a card that fades", () => {
+    let s = run(state(), [[0, { type: "permissionsChanged", permissions: { motion: "denied" } }]]);
+    expect(s.card).toMatchObject({ level: "warning", sticky: false });
+    expect(overall(s)).toBe("warning");
+    s = run(s, [[T.motion.card.autoDismiss, { type: "tick" }]]);
+    expect(s.card).toBeNull();
+    expect(overall(s)).toBe("warning");
+  });
+
+  it("don't show a card while a page is open", () => {
+    const s = run(state({ page: "settings" }), [
+      [0, { type: "permissionsChanged", permissions: { location: "denied" } }],
+    ]);
+    expect(s.card).toBeNull();
+  });
+
+  it("go away when the sensor is turned off, and come back when it's turned on", () => {
+    let s = state({ motion: "denied" });
+    expect(overall(s)).toBe("warning");
+    s = run(s, [[0, { type: "toggleSetting", setting: "imu" }]]);
+    expect(overall(s)).toBe("ok");
+    s = run(s, [[0, { type: "toggleSetting", setting: "imu" }]]);
+    expect(overall(s)).toBe("warning");
+  });
+
+  it("are solved by their fix", () => {
+    const s = run(state({ camera: "denied", location: "denied" }), [
+      [0, { type: "requestAccess", sensor: "camera" }],
+      [0, { type: "requestAccess", sensor: "gps" }],
+    ]);
+    expect(overall(s)).toBe("ok");
+  });
+});
+
+describe("recordings page", () => {
+  it("selects one recording at a time and deselects on a second tap", () => {
+    const s = state({ page: "recordings" });
+    const [a, b] = s.recordings;
+    const ctx = context(0);
+    const one = update(s, { type: "selectRecording", id: a?.id ?? "" }, ctx);
+    expect(one.page?.selected).toBe(a?.id);
+    const other = update(one, { type: "selectRecording", id: b?.id ?? "" }, ctx);
+    expect(other.page?.selected).toBe(b?.id);
+    expect(update(other, { type: "selectRecording", id: b?.id ?? "" }, ctx).page?.selected).toBe(
+      null,
+    );
+  });
+});
+
+describe("storage full", () => {
+  it("is announced with an error card that stays", () => {
+    const s = run(state(), [[0, { type: "storageFull" }]]);
+    expect(s.card).toMatchObject({
+      level: "error",
+      sticky: true,
+      text: "Storage full – free up space to record",
+    });
+    expect(run(s, [[600_000, { type: "tick" }]]).card).not.toBeNull();
+  });
+
+  it("replaces a low-storage warning when the storage then fills up", () => {
+    const s0 = state();
+    const low = {
+      ...s0,
+      measurements: { ...s0.measurements, freeBytes: 60 * s0.measurements.dataRate },
+    };
+    const s = run(low, [[0, { type: "storageFull" }]]);
+    expect(s.card).toMatchObject({ level: "error", sticky: true });
+  });
+});

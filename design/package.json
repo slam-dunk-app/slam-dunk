@@ -1,0 +1,40 @@
+{
+  "name": "@slam-smartphone/design",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Design system of the recording app: tokens, behaviour, icons, and a reference mock with stills and videos built from them.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tools",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "tokens": "node tools/canonical-tokens.ts",
+    "smoke": "node tools/smoke.ts",
+    "stills": "node tools/capture.ts stills",
+    "videos": "node tools/capture.ts videos",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build",
+    "all": "npm run check && npm run smoke && npm run tokens && npm run stills && npm run videos"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.2",
+    "eslint": "10.13.0",
+    "globals": "17.13.0",
+    "jsdom": "30.1.3",
+    "playwright-core": "1.64.1",
+    "prettier": "3.9.10",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.0",
+    "vite": "8.3.5",
+    "vitest": "4.1.12"
+  }
+}

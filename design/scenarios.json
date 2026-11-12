@@ -1,0 +1,179 @@
+{
+  "$description": "Named states and short scripted sequences of the app. Each platform renders the stills and videos from these, so they can be compared side by side. See README.md, \"Scenarios\".",
+  "device": {
+    "width": 390,
+    "height": 844,
+    "safeArea": { "top": 47, "right": 0, "bottom": 34, "left": 0 }
+  },
+  "timeZone": "Europe/Zurich",
+  "now": "2026-11-12T15:00:00+01:00",
+  "fixtures": {
+    "measurements": {
+      "camera": { "height": 720, "fps": 30, "focusLocked": true },
+      "imu": { "rateHz": 200, "sharedClock": true },
+      "gps": { "accuracyM": 4, "intervalS": 1 },
+      "freeBytes": 23000000000,
+      "dataRate": 27666667
+    },
+    "recordings": [
+      {
+        "startedAt": "2026-11-12T14:32:00+01:00",
+        "durationS": 102,
+        "thumbnail": { "feed": "bright", "x": 0.35, "y": 0.45, "zoom": 2.6 }
+      },
+      {
+        "startedAt": "2026-11-12T14:05:00+01:00",
+        "durationS": 38,
+        "thumbnail": { "feed": "dark", "x": 0.5, "y": 0.3, "zoom": 2.2 }
+      },
+      {
+        "startedAt": "2026-11-11T18:51:00+01:00",
+        "durationS": 190,
+        "thumbnail": { "feed": "bright", "x": 0.8, "y": 0.7, "zoom": 3 }
+      },
+      {
+        "startedAt": "2026-11-11T18:40:00+01:00",
+        "durationS": 12,
+        "thumbnail": { "feed": "dark", "x": 0.2, "y": 0.75, "zoom": 2.8 }
+      },
+      {
+        "startedAt": "2026-11-10T09:17:00+01:00",
+        "durationS": 125,
+        "thumbnail": { "feed": "bright", "x": 0.1, "y": 0.2, "zoom": 2.4 }
+      }
+    ]
+  },
+  "stills": [
+    { "name": "idle", "description": "Main screen, everything fine.", "state": {} },
+    {
+      "name": "idle-dark",
+      "description": "Main screen over a dark scene.",
+      "state": { "feed": "dark" }
+    },
+    { "name": "recording", "description": "Recording, 01:24 in.", "state": { "recordingFor": 82 } },
+    {
+      "name": "warning-card",
+      "description": "Motion sensors were just denied: a warning card, the status drop turns amber.",
+      "state": {},
+      "actions": [{ "at": 100, "event": "permissions", "set": { "motion": "denied" } }],
+      "at": 1500
+    },
+    {
+      "name": "storage-full",
+      "description": "Storage ran out during a recording: it stops cleanly and says so.",
+      "state": { "recordingFor": 42 },
+      "actions": [{ "at": 100, "event": "storageFull" }],
+      "at": 1500
+    },
+    {
+      "name": "camera-denied",
+      "description": "No camera access: recording is impossible.",
+      "state": { "camera": "denied" }
+    },
+    {
+      "name": "camera-busy",
+      "description": "Another app holds the camera.",
+      "state": { "camera": "busy" }
+    },
+    {
+      "name": "status",
+      "description": "Status page, everything fine.",
+      "state": { "page": "status" }
+    },
+    {
+      "name": "status-problems",
+      "description": "Status page with problems pinned on top.",
+      "state": { "page": "status", "motion": "denied", "location": "denied" }
+    },
+    {
+      "name": "status-camera-denied",
+      "description": "Status page without camera access: the camera message gives way to the page.",
+      "state": { "page": "status", "camera": "denied" }
+    },
+    {
+      "name": "status-gps-off",
+      "description": "Status page with GPS turned off.",
+      "state": { "page": "status", "gps": false }
+    },
+    { "name": "settings", "description": "Settings page.", "state": { "page": "settings" } },
+    {
+      "name": "settings-gps-off",
+      "description": "Settings page with GPS off.",
+      "state": { "page": "settings", "gps": false }
+    },
+    { "name": "recordings", "description": "Recordings page.", "state": { "page": "recordings" } },
+    {
+      "name": "recordings-selected",
+      "description": "A recording tapped: Share and Delete.",
+      "state": { "page": "recordings", "selected": 0 }
+    },
+    {
+      "name": "recordings-empty",
+      "description": "Recordings page with nothing recorded yet.",
+      "state": { "page": "recordings", "recordings": "none" }
+    }
+  ],
+  "videos": [
+    {
+      "name": "open-close",
+      "description": "Each drop flows up to become the close button of its page.",
+      "state": {},
+      "actions": [
+        { "at": 400, "event": "tap", "target": "recordings" },
+        { "at": 1900, "event": "tap", "target": "close" },
+        { "at": 2900, "event": "tap", "target": "settings" },
+        { "at": 4400, "event": "tap", "target": "close" },
+        { "at": 5400, "event": "tap", "target": "status" },
+        { "at": 6900, "event": "tap", "target": "close" }
+      ],
+      "duration": 8000
+    },
+    {
+      "name": "back-closes",
+      "description": "The platform's back closes a page.",
+      "state": {},
+      "actions": [
+        { "at": 400, "event": "tap", "target": "settings" },
+        { "at": 1900, "event": "back" }
+      ],
+      "duration": 3000
+    },
+    {
+      "name": "record",
+      "description": "Recording swallows the other drops; on stop they drip back out.",
+      "state": {},
+      "actions": [
+        { "at": 400, "event": "tap", "target": "shutter" },
+        { "at": 3600, "event": "tap", "target": "shutter" }
+      ],
+      "duration": 5000
+    },
+    {
+      "name": "toggle",
+      "description": "Turning GPS off in settings.",
+      "state": { "page": "settings" },
+      "actions": [
+        { "at": 600, "event": "tap", "target": "toggle:gps" },
+        { "at": 1800, "event": "tap", "target": "toggle:gps" }
+      ],
+      "duration": 2800
+    },
+    {
+      "name": "warning-card",
+      "description": "A warning card appears, then fades on its own.",
+      "state": {},
+      "actions": [{ "at": 400, "event": "permissions", "set": { "motion": "denied" } }],
+      "duration": 6000
+    },
+    {
+      "name": "select-recording",
+      "description": "Tapping a recording shows its actions; Delete removes it.",
+      "state": { "page": "recordings" },
+      "actions": [
+        { "at": 600, "event": "tap", "target": "select:1" },
+        { "at": 1800, "event": "tap", "target": "delete" }
+      ],
+      "duration": 3000
+    }
+  ]
+}

@@ -1,0 +1,268 @@
+# Recording app: behaviour
+
+How the recording app looks and behaves on every platform. The numbers live in
+[`tokens.json`](tokens.json) and are named here in `code` (for example
+`size.drop.shutter`). The glass is described in [`glass.md`](glass.md). The mock
+in `src/` implements all of this; where this text and the mock disagree, this
+text wins and the mock has a bug.
+
+## Principle
+
+The main screen works like the phone's own camera app: the camera feed fills
+the screen and the record button is the main control. Everything else is a
+small way into another page, or appears only when the user has to act.
+
+All controls on the main screen are **drops of liquid glass** floating over the
+feed. They move and change size on springs, and when they come close they
+merge like liquid. Problems are the exception: they are solid dark cards,
+because a problem shouldn't look light and transparent.
+
+## Main screen
+
+### Elements
+
+| Element         | What it is                                                                                                                                                                                                                    |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Camera feed     | Fills the screen and shows exactly what is recorded (same crop and aspect ratio). In colour, although the recording is grayscale.                                                                                             |
+| Record button   | Glass drop (`size.drop.shutter`) with a red disc (`size.shutterDisc.idle`).                                                                                                                                                   |
+| Recordings drop | Bottom left (`size.drop.side`). Opens the recordings page.                                                                                                                                                                    |
+| Settings drop   | Bottom right (`size.drop.side`). Opens the settings page.                                                                                                                                                                     |
+| Status drop     | Top left (`size.drop.status`, a little smaller). Shows a sensor-signal symbol, plus a dot in its corner when there is a problem: amber when recording will be worse, red when recording is impossible. Opens the status page. |
+| Card            | A solid dark card below the status drop that announces a problem.                                                                                                                                                             |
+| Camera message  | In place of the feed when recording is impossible.                                                                                                                                                                            |
+
+There is nothing else: no mode switcher, zoom, flash or filters. Tap-to-focus
+and pinch-to-zoom do nothing, because focus and zoom must stay fixed for a
+usable dataset. If lens switching is ever added, it's a setting, since it
+changes the calibration.
+
+### Layout
+
+All positions follow from the screen size and its safe area (the part free of
+notches, rounded corners and system bars). The system status bar is hidden,
+as in camera apps.
+
+- **Status drop:** `space.edge.top` below the top of the safe area and
+  `space.edge.side` from its left edge.
+- **Record button:** centred horizontally, `space.edge.bottom` above the
+  bottom of the safe area.
+- **Recordings and settings drops:** level with the record button,
+  `space.edge.bottomSide` from the left and right edges.
+- **Close button** (a drop that opened a page): mirrors the status drop, at the
+  top right.
+- **Card:** `space.card.belowStatus` below the status drop, `space.card.side`
+  from both sides.
+
+The screen stays in portrait. When the phone is turned, only the icons rotate,
+as in camera apps. (The mock doesn't do this yet.)
+
+## Motion
+
+- **Every drop moves and resizes on the spring `motion.spring.drop`**, so all
+  changes of layout flow rather than cut. Springs follow a moving target
+  without jumping.
+- **Drops melt away** by shrinking to `size.drop.hidden`, which is below zero
+  so they vanish before the spring settles. Their icon fades out between
+  `opacity.dropIconVisible` and `opacity.dropIconHidden` of the drop's resting
+  size, and fades back in the same way.
+- A drop accepts taps only while its icon is at least half visible.
+- **Reduced motion** (the system setting): springs jump straight to their
+  target, the backdrop changes at once, and cards and switch knobs don't
+  slide. Fades stay, as they don't move anything. The recording dot stops
+  blinking.
+
+## Recording
+
+1. **Tap the record button.** The settings and recordings drops flow into it
+   (they shrink to `size.drop.merged` while moving to its centre), the status
+   drop melts away, and the button stretches into a pill
+   (`size.recordingPill`).
+2. While it stretches, the red disc shrinks into a rounded stop square
+   (`size.shutterDisc.stop`, radius `size.shutterDisc.stopRadius`) that slides
+   to the pill's right end (`size.shutterDisc.stopInset`). The timer fades in on
+   the left (`size.timer.inset`) during the second half of the stretch: a red
+   dot that blinks with `motion.blink.period` and the elapsed time as `mm:ss`
+   in tabular figures.
+3. **Tap again to stop.** The pill shrinks back and the drops drip back out.
+   The recording appears at the top of the recordings page.
+
+Free storage goes down while recording. With less than two minutes left a
+warning card says so; when it's full, the recording stops on its own and
+keeps what fits. A recording never takes more than the space that was free
+when it started.
+
+Nothing else can be opened while recording: the drops that open pages are
+gone. Problems during a recording arrive as cards. There are no dialogs during
+a recording.
+
+## Problems
+
+There are three kinds:
+
+1. **Can't record** (no camera access, camera in use by another app, storage
+   full). The record button is dimmed to `opacity.disabledShutter` and does
+   nothing, and the status dot is red. For the camera, the feed gives way to
+   the camera message: an icon, a title, one sentence and one action. A full
+   storage gets an error card instead, since the feed still works.
+2. **Will record, but worse** (motion sensors or location not allowed while
+   turned on, IMU not sharing the camera's clock, less than two minutes of
+   storage left). The status dot turns amber and a **warning card** announces
+   the problem once. It goes away after `motion.card.autoDismiss`, or earlier
+   when dismissed.
+3. **Fails during recording** (storage full, camera lost). The recording stops
+   cleanly and keeps everything recorded so far. An **error card** says what
+   happened and how much was saved, e.g. "Recording stopped: storage full.
+   42 s saved." It stays until dismissed.
+
+Rules for cards:
+
+- A card announces a problem when it appears, not one that was already there.
+- One card at a time; a newer one replaces the older, but nothing replaces an
+  error card that waits to be dismissed.
+- No card appears while a page is open: the status page already lists every
+  active problem. Opening a page dismisses the card.
+- Cards slide in from `motion.card.offset` higher at `motion.card.scale` size
+  (`motion.card.moveIn`) while fading in (`motion.card.fadeIn`), and leave the
+  same way (`motion.card.moveOut`, `motion.card.fadeOut`).
+
+## Pages
+
+There are three pages: **status**, **settings** and **recordings**, opened by
+their drops. They can't be opened while recording.
+
+### Opening and closing
+
+- **The drop you tap flows to the top right and becomes the close button**,
+  whichever page it opens. Its icon turns into a cross. All other drops melt
+  away.
+- **The feed frosts and darkens** behind the page: it blurs to
+  `backdrop.blur` and darkens by `backdrop.dim`, following its target with the
+  time constant `motion.backdrop.timeConstant`.
+- **The content fades in** with `motion.page.contentIn`, which starts a moment
+  after the drops so the frost is already there.
+- The camera message, if shown, fades out (`motion.feedMessage.fade`).
+- **Close** with the close button, or with the platform's back: Android's back
+  gesture or button, the browser's back, or Escape. Back only closes a page;
+  with no page open it does what it always does on that platform.
+- On close, the content disappears at once, the drops fly back and the
+  backdrop clears. The page counts as closing for `motion.page.closeDuration`;
+  during that time a drop can already open another page.
+- Pages scroll when their content is longer than the screen. Content starts
+  `space.page.belowClose` below the close button and keeps `space.page.side`
+  from the sides.
+
+### Look
+
+Content sits directly on the frosted feed, without boxes: a large title
+(`typography.pageTitle`), then rows separated by thin lines
+(`color.divider`). Text has a soft shadow (`shadow.text`) so it holds on
+bright scenes. The only solid elements are pinned problems, which look like
+cards.
+
+- **Rows:** an icon column (`size.row.iconColumn`), a title
+  (`typography.rowTitle`) with a detail line below (`typography.detail`,
+  `color.text.tertiary`), and, on the status page, a status word on the right
+  (`typography.statusWord`).
+- **Switches** are our own, not the platform's: on is a solid white track with
+  a dark knob; off is an outlined glass track with a light knob, so it still
+  reads as a switch. The knob slides with `motion.switch.knob` and grows a
+  little; the colours change with `motion.switch.color`.
+- **Buttons:** the one fix of a problem is a white pill (`color.action`).
+  Secondary actions (Share, Delete) are glass pills (`color.surface.control`);
+  Delete is red text (`color.text.danger`).
+
+### Status
+
+1. **Active problems, pinned on top** until they are solved, even after their
+   card has gone. Each one is a card with a badge, a title, a detail and its
+   one fix, if there is one (Grant access, Retry, Allow).
+2. **One row each for camera, IMU, GPS and storage.** Each row shows only the
+   measured numbers that tell whether the data will be good:
+
+| Row     | Healthy                                           | Detail                                         |
+| ------- | ------------------------------------------------- | ---------------------------------------------- |
+| Camera  | check mark and "Healthy" (`color.status.healthy`) | resolution, frame rate, focus locked           |
+| IMU     | same                                              | rate, and whether it shares the camera's clock |
+| GPS     | same                                              | accuracy and how often                         |
+| Storage | "≈ N min left"                                    | free space                                     |
+
+A sensor turned off in settings is greyed out (`opacity.disabledRow`) and
+says "Off", whatever its permission. A missing permission is an amber dot
+and "No access"; for the camera it's red.
+
+The same report goes into the dataset's `recording.yaml`, so every dataset
+carries its own diagnosis.
+
+### Settings
+
+IMU and GPS, each on or off, with a footnote that the camera is always
+recorded. Nothing else: one fixed, good default for resolution, frame rate and
+lens means fewer setup assumptions than options would.
+
+### Recordings
+
+- A header with the number and total size of the recordings, and **Show
+  folder** on the right.
+- One row per recording, newest first: a grayscale thumbnail
+  (`size.thumbnail`, the recording is grayscale too), when it was recorded
+  ("Today, 14:32", "Yesterday, 18:51", "10 Nov, 09:17") and its length and
+  size.
+- **Tap a row** to show Share and Delete below it; tap it again to hide them.
+  Only one row is open at a time.
+- No replay: frames are stored raw, not as a video. No health badges.
+- Empty: "No recordings yet."
+
+Where files go, per platform:
+
+- **Android:** a shared folder, not app-private storage, so Show folder can
+  open it in the file manager.
+- **iOS:** the app's documents with file sharing on, so the Files app shows
+  them.
+- **Web:** files leave the browser only as downloads; Show folder and Share
+  become Download.
+
+## Text
+
+All text, as the mock uses it (`src/core/content.ts`).
+
+| Where                       | Text                                                                                                                                                             |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status drop label           | Status: all fine / Status: recording degraded / Status: cannot record                                                                                            |
+| Camera message, denied      | **Camera access needed** · Allow camera access to record. · _Grant access_                                                                                       |
+| Camera message, in use      | **Camera in use** · Another app is using the camera. · _Retry_                                                                                                   |
+| Pinned: camera denied       | **Camera access needed** · Needed to record. · _Grant access_                                                                                                    |
+| Pinned: camera in use       | **Camera in use** · Another app is using it. · _Retry_                                                                                                           |
+| Pinned / card: motion       | **Motion sensors not allowed** · Recording camera only. · _Allow_ — card: "Motion sensors not allowed – recording camera only"                                   |
+| Pinned / card: location     | **Location not allowed** · Recording without GPS. · _Allow_ — card: "Location not allowed – recording without GPS"                                               |
+| Pinned / card: IMU clock    | **IMU not synced with camera** · Its timestamps may drift. — card: "IMU not synced with camera – timestamps may drift"                                           |
+| Pinned / card: storage low  | **Storage almost full** · About N min of recording left. — card: "N min of storage left"                                                                         |
+| Pinned / card: storage full | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                     |
+| Error cards                 | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved.                                                                         |
+| Status rows                 | Healthy · No access · In use · Not synced · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · ≈ N min left · N GB free |
+| Settings                    | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / The camera is always recorded.                                                         |
+| Recordings                  | N recordings · N GB / Show folder / Share / Delete / No recordings yet.                                                                                          |
+
+Sizes use decimal units (MB, GB), as phones show storage. Times are local and
+24-hour.
+
+## Accessibility
+
+- Every drop has a label; the status drop's label says the overall state. The
+  close button is labelled "Close".
+- A page is a modal dialog labelled by its title. Opening it moves focus to
+  the title; closing it returns focus to the drop that opened it. While a page
+  is open, only the page and its close button can be reached.
+- Switches are switches (role and checked state), labelled by their row.
+- Cards are announced politely as status messages.
+- Every control takes taps from at least `size.touchTarget` around its centre,
+  even where it's drawn smaller (switches, pills, links).
+- Keyboard focus shows a ring (`size.focusRing`).
+- Reduced motion is honoured (see Motion).
+
+## Not designed yet
+
+- **Feature dots:** corner features drawn over the live feed, to show whether
+  the scene has enough texture for SLAM.
+- **Laptop connection indicator,** once upload and streaming exist.
+- **Haptics.**
+- **Delete** happens at once, without confirmation or undo.

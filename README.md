@@ -64,6 +64,15 @@ uv run pytest vamr_dataset/tests importers/mars/tests    # tests
 
 ---
 
+## 🎨 Recording app design
+
+The recording app's design system lives in [`design/`](design): design tokens,
+the behaviour of every screen, the liquid glass, icons, and an interactive
+reference mock with stills and videos built from them. Android, iOS and the
+web read it at build time. Start with [`design/README.md`](design/README.md).
+
+---
+
 ## 📚 Core References & Useful Links
 
 - **Course Project Brief**: [project_description.md](project_description.md)

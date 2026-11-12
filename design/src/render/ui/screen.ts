@@ -1,0 +1,456 @@
+/**
+ * The app's screen in the DOM: the drops' contents, the camera message, the pages and the card.
+ * The glass itself is drawn on the canvas underneath (gl/glass.ts).
+ *
+ * `render` runs when the state changes and rebuilds what depends on it. `frame` runs every frame
+ * and sets everything that moves, from the stage and the clock.
+ */
+
+import { feedMessage, overall, TEXT } from "../../core/content.ts";
+import { Animated } from "../../core/easing.ts";
+import { closePosition, restingLayout, type Box, type Viewport } from "../../core/layout.ts";
+import { iconOpacity, shutterLook, type Backdrop, type Stage } from "../../core/stage.ts";
+import type { Rect } from "../gl/glass.ts";
+import { canRecord, pageOpen, type AppState, type DropId, type PageId } from "../../core/state.ts";
+import { formatTimer } from "../../core/content.ts";
+import type { Transition } from "../../tokens/dtcg.ts";
+import { T } from "../../tokens/index.ts";
+import { h, icon } from "./dom.ts";
+import { badge, pageContent, PAGE_TITLE_ID, type PageContext } from "./pages.ts";
+import { layoutTokens } from "./tokens.ts";
+
+/** A drop takes taps once its icon is at least this visible. */
+const TAPPABLE = 0.5;
+
+/**
+ * The icons are an odd number of px wide, so centred on a whole-px position their edges fall on
+ * half pixels and blur. Shifting each fixed-size drop box by half a px puts them on whole pixels.
+ */
+const ICON_ALIGN = (T.size.icon.drop % 2) / 2;
+
+const RESTING_SIZE: Record<Exclude<DropId, "shutter">, number> = {
+  status: T.size.drop.status,
+  recordings: T.size.drop.side,
+  settings: T.size.drop.side,
+};
+
+const DROP_ICON = { recordings: "recordings", settings: "settings" } as const;
+
+interface SwitchMotion {
+  readonly knob: Animated;
+  readonly color: Animated;
+}
+
+export class Screen {
+  readonly element: HTMLElement;
+  readonly canvas: HTMLCanvasElement;
+  readonly #drops: Record<DropId, HTMLButtonElement>;
+  readonly #disc: HTMLElement;
+  readonly #timer: HTMLElement;
+  readonly #timerDot: HTMLElement;
+  readonly #timerText: HTMLElement;
+  readonly #message: HTMLElement;
+  readonly #page: HTMLElement;
+  readonly #pageScroll: HTMLElement;
+  readonly #card: HTMLElement;
+  readonly #cardBadge: HTMLElement;
+  readonly #cardText: HTMLElement;
+
+  readonly #pageOpacity = new Animated(0);
+  readonly #messageOpacity = new Animated(1);
+  readonly #cardOpacity = new Animated(0);
+  readonly #cardMove = new Animated(0);
+  readonly #switches = new Map<string, SwitchMotion>();
+
+  #shownPage: PageId | null = null;
+  #shownCard: number | null = null;
+  #pageKey = "";
+  #lastTimer = "00:00";
+  #viewport: Viewport | null = null;
+
+  readonly context: PageContext;
+
+  constructor(context: PageContext) {
+    this.context = context;
+    this.canvas = h("canvas", { class: "feed", "aria-hidden": "true" });
+    this.#message = h(
+      "div",
+      { class: "feed-message", hidden: true },
+      icon("camera-off", T.size.icon.feedMessage, T.size.icon.feedMessageStroke),
+      h("h3", {}),
+      h("p", {}),
+      h("button", { type: "button", "data-action": "fix:camera" }),
+    );
+    this.#pageScroll = h("div", { class: "page-scroll" });
+    this.#page = h(
+      "section",
+      {
+        class: "page",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-labelledby": PAGE_TITLE_ID,
+        hidden: true,
+      },
+      this.#pageScroll,
+    );
+
+    const drop = (id: DropId, label: string) =>
+      h("button", {
+        type: "button",
+        class: `drop drop-${id}`,
+        "data-action": `drop:${id}`,
+        "aria-label": label,
+      });
+    this.#drops = {
+      status: drop("status", TEXT.status.ok),
+      recordings: drop("recordings", TEXT.pageTitle.recordings),
+      settings: drop("settings", TEXT.pageTitle.settings),
+      shutter: drop("shutter", TEXT.startRecording),
+    };
+    for (const id of ["status", "recordings", "settings"] as const) {
+      const size = RESTING_SIZE[id];
+      this.#drops[id].style.width = this.#drops[id].style.height = `${size}px`;
+    }
+    this.#disc = h("span", { class: "shutter-disc" });
+    this.#timerDot = h("i", {});
+    this.#timerText = h("span", {}, this.#lastTimer);
+    this.#timer = h(
+      "span",
+      { class: "timer", "aria-hidden": "true" },
+      this.#timerDot,
+      this.#timerText,
+    );
+    this.#drops.shutter.append(this.#disc, this.#timer);
+
+    this.#cardBadge = h("span", {});
+    this.#cardText = h("span", { class: "card-text" });
+    this.#card = h(
+      "div",
+      { class: "card", role: "status", "aria-live": "polite" },
+      this.#cardBadge,
+      this.#cardText,
+      h(
+        "button",
+        {
+          type: "button",
+          class: "card-dismiss",
+          "data-action": "dismiss",
+          "aria-label": TEXT.dismiss,
+        },
+        icon("close", T.size.icon.dismiss, T.size.icon.dismissStroke),
+      ),
+    );
+
+    this.element = h(
+      "div",
+      { class: "screen" },
+      this.canvas,
+      this.#message,
+      this.#page,
+      this.#drops.status,
+      this.#drops.recordings,
+      this.#drops.settings,
+      this.#drops.shutter,
+      this.#card,
+    );
+  }
+
+  /** Places what depends on the screen size and safe area. */
+  resize(v: Viewport): void {
+    this.#viewport = v;
+    const t = layoutTokens();
+    const status = restingLayout(v, t).status;
+    const close = closePosition(v, t);
+    this.#card.style.top = `${status.y + status.h / 2 + T.space.card.belowStatus}px`;
+    this.#card.style.left = `${v.safe.left + T.space.card.side}px`;
+    this.#card.style.right = `${v.safe.right + T.space.card.side}px`;
+    const s = this.#pageScroll.style;
+    s.paddingTop = `${close.y + close.h / 2 + T.space.page.belowClose}px`;
+    s.paddingBottom = `${v.safe.bottom + T.space.page.bottom}px`;
+    s.paddingLeft = `${v.safe.left + T.space.page.side}px`;
+    s.paddingRight = `${v.safe.right + T.space.page.side}px`;
+    this.#message.style.padding = `${v.safe.top + T.space.feedMessage.padding}px ${T.space.feedMessage.padding}px`;
+  }
+
+  /**
+   * Brings the DOM in line with a new state. With reduced motion, things that would slide jump
+   * instead; fades stay.
+   */
+  render(s: AppState, previous: AppState | null, now: number, reducedMotion: boolean): void {
+    this.#reducedMotion = reducedMotion;
+    this.#renderDrops(s);
+    this.#renderMessage(s, now);
+    this.#renderPage(s, previous, now);
+    this.#renderCard(s, now);
+  }
+
+  #reducedMotion = false;
+
+  /** A transition that moves something, or none with reduced motion. */
+  #move(t: Transition): Transition | null {
+    return this.#reducedMotion ? null : t;
+  }
+
+  #renderDrops(s: AppState): void {
+    const origin = pageOpen(s) ? (s.page?.id ?? null) : null;
+    const level = overall(s);
+
+    const status = this.#drops.status;
+    status.replaceChildren(
+      origin === "status"
+        ? icon("close", T.size.icon.drop, T.size.icon.dropStroke)
+        : h(
+            "span",
+            { class: "status-icon" },
+            icon("status", T.size.icon.drop, T.size.icon.dropStroke),
+            level !== "ok" && h("i", { class: `status-dot status-dot-${level}` }),
+          ),
+    );
+    status.setAttribute("aria-label", origin === "status" ? TEXT.close : TEXT.status[level]);
+
+    for (const id of ["recordings", "settings"] as const) {
+      const el = this.#drops[id];
+      el.replaceChildren(
+        icon(origin === id ? "close" : DROP_ICON[id], T.size.icon.drop, T.size.icon.dropStroke),
+      );
+      el.setAttribute("aria-label", origin === id ? TEXT.close : TEXT.pageTitle[id]);
+    }
+
+    for (const id of ["status", "recordings", "settings", "shutter"] as const) {
+      const el = this.#drops[id];
+      el.classList.toggle("drop-top", origin === id);
+      // While a page is open only its close button stays reachable.
+      el.inert = Boolean(s.recording && id !== "shutter") || (origin !== null && origin !== id);
+    }
+    this.#drops.shutter.disabled = !canRecord(s);
+    this.#drops.shutter.setAttribute(
+      "aria-label",
+      s.recording ? TEXT.stopRecording : TEXT.startRecording,
+    );
+  }
+
+  #renderMessage(s: AppState, now: number): void {
+    const m = feedMessage(s);
+    this.#message.hidden = !m;
+    if (m) {
+      const [, title, body, button] = this.#message.children;
+      if (title) title.textContent = m.title;
+      if (body) body.textContent = m.body;
+      if (button) button.textContent = m.action;
+    }
+    this.#messageOpacity.set(s.page ? 0 : 1, now, T.motion.feedMessageFade);
+    this.#message.inert = Boolean(s.page);
+  }
+
+  #renderPage(s: AppState, previous: AppState | null, now: number): void {
+    const page = s.page;
+    if (!page) {
+      if (this.#shownPage) {
+        this.#page.hidden = true;
+        this.#pageScroll.replaceChildren();
+        this.#shownPage = null;
+        this.#pageKey = "";
+      }
+      return;
+    }
+
+    const opening = page.phase === "open" && previous?.page?.phase !== "open";
+    if (page.phase === "closing") {
+      // Content goes at once; the backdrop and the drops take their time.
+      this.#pageOpacity.jump(0);
+      this.#page.inert = true;
+      if (previous?.page?.phase === "open") this.#drops[page.id].focus({ preventScroll: true });
+      return;
+    }
+
+    const key = JSON.stringify([
+      page.id,
+      page.selected,
+      s.permissions,
+      s.settings,
+      s.measurements,
+      s.recordings.map((r) => r.id),
+    ]);
+    if (key !== this.#pageKey || this.#shownPage !== page.id) {
+      const scroll = this.#shownPage === page.id ? this.#pageScroll.scrollTop : 0;
+      const focused = (document.activeElement as HTMLElement | null)?.dataset.key;
+      this.#pageScroll.replaceChildren(pageContent(s, page.id, this.context));
+      this.#pageScroll.scrollTop = scroll;
+      if (focused) this.#pageScroll.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus();
+      this.#pageKey = key;
+    }
+    this.#page.hidden = false;
+    this.#page.inert = false;
+    this.#shownPage = page.id;
+
+    this.#renderSwitches(s, now);
+    if (opening) {
+      this.#pageOpacity.jump(0);
+      this.#pageOpacity.set(1, now, T.motion.pageContentIn);
+      this.#page.querySelector<HTMLElement>(`#${PAGE_TITLE_ID}`)?.focus({ preventScroll: true });
+    }
+  }
+
+  #renderSwitches(s: AppState, now: number): void {
+    for (const key of ["imu", "gps"] as const) {
+      const on = s.settings[key] ? 1 : 0;
+      let motion = this.#switches.get(key);
+      if (!motion) {
+        motion = { knob: new Animated(on), color: new Animated(on) };
+        this.#switches.set(key, motion);
+      }
+      motion.knob.set(on, now, this.#move(T.motion.switchKnob));
+      motion.color.set(on, now, T.motion.switchColor);
+    }
+  }
+
+  #renderCard(s: AppState, now: number): void {
+    const card = s.card;
+    if (card && card.id !== this.#shownCard) {
+      this.#cardBadge.replaceChildren(badge(card.level));
+      this.#cardText.textContent = card.text;
+      this.#cardOpacity.jump(0);
+      this.#cardMove.jump(0);
+      this.#cardOpacity.set(1, now, T.motion.card.fadeIn);
+      this.#cardMove.set(1, now, this.#move(T.motion.card.moveIn));
+    } else if (!card && this.#shownCard !== null) {
+      this.#cardOpacity.set(0, now, T.motion.card.fadeOut);
+      this.#cardMove.set(0, now, this.#move(T.motion.card.moveOut));
+    }
+    this.#shownCard = card?.id ?? null;
+    this.#card.inert = !card;
+  }
+
+  #fallbackFeed: HTMLImageElement | null = null;
+
+  /** Switches to drawing the feed and the drops without WebGL (glass.md, "Without the shader"). */
+  useFallback(on: boolean): void {
+    this.element.classList.toggle("no-glass", on);
+    this.canvas.hidden = on;
+    if (on && !this.#fallbackFeed) {
+      this.#fallbackFeed = h("img", { class: "feed-fallback", alt: "", "aria-hidden": "true" });
+      this.canvas.after(this.#fallbackFeed);
+    } else if (!on && this.#fallbackFeed) {
+      this.#fallbackFeed.remove();
+      this.#fallbackFeed = null;
+    }
+  }
+
+  /** The fallback's feed: placed like the glass would place it, frosted by CSS filters. */
+  fallbackFrame(feed: { url: string; rect: Rect } | null, backdrop: Backdrop): void {
+    const img = this.#fallbackFeed;
+    if (!img) return;
+    img.hidden = !feed;
+    if (!feed) return;
+    if (img.getAttribute("src") !== feed.url) img.src = feed.url;
+    const r = feed.rect;
+    Object.assign(img.style, {
+      width: `${r.width}px`,
+      height: `${r.height}px`,
+      transform: `translate3d(${r.x}px, ${r.y}px, 0)`,
+      filter:
+        backdrop.blur > 0.001 || backdrop.dim > 0.001
+          ? `blur(${backdrop.blur * T.backdrop.blur}px) brightness(${1 - backdrop.dim})`
+          : "",
+    });
+  }
+
+  /** Sets everything that moves. */
+  frame(s: AppState, stage: Stage, now: number, reducedMotion: boolean): void {
+    for (const id of ["status", "recordings", "settings"] as const) {
+      const box = stage.drop(id);
+      const size = RESTING_SIZE[id];
+      const el = this.#drops[id];
+      const offset = size / 2 - ICON_ALIGN;
+      el.style.transform = `translate3d(${box.x - offset}px, ${box.y - offset}px, 0)`;
+      el.style.setProperty("--glass-scale", String(Math.max(0, box.w / size)));
+      this.#fade(el, iconOpacity(box, size, T.opacity.dropIconVisible, T.opacity.dropIconHidden));
+    }
+
+    const shutter = stage.drop("shutter");
+    const look = shutterLook(shutter, {
+      shutter: T.size.drop.shutter,
+      pillWidth: T.size.recordingPill.width,
+      discIdle: T.size.shutterDisc.idle,
+      discStop: T.size.shutterDisc.stop,
+      stopRadius: T.size.shutterDisc.stopRadius,
+      stopInset: T.size.shutterDisc.stopInset,
+    });
+    place(this.#drops.shutter, shutter);
+    const opacity = iconOpacity(
+      shutter,
+      T.size.drop.shutter,
+      T.opacity.dropIconVisible,
+      T.opacity.dropIconHidden,
+    );
+    this.#fade(
+      this.#drops.shutter,
+      opacity * (canRecord(s) ? 1 : T.opacity.disabledShutter),
+      canRecord(s),
+    );
+    const d = look.disc;
+    Object.assign(this.#disc.style, {
+      width: `${d.size}px`,
+      height: `${d.size}px`,
+      borderRadius: `${d.radius}px`,
+      transform: `translate3d(${d.x - d.size / 2}px, ${d.y - d.size / 2}px, 0)`,
+    });
+    this.#timer.style.opacity = String(look.timerOpacity);
+    if (s.recording) {
+      const elapsed = now - s.recording.startedAt;
+      const text = formatTimer(elapsed);
+      if (text !== this.#lastTimer) this.#timerText.textContent = this.#lastTimer = text;
+      const dim = elapsed % T.motion.blinkPeriod >= T.motion.blinkPeriod / 2;
+      this.#timerDot.style.opacity = String(dim && !reducedMotion ? T.opacity.blinkDim : 1);
+    }
+
+    this.#message.style.opacity = String(this.#messageOpacity.value(now));
+    this.#pageScroll.style.opacity = String(this.#pageOpacity.value(now));
+
+    const cardOpacity = this.#cardOpacity.value(now);
+    const move = this.#cardMove.value(now);
+    const { offset, scale } = T.motion.card;
+    this.#card.style.opacity = String(cardOpacity);
+    this.#card.style.visibility = cardOpacity > 0 ? "visible" : "hidden";
+    this.#card.style.transform = `translateY(${offset * (1 - move)}px) scale(${scale + (1 - scale) * move})`;
+
+    this.#frameSwitches(now);
+  }
+
+  #frameSwitches(now: number): void {
+    const t = T.size.switch;
+    const travel = t.width - t.knobOn - 2 * T.space.switchKnobOn;
+    for (const el of this.#pageScroll.querySelectorAll<HTMLElement>("[data-switch]")) {
+      const motion = this.#switches.get(el.dataset.switch ?? "");
+      if (!motion) continue;
+      const k = motion.knob.value(now);
+      const c = motion.color.value(now);
+      const knob = el.firstElementChild as HTMLElement | null;
+      el.style.setProperty("--on", String(c));
+      if (knob) {
+        const size = t.knobOff + (t.knobOn - t.knobOff) * c;
+        const inset = T.space.switchKnobOff + (T.space.switchKnobOn - T.space.switchKnobOff) * c;
+        Object.assign(knob.style, {
+          width: `${size}px`,
+          height: `${size}px`,
+          transform: `translate3d(${inset + k * travel}px, ${inset}px, 0)`,
+        });
+      }
+    }
+  }
+
+  #fade(el: HTMLElement, opacity: number, tappable = true): void {
+    el.style.opacity = String(opacity);
+    el.style.pointerEvents = tappable && opacity >= TAPPABLE ? "" : "none";
+  }
+
+  get viewport(): Viewport | null {
+    return this.#viewport;
+  }
+}
+
+function place(el: HTMLElement, b: Box): void {
+  el.style.width = `${Math.max(0, b.w)}px`;
+  el.style.height = `${Math.max(0, b.h)}px`;
+  el.style.transform = `translate3d(${b.x - b.w / 2}px, ${b.y - b.h / 2}px, 0)`;
+}

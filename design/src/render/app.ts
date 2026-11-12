@@ -1,0 +1,350 @@
+/**
+ * The app on the web: state, motion, glass and DOM wired together.
+ *
+ * This is the reference implementation the platforms follow. The camera is a still photo here
+ * (feed.ts); everything else behaves as behaviour.md describes.
+ */
+
+import { layout, type Viewport } from "../core/layout.ts";
+import { Stage } from "../core/stage.ts";
+import {
+  handlesBack,
+  pageOpen,
+  update,
+  type AppEvent,
+  type AppState,
+  type Context,
+  type Thumbnail,
+} from "../core/state.ts";
+import type { TapTarget } from "../scenarios/index.ts";
+import { T } from "../tokens/index.ts";
+import type { Clock } from "./clock.ts";
+import { feedRect, thumbnailElement, type Feed } from "./feed.ts";
+import { GlassRenderer } from "./gl/glass.ts";
+import { Screen } from "./ui/screen.ts";
+import { applyTheme } from "./ui/theme.ts";
+import { layoutTokens, stageTokens, timing } from "./ui/tokens.ts";
+import "./ui/screen.css";
+
+export interface AppOptions {
+  readonly container: HTMLElement;
+  readonly clock: Clock;
+  readonly feeds: ReadonlyMap<string, Feed>;
+  readonly feed: string;
+  readonly state: AppState;
+  /** The screen size and safe area, read every frame. */
+  readonly viewport: () => Viewport;
+  readonly reducedMotion: () => boolean;
+  /** Wall-clock time (ms since the epoch) at monotonic time `now`. */
+  readonly wall: (now: number) => number;
+  /** Device pixels per px for the canvas. */
+  readonly pixelRatio: () => number;
+  /** Push a browser history entry while a page is open, so the browser's back closes it. */
+  readonly history: boolean;
+  /** Share and Show folder: the platforms hand these to the system. */
+  readonly onSystemAction?: (action: "share" | "folder", recordingId?: string) => void;
+  /** Called after every change of state. */
+  readonly onChange?: (state: AppState) => void;
+}
+
+/** Thumbnail of a recording that stops now: a crop around the middle of the frame. */
+const STOP_THUMBNAIL = { x: 0.5, y: 0.5, zoom: 2.4 } as const;
+
+export class App {
+  readonly #o: AppOptions;
+  readonly #screen: Screen;
+  #glass: GlassRenderer | null = null;
+  readonly #stage: Stage;
+  readonly #stopFrames: () => void;
+  readonly #abort = new AbortController();
+  #state: AppState;
+  #feed: string;
+  #last: number;
+  #viewport: Viewport;
+  #historyEntry = false;
+
+  constructor(options: AppOptions) {
+    this.#o = options;
+    this.#state = options.state;
+    this.#feed = options.feed;
+    this.#last = options.clock.now();
+    this.#viewport = options.viewport();
+
+    this.#screen = new Screen({
+      wall: () => options.wall(options.clock.now()),
+      thumbnail: (t: Thumbnail) => thumbnailElement(options.feeds.get(t.feed), t),
+    });
+    applyTheme(this.#screen.element);
+    options.container.replaceChildren(this.#screen.element);
+    this.#startGlass();
+
+    this.#stage = new Stage(
+      layout(this.#state, this.#viewport, layoutTokens()),
+      this.#backdropTarget(),
+    );
+    this.#resize(this.#viewport);
+    this.#screen.render(this.#state, null, this.#last, options.reducedMotion());
+    if (pageOpen(this.#state)) this.#pushHistory();
+
+    const signal = this.#abort.signal;
+    this.#screen.element.addEventListener(
+      "click",
+      (e) => {
+        this.#onClick(e);
+      },
+      { signal },
+    );
+    document.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key === "Escape" && handlesBack(this.#state)) {
+          e.preventDefault();
+          this.dispatch({ type: "back" });
+        }
+      },
+      { signal },
+    );
+    window.addEventListener(
+      "popstate",
+      () => {
+        if (!this.#historyEntry) return;
+        this.#historyEntry = false;
+        this.dispatch({ type: "back" });
+      },
+      { signal },
+    );
+
+    // A GPU reset loses the context: fall back until it's restored, then build the glass again.
+    const canvas = this.#screen.canvas;
+    canvas.addEventListener(
+      "webglcontextlost",
+      (e) => {
+        e.preventDefault();
+        this.#glass = null;
+        this.#screen.useFallback(true);
+      },
+      { signal },
+    );
+    canvas.addEventListener(
+      "webglcontextrestored",
+      () => {
+        this.#startGlass();
+      },
+      { signal },
+    );
+
+    this.#stopFrames = options.clock.onFrame((now) => {
+      this.#frame(now);
+    });
+    this.#frame(this.#last);
+  }
+
+  get state(): AppState {
+    return this.#state;
+  }
+
+  get element(): HTMLElement {
+    return this.#screen.element;
+  }
+
+  dispatch(event: AppEvent): void {
+    const now = this.#o.clock.now();
+    const context: Context = {
+      now,
+      wall: this.#o.wall(now),
+      thumbnail: { feed: this.#feed, ...STOP_THUMBNAIL },
+      timing: timing(),
+    };
+    const previous = this.#state;
+    const next = update(previous, event, context);
+    if (next === previous) return;
+    this.#state = next;
+
+    if (pageOpen(next) && !pageOpen(previous)) this.#pushHistory();
+    if (!pageOpen(next) && pageOpen(previous) && this.#historyEntry) {
+      // Closed from inside the app: drop the history entry it pushed.
+      this.#historyEntry = false;
+      history.back();
+    }
+    this.#screen.render(next, previous, now, this.#o.reducedMotion());
+    this.#o.onChange?.(next);
+  }
+
+  /** Switches the simulated camera to another photo. */
+  setFeed(id: string): void {
+    if (!this.#o.feeds.has(id)) throw new Error(`Unknown feed ${id}`);
+    this.#feed = id;
+  }
+
+  /** Taps a control by its scenario name, as a finger would (through the DOM). */
+  tap(target: TapTarget): void {
+    const el = this.#find(target);
+    if (!el) throw new Error(`Nothing to tap for ${target} in this state`);
+    el.click();
+  }
+
+  destroy(): void {
+    this.#stopFrames();
+    this.#abort.abort();
+    this.#glass?.dispose();
+    this.#screen.element.remove();
+  }
+
+  #find(target: TapTarget): HTMLElement | null {
+    const root = this.#screen.element;
+    const q = (selector: string) => root.querySelector<HTMLElement>(selector);
+    if (target === "close") {
+      const origin = this.#state.page?.id;
+      return origin ? q(`[data-action="drop:${origin}"]`) : null;
+    }
+    if (target.startsWith("select:")) {
+      const index = Number(target.slice("select:".length));
+      return root.querySelectorAll<HTMLElement>('[data-action^="select:"]')[index] ?? null;
+    }
+    switch (target) {
+      case "status":
+      case "recordings":
+      case "settings":
+      case "shutter":
+        return q(`[data-action="drop:${target}"]`);
+      case "share":
+      case "delete":
+        return q(`[data-action^="${target}:"]`);
+      default:
+        return q(`[data-action="${target}"]`);
+    }
+  }
+
+  #onClick(e: MouseEvent): void {
+    const el = (e.target as Element).closest<HTMLElement>("[data-action]");
+    const action = el?.dataset.action;
+    if (!action) return;
+    const [kind, arg = ""] = action.split(/:(.*)/s);
+    switch (kind) {
+      case "drop":
+        this.dispatch(
+          arg === "shutter"
+            ? { type: "tapShutter" }
+            : { type: "tapDrop", drop: arg as "status" | "recordings" | "settings" },
+        );
+        break;
+      case "fix":
+        this.dispatch({ type: "requestAccess", sensor: arg as "camera" | "imu" | "gps" });
+        break;
+      case "toggle":
+        this.dispatch({ type: "toggleSetting", setting: arg as "imu" | "gps" });
+        break;
+      case "select":
+        this.dispatch({ type: "selectRecording", id: arg });
+        break;
+      case "delete":
+        this.dispatch({ type: "deleteRecording", id: arg });
+        break;
+      case "dismiss":
+        this.dispatch({ type: "dismissCard" });
+        break;
+      case "share":
+        this.#o.onSystemAction?.("share", arg);
+        break;
+      case "folder":
+        this.#o.onSystemAction?.("folder");
+        break;
+    }
+  }
+
+  /** Behind an open page the feed frosts and darkens. */
+  #backdropTarget(): { blur: number; dim: number } {
+    const open = pageOpen(this.#state);
+    return { blur: open ? 1 : 0, dim: open ? T.backdrop.dim : 0 };
+  }
+
+  /** Builds the glass renderer, or switches to the fallback where it can't run. */
+  #startGlass(): void {
+    this.#glass = GlassRenderer.create(this.#screen.canvas);
+    // Without WebGL 2: the feed as an image and plain frosted drops (see glass.md).
+    this.#screen.useFallback(!this.#glass);
+    if (this.#glass) {
+      this.#glass.resize(this.#viewport.width, this.#viewport.height, this.#o.pixelRatio());
+    } else {
+      console.warn("The glass can't be drawn here: using the simpler fallback.");
+    }
+  }
+
+  #pushHistory(): void {
+    if (!this.#o.history || this.#historyEntry) return;
+    history.pushState({ recordingAppPage: true }, "");
+    this.#historyEntry = true;
+  }
+
+  #resize(v: Viewport): void {
+    this.#viewport = v;
+    this.#screen.element.style.width = `${v.width}px`;
+    this.#screen.element.style.height = `${v.height}px`;
+    this.#screen.resize(v);
+    this.#glass?.resize(v.width, v.height, this.#o.pixelRatio());
+  }
+
+  #frame(now: number): void {
+    // A long pause (a background tab) shouldn't fling the springs.
+    const dt = Math.min(100, Math.max(0, now - this.#last));
+    this.#last = now;
+    this.dispatch({ type: "tick" });
+
+    const v = this.#o.viewport();
+    if (
+      v.width !== this.#viewport.width ||
+      v.height !== this.#viewport.height ||
+      JSON.stringify(v.safe) !== JSON.stringify(this.#viewport.safe)
+    ) {
+      this.#resize(v);
+    }
+    this.#glass?.resize(v.width, v.height, this.#o.pixelRatio());
+
+    const s = this.#state;
+    const still = this.#o.reducedMotion();
+    this.#stage.step(
+      dt,
+      layout(s, v, layoutTokens()),
+      this.#backdropTarget(),
+      stageTokens(),
+      still,
+    );
+
+    if (this.drawing) this.#draw(now);
+    this.#screen.frame(s, this.#stage, now, still);
+  }
+
+  /**
+   * Whether frames draw the glass. Capture mode turns it off while it fast-forwards to the moment
+   * of a still, which saves the GPU from drawing frames nobody sees, then calls draw().
+   */
+  drawing = true;
+
+  /** Draws the glass for the current state of the motion, without advancing it. */
+  draw(): void {
+    this.#draw(this.#last);
+  }
+
+  #draw(now: number): void {
+    const feed = this.#o.feeds.get(this.#feed);
+    if (!feed) return;
+    const cameraOn = this.#state.permissions.camera === "granted";
+    const rect = feedRect(feed, this.#viewport, now, this.#o.reducedMotion());
+    if (!this.#glass) {
+      this.#screen.fallbackFrame(cameraOn ? { url: feed.url, rect } : null, this.#stage.backdrop);
+      return;
+    }
+    this.#glass.draw({
+      feed: cameraOn ? feed.image : null,
+      feedChanged: false,
+      feedRect: rect,
+      drops: [
+        this.#stage.drop("status"),
+        this.#stage.drop("recordings"),
+        this.#stage.drop("shutter"),
+        this.#stage.drop("settings"),
+      ],
+      backdrop: this.#stage.backdrop,
+    });
+  }
+}

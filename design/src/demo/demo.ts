@@ -1,0 +1,232 @@
+/**
+ * The interactive demo: the app in a phone frame, with controls for what the app can't do on
+ * its own in a browser (deny permissions, fill the storage, switch scenes and phone sizes).
+ * On a phone, the app fills the screen and the controls follow below it.
+ */
+
+import type { Insets, Viewport } from "../core/layout.ts";
+import type { Access, AppState, CameraAccess } from "../core/state.ts";
+import { initialState } from "../scenarios/index.ts";
+import { App } from "../render/app.ts";
+import { DisplayClock } from "../render/clock.ts";
+import { loadFeeds } from "../render/feed.ts";
+import { h } from "../render/ui/dom.ts";
+import { FEEDS, type FeedId } from "./feeds.ts";
+import { scenarios } from "./shared.ts";
+import "./demo.css";
+
+interface Device {
+  readonly label: string;
+  readonly width: number;
+  readonly height: number;
+  readonly safe: Insets;
+}
+
+/** The phone the stills and videos use. */
+const SCENARIO_DEVICE: Device = {
+  label: `${scenarios.device.width} × ${scenarios.device.height}`,
+  width: scenarios.device.width,
+  height: scenarios.device.height,
+  safe: scenarios.device.safeArea,
+};
+
+const DEVICES: readonly Device[] = [
+  SCENARIO_DEVICE,
+  { label: "360 × 780", width: 360, height: 780, safe: { top: 32, right: 0, bottom: 24, left: 0 } },
+  { label: "430 × 932", width: 430, height: 932, safe: { top: 59, right: 0, bottom: 34, left: 0 } },
+];
+
+const clock = new DisplayClock();
+const fullscreen = matchMedia("(max-width: 520px)");
+const systemReducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+let device = SCENARIO_DEVICE;
+let reduceMotion = systemReducedMotion.matches;
+
+const feeds = await loadFeeds(FEEDS);
+const wallOffset = Date.now() - clock.now();
+
+// The safe area of the real screen, when the demo runs full screen on a phone.
+const probe = h("div", { class: "safe-probe", "aria-hidden": "true" });
+document.body.append(probe);
+const realSafeArea = (): Insets => {
+  const s = getComputedStyle(probe);
+  return {
+    top: parseFloat(s.paddingTop),
+    right: parseFloat(s.paddingRight),
+    bottom: parseFloat(s.paddingBottom),
+    left: parseFloat(s.paddingLeft),
+  };
+};
+
+const viewport = (): Viewport =>
+  fullscreen.matches
+    ? { width: innerWidth, height: innerHeight, safe: realSafeArea() }
+    : { width: device.width, height: device.height, safe: device.safe };
+
+const note = h("p", { class: "note", role: "status" });
+const say = (text: string) => {
+  note.textContent = text;
+};
+
+const container = h("div", { class: "app" });
+const frame = h("div", { class: "device" }, container);
+const controls: Record<string, HTMLElement> = {};
+
+const segmented = (
+  name: string,
+  label: string,
+  options: readonly (readonly [string, string])[],
+  pick: (value: string) => void,
+) => {
+  const group = h(
+    "div",
+    { class: "segmented", role: "group", "aria-label": label },
+    ...options.map(([value, text]) =>
+      h("button", { type: "button", "data-value": value, "aria-pressed": "false" }, text),
+    ),
+  );
+  group.addEventListener("click", (e) => {
+    const button = (e.target as Element).closest<HTMLElement>("button");
+    if (button?.dataset.value) pick(button.dataset.value);
+  });
+  controls[name] = group;
+  return h("div", { class: "control" }, h("span", { class: "control-label" }, label), group);
+};
+
+const press = (name: string, value: string) => {
+  for (const b of controls[name]?.querySelectorAll<HTMLElement>("button") ?? []) {
+    b.setAttribute("aria-pressed", String(b.dataset.value === value));
+  }
+};
+
+const sync = (s: AppState) => {
+  press("camera", s.permissions.camera);
+  press("motion", s.permissions.motion);
+  press("location", s.permissions.location);
+  storage.disabled = !s.recording;
+};
+
+const storage = h(
+  "button",
+  { type: "button", class: "button", disabled: true },
+  "Run out of storage",
+);
+storage.addEventListener("click", () => {
+  app.dispatch({ type: "storageFull" });
+});
+
+const motionBox = h("input", { type: "checkbox", id: "reduce-motion" });
+motionBox.checked = reduceMotion;
+motionBox.addEventListener("change", () => {
+  reduceMotion = motionBox.checked;
+});
+
+const panel = h(
+  "aside",
+  { class: "panel" },
+  h(
+    "header",
+    {},
+    h("p", { class: "eyebrow" }, "Recording app · design reference"),
+    h("h1", {}, "Liquid glass, frosted menus"),
+    h(
+      "p",
+      { class: "lede" },
+      "Tap the drops to open the status, settings and recordings pages; the drop you tap becomes the close button. Record, and the other drops flow into the record button. The browser's back and Escape close a page too.",
+    ),
+  ),
+  h(
+    "section",
+    { class: "controls", "aria-label": "Simulate" },
+    h("h2", {}, "Simulate"),
+    segmented(
+      "camera",
+      "Camera",
+      [
+        ["granted", "Allowed"],
+        ["denied", "Denied"],
+        ["busy", "In use"],
+      ],
+      (v) => {
+        app.dispatch({ type: "permissionsChanged", permissions: { camera: v as CameraAccess } });
+      },
+    ),
+    segmented(
+      "motion",
+      "Motion",
+      [
+        ["granted", "Allowed"],
+        ["denied", "Denied"],
+      ],
+      (v) => {
+        app.dispatch({ type: "permissionsChanged", permissions: { motion: v as Access } });
+      },
+    ),
+    segmented(
+      "location",
+      "Location",
+      [
+        ["granted", "Allowed"],
+        ["denied", "Denied"],
+      ],
+      (v) => {
+        app.dispatch({ type: "permissionsChanged", permissions: { location: v as Access } });
+      },
+    ),
+    segmented(
+      "scene",
+      "Scene",
+      [
+        ["bright", "Bright room"],
+        ["dark", "Dark corridor"],
+      ],
+      (v) => {
+        app.setFeed(v);
+        press("scene", v);
+      },
+    ),
+    segmented(
+      "device",
+      "Phone",
+      DEVICES.map((d) => [d.label, d.label] as const),
+      (v) => {
+        device = DEVICES.find((d) => d.label === v) ?? device;
+        press("device", v);
+      },
+    ),
+    h("div", { class: "control" }, h("span", { class: "control-label" }, "Storage"), storage),
+    h(
+      "div",
+      { class: "control" },
+      h("span", { class: "control-label" }, "Display"),
+      h("label", { class: "check", for: "reduce-motion" }, motionBox, "Reduce motion"),
+    ),
+    note,
+  ),
+);
+
+document.body.append(h("main", { class: "demo" }, frame, panel));
+
+const app = new App({
+  container,
+  clock,
+  feeds,
+  feed: "bright" satisfies FeedId,
+  state: initialState(scenarios, {}, clock.now()),
+  viewport,
+  reducedMotion: () => reduceMotion,
+  wall: (now) => wallOffset + now,
+  pixelRatio: () => Math.min(2, devicePixelRatio || 1),
+  history: true,
+  onChange: sync,
+  onSystemAction: (action) => {
+    say(
+      action === "share"
+        ? "Share hands the recording's files to the system share sheet."
+        : "Show folder opens the recordings folder in the system's file manager.",
+    );
+  },
+});
+sync(app.state);
+press("scene", "bright");
+press("device", device.label);

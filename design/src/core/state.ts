@@ -1,0 +1,318 @@
+/**
+ * The app's state and everything that changes it.
+ *
+ * `update` is a pure function from (state, event, context) to the next state. It holds every rule
+ * of behaviour.md that isn't about looks: when a page may open, what the record button does,
+ * when a card appears and goes. The platforms implement the same transitions; the scenario tests
+ * in state.test.ts are the ones they should port.
+ */
+
+import { issues, storageFull } from "./content.ts";
+
+export type PageId = "status" | "recordings" | "settings";
+export type DropId = PageId | "shutter";
+export type CameraAccess = "granted" | "denied" | "busy";
+export type Access = "granted" | "denied";
+export type Sensor = "camera" | "imu" | "gps";
+export type Level = "warning" | "error";
+
+export interface Permissions {
+  readonly camera: CameraAccess;
+  /** Motion sensors (IMU). */
+  readonly motion: Access;
+  readonly location: Access;
+}
+
+/** What the user turned on. The camera is always recorded. */
+export interface Settings {
+  readonly imu: boolean;
+  readonly gps: boolean;
+}
+
+/** A frame of a recording, used as its thumbnail: a crop of a feed image. */
+export interface Thumbnail {
+  readonly feed: string;
+  /** Centre of the crop, 0–1 across the image. */
+  readonly x: number;
+  readonly y: number;
+  /** How far the crop is zoomed in, 1 = whole image. */
+  readonly zoom: number;
+}
+
+export interface Recording {
+  readonly id: string;
+  /** Wall-clock start, ms since the epoch. */
+  readonly startedAt: number;
+  readonly durationMs: number;
+  readonly sizeBytes: number;
+  readonly thumbnail: Thumbnail;
+}
+
+/** What the sensors deliver, as measured. The status page shows these. */
+export interface Measurements {
+  readonly camera: { readonly height: number; readonly fps: number; readonly focusLocked: boolean };
+  readonly imu: { readonly rateHz: number; readonly sharedClock: boolean };
+  readonly gps: { readonly accuracyM: number; readonly intervalS: number };
+  readonly freeBytes: number;
+  /** Bytes written per second of recording. */
+  readonly dataRate: number;
+}
+
+export interface Card {
+  readonly id: number;
+  readonly level: Level;
+  readonly text: string;
+  readonly shownAt: number;
+  /** Errors stay until dismissed; warnings go after a while. */
+  readonly sticky: boolean;
+}
+
+export interface Page {
+  readonly id: PageId;
+  /** "closing" lasts motion.page.closeDuration; the drops already fly back meanwhile. */
+  readonly phase: "open" | "closing";
+  readonly since: number;
+  /** The recording whose actions are shown, on the recordings page. */
+  readonly selected: string | null;
+}
+
+export interface ActiveRecording {
+  readonly startedAt: number;
+  /** Wall-clock start, ms since the epoch. */
+  readonly startedWall: number;
+  /** Free storage when the recording started. It can never grow past this. */
+  readonly startFree: number;
+}
+
+export interface AppState {
+  readonly permissions: Permissions;
+  readonly settings: Settings;
+  readonly measurements: Measurements;
+  readonly recordings: readonly Recording[];
+  readonly recording: ActiveRecording | null;
+  readonly page: Page | null;
+  readonly card: Card | null;
+  readonly nextId: number;
+}
+
+export type AppEvent =
+  /** Tap on a drop on the main screen, or on the close button it became. */
+  | { readonly type: "tapDrop"; readonly drop: PageId }
+  | { readonly type: "tapShutter" }
+  /** The platform's back: Android back gesture or button, browser back, Escape. */
+  | { readonly type: "back" }
+  /** The fix on a pinned problem or on the camera message: Allow, Grant access, Retry. */
+  | { readonly type: "requestAccess"; readonly sensor: Sensor }
+  | { readonly type: "toggleSetting"; readonly setting: keyof Settings }
+  | { readonly type: "selectRecording"; readonly id: string }
+  | { readonly type: "deleteRecording"; readonly id: string }
+  | { readonly type: "dismissCard" }
+  /** Something outside the app changed: permissions in system settings, the camera got busy. */
+  | { readonly type: "permissionsChanged"; readonly permissions: Partial<Permissions> }
+  | { readonly type: "storageFull" }
+  /** Time passed. */
+  | { readonly type: "tick" };
+
+export interface Context {
+  /** Monotonic time in ms. */
+  readonly now: number;
+  /** Wall-clock time, ms since the epoch. */
+  readonly wall: number;
+  /** Thumbnail for a recording that stops now. */
+  readonly thumbnail: Thumbnail;
+  readonly timing: Timing;
+}
+
+export interface Timing {
+  readonly closeDuration: number;
+  readonly cardAutoDismiss: number;
+}
+
+export const pageOpen = (s: AppState): boolean => s.page?.phase === "open";
+
+export const canRecord = (s: AppState): boolean =>
+  s.permissions.camera === "granted" && (s.recording !== null || !storageFull(s.measurements));
+
+/** Whether the platform's back does something here; if not, it leaves the app as usual. */
+export const handlesBack = (s: AppState): boolean => pageOpen(s);
+
+export function update(s: AppState, e: AppEvent, ctx: Context): AppState {
+  const next = apply(s, e, ctx);
+  return next === s ? s : announce(s, next, ctx);
+}
+
+/**
+ * A new problem shows once as a warning card. Not while a page is open (the status page lists
+ * every problem), and never over an error card that waits to be dismissed.
+ */
+function announce(before: AppState, after: AppState, ctx: Context): AppState {
+  if (after.page || after.card?.sticky) return after;
+  // A problem that got worse (storage: low, then full) counts as new.
+  const key = (i: { id: string; level: Level }) => `${i.id}:${i.level}`;
+  const known = new Set(issues(before).map(key));
+  const fresh = issues(after).find((i) => !known.has(key(i)) && i.card);
+  // Errors stay until dismissed; warnings go on their own.
+  return fresh?.card
+    ? withCard(after, fresh.level, fresh.card, ctx, fresh.level === "error")
+    : after;
+}
+
+function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
+  switch (e.type) {
+    case "tapDrop":
+      if (s.recording) return s;
+      if (s.page?.phase === "open") return close(s, ctx);
+      return {
+        ...s,
+        card: null,
+        page: { id: e.drop, phase: "open", since: ctx.now, selected: null },
+      };
+
+    case "back":
+      return pageOpen(s) ? close(s, ctx) : s;
+
+    case "tapShutter":
+      if (pageOpen(s) || !canRecord(s)) return s;
+      return s.recording
+        ? stopRecording(s, ctx, null)
+        : {
+            ...s,
+            card: null,
+            recording: {
+              startedAt: ctx.now,
+              startedWall: ctx.wall,
+              startFree: s.measurements.freeBytes,
+            },
+          };
+
+    case "requestAccess": {
+      // The mock grants at once. The apps ask the system and report back with permissionsChanged.
+      const key = e.sensor === "imu" ? "motion" : e.sensor === "gps" ? "location" : "camera";
+      return { ...s, permissions: { ...s.permissions, [key]: "granted" } };
+    }
+
+    case "toggleSetting":
+      return { ...s, settings: { ...s.settings, [e.setting]: !s.settings[e.setting] } };
+
+    case "selectRecording": {
+      if (s.page?.id !== "recordings") return s;
+      const selected = s.page.selected === e.id ? null : e.id;
+      return { ...s, page: { ...s.page, selected } };
+    }
+
+    case "deleteRecording": {
+      const gone = s.recordings.find((r) => r.id === e.id);
+      if (!gone) return s;
+      return {
+        ...s,
+        recordings: s.recordings.filter((r) => r.id !== e.id),
+        measurements: { ...s.measurements, freeBytes: s.measurements.freeBytes + gone.sizeBytes },
+        page: s.page && { ...s.page, selected: null },
+      };
+    }
+
+    case "dismissCard":
+      return s.card ? { ...s, card: null } : s;
+
+    case "permissionsChanged": {
+      const next: AppState = { ...s, permissions: { ...s.permissions, ...e.permissions } };
+      return next.recording && !canRecord(next)
+        ? stopRecording(next, ctx, "Recording stopped: camera lost.")
+        : next;
+    }
+
+    case "storageFull": {
+      // Something else filled the storage: what was written so far stays, nothing more fits.
+      if (!s.recording) return { ...s, measurements: { ...s.measurements, freeBytes: 0 } };
+      return stopRecording(s, ctx, "Recording stopped: storage full.", true);
+    }
+
+    case "tick": {
+      let next = s.recording ? recordingTick(s, ctx) : s;
+      if (s.page?.phase === "closing" && ctx.now - s.page.since >= ctx.timing.closeDuration) {
+        next = { ...next, page: null };
+      }
+      if (s.card && !s.card.sticky && ctx.now - s.card.shownAt >= ctx.timing.cardAutoDismiss) {
+        next = { ...next, card: null };
+      }
+      return next;
+    }
+  }
+}
+
+function close(s: AppState, ctx: Context): AppState {
+  return s.page ? { ...s, page: { ...s.page, phase: "closing", since: ctx.now } } : s;
+}
+
+/** The longest the recording can run before it fills the storage, in ms. */
+const capacityMs = (r: ActiveRecording, m: Measurements): number =>
+  (r.startFree / m.dataRate) * 1000;
+
+/** Bytes written after `ms` of recording. */
+const written = (ms: number, m: Measurements): number => Math.round((ms / 1000) * m.dataRate);
+
+/**
+ * While recording, free storage goes down with every second written, and the recording stops on
+ * its own when the storage is full.
+ */
+function recordingTick(s: AppState, ctx: Context): AppState {
+  const r = s.recording;
+  if (!r) return s;
+  const elapsed = ctx.now - r.startedAt;
+  if (elapsed >= capacityMs(r, s.measurements)) {
+    return stopRecording(s, ctx, "Recording stopped: storage full.");
+  }
+  // Whole seconds only, so the state changes once a second rather than every frame.
+  const free = r.startFree - written(Math.floor(elapsed / 1000) * 1000, s.measurements);
+  return free === s.measurements.freeBytes
+    ? s
+    : { ...s, measurements: { ...s.measurements, freeBytes: free } };
+}
+
+/**
+ * Stops cleanly and keeps what was recorded. `reason` makes it an error card. `filledByOthers`
+ * means the storage is full whatever this recording wrote.
+ */
+function stopRecording(
+  s: AppState,
+  ctx: Context,
+  reason: string | null,
+  filledByOthers = false,
+): AppState {
+  const r = s.recording;
+  if (!r) return s;
+  const m = s.measurements;
+  const durationMs = Math.max(0, Math.min(ctx.now - r.startedAt, capacityMs(r, m)));
+  const sizeBytes = Math.min(written(durationMs, m), r.startFree);
+  const recording: Recording = {
+    id: `r${s.nextId}`,
+    startedAt: r.startedWall,
+    durationMs,
+    sizeBytes,
+    thumbnail: ctx.thumbnail,
+  };
+  const next: AppState = {
+    ...s,
+    recording: null,
+    recordings: [recording, ...s.recordings],
+    measurements: { ...m, freeBytes: filledByOthers ? 0 : r.startFree - sizeBytes },
+    nextId: s.nextId + 1,
+  };
+  if (!reason) return next;
+  const saved = `${reason} ${Math.round(durationMs / 1000)} s saved.`;
+  return withCard(next, "error", saved, ctx, true);
+}
+
+function withCard(
+  s: AppState,
+  level: Level,
+  text: string,
+  ctx: Context,
+  sticky: boolean,
+): AppState {
+  return {
+    ...s,
+    card: { id: s.nextId, level, text, shownAt: ctx.now, sticky },
+    nextId: s.nextId + 1,
+  };
+}
