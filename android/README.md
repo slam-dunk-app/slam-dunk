@@ -42,8 +42,11 @@ committed.
 
 The glass is drawn with OpenGL ES 3 by the design's own WebGL 2 shaders; the
 only Android-specific pass copies the camera's external texture into a
-regular texture first. Compose draws everything on top: the drops' contents,
-the pages, the cards.
+regular texture first. What moves with the drops (their icons, the status
+dot, the record disc and timer) is drawn by the same renderer in the same
+frame: drawn by views on top, it reached the screen a frame or two after the
+glass and trailed its drop. Compose draws the rest (pages, cards, the camera
+message) and holds the drops' touch targets and accessibility labels.
 
 ## Tests
 

@@ -32,10 +32,28 @@ import kotlin.math.max
  */
 class GlassRenderer(private val assets: AssetManager, private val density: Float) : GLSurfaceView.Renderer {
     /** What to draw: set from the UI thread every frame, read on the GL thread. */
-    class Frame(val drops: List<Box>, val backdrop: Backdrop)
+    class Frame(val drops: List<Box>, val backdrop: Backdrop, val sprites: List<Sprite> = emptyList())
+
+    /** Something drawn over the glass, moving with it: top-left x, y, width, height in dp. */
+    sealed interface Sprite {
+        val x: Double
+        val y: Double
+        val w: Double
+        val h: Double
+        val alpha: Float
+
+        /** A bitmap (premultiplied), cached per [slot] and uploaded again when [content] changes. */
+        class Image(val slot: String, val content: String, val bitmap: () -> Bitmap, override val x: Double, override val y: Double, override val w: Double, override val h: Double, override val alpha: Float) : Sprite
+
+        /** A filled rounded rectangle; [rgba] not premultiplied. */
+        class Shape(val rgba: FloatArray, override val x: Double, override val y: Double, override val w: Double, override val h: Double, val radius: Double, override val alpha: Float) : Sprite
+    }
 
     @Volatile
     var frame: Frame = Frame(emptyList(), Backdrop(0.0, 0.0))
+
+    private lateinit var sprite: Program
+    private val spriteTextures = HashMap<String, Pair<String, Int>>()
 
     /** Called on the GL thread when the camera can start streaming into [SurfaceTexture]. */
     var onCameraTexture: ((SurfaceTexture) -> Unit)? = null
@@ -94,6 +112,8 @@ class GlassRenderer(private val assets: AssetManager, private val density: Float
             feed = program(vertex, shader("feed.frag.glsl"), listOf("uSize", "uTarget", "uFeed", "uFeedRect", "uFeedOn", "uOffTop", "uOffBottom"))
             blur = program(vertex, shader("blur.frag.glsl"), listOf("uSource", "uTarget", "uStep", "uTaps", "uOffsets", "uWeights"))
             glass = program(vertex, shader("glass.frag.glsl"), GLASS_UNIFORMS)
+            sprite = program(vertex, SPRITE_FRAGMENT, listOf("uSize", "uScale", "uRect", "uTexture", "uMode", "uColor", "uRadius", "uAlpha"))
+            spriteTextures.clear()
             val ids = IntArray(1)
             GLES30.glGenBuffers(1, ids, 0)
             vertexBuffer = ids[0]
@@ -101,7 +121,7 @@ class GlassRenderer(private val assets: AssetManager, private val density: Float
             val data = floatArrayOf(-1f, -1f, 3f, -1f, -1f, 3f)
             val buf = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(data).apply { position(0) }
             GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, data.size * 4, buf, GLES30.GL_STATIC_DRAW)
-            for (p in listOf(oes, feed, blur, glass)) {
+            for (p in listOf(oes, feed, blur, glass, sprite)) {
                 val location = GLES30.glGetAttribLocation(p.id, "aPosition")
                 GLES30.glEnableVertexAttribArray(location)
                 GLES30.glVertexAttribPointer(location, 2, GLES30.GL_FLOAT, false, 0, 0)
@@ -212,6 +232,53 @@ class GlassRenderer(private val assets: AssetManager, private val density: Float
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, widthPx, heightPx)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        drawSprites(f.sprites, w, h)
+    }
+
+    private fun drawSprites(sprites: List<Sprite>, w: Float, h: Float) {
+        if (sprites.isEmpty()) return
+        GLES30.glUseProgram(sprite.id)
+        GLES30.glUniform2f(sprite["uSize"], w, h)
+        GLES30.glUniform1f(sprite["uScale"], density)
+        GLES30.glUniform1i(sprite["uTexture"], 0)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
+        for (s in sprites) {
+            if (s.alpha <= 0f || s.w <= 0 || s.h <= 0) continue
+            // Only the sprite's pixels (the triangle covers the screen).
+            val x0 = Math.floor(s.x * density).toInt()
+            val y0 = Math.floor(s.y * density).toInt()
+            val x1 = Math.ceil((s.x + s.w) * density).toInt()
+            val y1 = Math.ceil((s.y + s.h) * density).toInt()
+            GLES30.glScissor(x0, heightPx - y1, x1 - x0, y1 - y0)
+            GLES30.glUniform4f(sprite["uRect"], s.x.toFloat(), s.y.toFloat(), s.w.toFloat(), s.h.toFloat())
+            GLES30.glUniform1f(sprite["uAlpha"], s.alpha)
+            when (s) {
+                is Sprite.Image -> {
+                    GLES30.glUniform1i(sprite["uMode"], 0)
+                    bindTexture(0, spriteTexture(s))
+                }
+                is Sprite.Shape -> {
+                    GLES30.glUniform1i(sprite["uMode"], 1)
+                    GLES30.glUniform4fv(sprite["uColor"], 1, s.rgba, 0)
+                    GLES30.glUniform1f(sprite["uRadius"], s.radius.toFloat())
+                }
+            }
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        }
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
+    private fun spriteTexture(s: Sprite.Image): Int {
+        val cached = spriteTextures[s.slot]
+        if (cached != null && cached.first == s.content) return cached.second
+        val texture = cached?.second ?: texture(mipmaps = false)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, s.bitmap(), 0)
+        spriteTextures[s.slot] = s.content to texture
+        return texture
     }
 
     /** Brings the feed texture up to date: the newest camera image, or the still picture. */
@@ -407,6 +474,37 @@ class GlassRenderer(private val assets: AssetManager, private val density: Float
             "uShadowStrength", "uRimWidth", "uRimStrength", "uHighlightWidth", "uHighlightInner", "uHighlightBase",
             "uKeyLight", "uKeyStrength", "uKeyExponent", "uFillStrength", "uFillExponent",
         )
+
+        /**
+         * Android only: draws a sprite over the glass, a bitmap (premultiplied, as Android
+         * uploads them) or an antialiased rounded rectangle, in the screen's dp coordinates.
+         */
+        const val SPRITE_FRAGMENT = """#version 300 es
+precision highp float;
+uniform vec2 uSize;
+uniform float uScale;
+uniform vec4 uRect;
+uniform sampler2D uTexture;
+uniform int uMode;
+uniform vec4 uColor;
+uniform float uRadius;
+uniform float uAlpha;
+out vec4 outColor;
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, uSize.y * uScale - gl_FragCoord.y) / uScale;
+  vec2 uv = (p - uRect.xy) / uRect.zw;
+  if (uMode == 0) {
+    outColor = texture(uTexture, uv) * uAlpha;
+  } else {
+    vec2 half_ = uRect.zw * 0.5;
+    float r = min(uRadius, min(half_.x, half_.y));
+    vec2 q = abs(p - uRect.xy - half_) - half_ + r;
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+    float a = uColor.a * clamp(0.5 - d * uScale, 0.0, 1.0) * uAlpha;
+    outColor = vec4(uColor.rgb * a, a);
+  }
+}
+"""
 
         /**
          * Android only: copies the camera's external texture into the feed texture, upright. The

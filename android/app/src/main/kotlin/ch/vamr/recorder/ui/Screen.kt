@@ -49,7 +49,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -142,6 +142,7 @@ fun RecorderScreen(state: AppState, host: ScreenHost) {
         var frameNow by remember { mutableDoubleStateOf(host.now()) }
         val motion = remember { ScreenMotion() }
         var previous by remember { mutableStateOf<AppState?>(null) }
+        val sprites = remember(density) { Sprites(density.density, density.fontScale) }
 
         // Like Screen.render: bring the animated values in line with a new state.
         SideEffect {
@@ -160,7 +161,11 @@ fun RecorderScreen(state: AppState, host: ScreenHost) {
                     val s = current
                     val target = backdropTarget(s)
                     stage.step(dt, layout(s, viewport), target, host.reducedMotion())
-                    host.renderer.frame = GlassRenderer.Frame(DROPS.map(stage::drop), stage.backdrop)
+                    host.renderer.frame = GlassRenderer.Frame(
+                        DROPS.map(stage::drop),
+                        stage.backdrop,
+                        sprites.build(s, stage, now, host.reducedMotion()),
+                    )
                     // Without the camera, the dark "no feed" gradient (the design's feed.unavailable).
                     host.renderer.showFeed = s.permissions.camera == ch.vamr.core.CameraAccess.GRANTED
                     host.renderer.requestRender?.invoke()
@@ -179,7 +184,7 @@ fun RecorderScreen(state: AppState, host: ScreenHost) {
                     host.renderer.requestRender = ::requestRender
                 }
             },
-            modifier = Modifier.fillMaxSize().semantics { invisibleToUser() },
+            modifier = Modifier.fillMaxSize().semantics { hideFromAccessibility() },
         )
 
         FeedMessageView(state, motion, { frameNow }, viewport, host)
@@ -247,6 +252,11 @@ private class ScreenMotion {
     }
 }
 
+/*
+ * The drops and the record button below are only tap targets and labels: what they show is
+ * drawn by the glass renderer, in the same frame as the glass (see Sprites).
+ */
+
 /** Places a child with its top-left at [at] (in dp), read at layout time so frames don't recompose. */
 private fun Modifier.at(at: () -> Offset): Modifier = offset {
     val o = at()
@@ -279,10 +289,6 @@ private fun DropView(id: DropId, s: AppState, stage: Stage, frame: () -> Double,
                 Offset((b.x - size / 2).toFloat(), (b.y - size / 2).toFloat())
             }
             .size(size.dp)
-            .graphicsLayer {
-                frame()
-                alpha = iconOpacity(stage.drop(id), size).toFloat()
-            }
             .clickable(
                 enabled = reachable,
                 role = Role.Button,
@@ -293,32 +299,9 @@ private fun DropView(id: DropId, s: AppState, stage: Stage, frame: () -> Double,
             }
             .semantics {
                 contentDescription = label
-                if (!reachable) invisibleToUser()
+                if (!reachable) hideFromAccessibility()
             },
-        contentAlignment = Alignment.Center,
-    ) {
-        val iconSize = Tokens.size.icon.drop
-        val stroke = Tokens.size.icon.dropStroke
-        val white = Tokens.color.text.primary.color
-        when {
-            isOrigin -> DesignIcon(Icon.CLOSE, iconSize, stroke, white, shadow = Tokens.shadow.icon)
-            id == DropId.STATUS -> Box {
-                DesignIcon(Icon.STATUS, iconSize, stroke, white, shadow = Tokens.shadow.icon)
-                if (level != Overall.OK) {
-                    val dot = if (level == Overall.WARNING) Tokens.color.status.warning else Tokens.color.status.error
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = Tokens.space.statusDot.right.dp, y = -Tokens.space.statusDot.top.dp)
-                            .size(Tokens.size.statusDot.dp)
-                            .background(dot.color, CircleShape),
-                    )
-                }
-            }
-            id == DropId.RECORDINGS -> DesignIcon(Icon.RECORDINGS, iconSize, stroke, white, shadow = Tokens.shadow.icon)
-            else -> DesignIcon(Icon.SETTINGS, iconSize, stroke, white, shadow = Tokens.shadow.icon)
-        }
-    }
+    )
 }
 
 @Composable
@@ -341,11 +324,6 @@ private fun ShutterView(s: AppState, stage: Stage, frame: () -> Double, host: Sc
                 val b = stage.drop(DropId.SHUTTER)
                 Offset((b.x - b.w / 2).toFloat(), (b.y - b.h / 2).toFloat())
             }
-            .graphicsLayer {
-                frame()
-                val o = iconOpacity(stage.drop(DropId.SHUTTER), Tokens.size.drop.shutter)
-                alpha = (o * if (canRecord) 1.0 else Tokens.opacity.disabledShutter).toFloat()
-            }
             .clickable(
                 enabled = canRecord && !s.pageOpen(),
                 role = Role.Button,
@@ -355,62 +333,9 @@ private fun ShutterView(s: AppState, stage: Stage, frame: () -> Double, host: Sc
             .semantics {
                 contentDescription = if (recording != null) Text.STOP_RECORDING else Text.START_RECORDING
                 if (!canRecord) disabled()
-                if (s.pageOpen()) invisibleToUser()
+                if (s.pageOpen()) hideFromAccessibility()
             },
-    ) {
-        // The red disc that becomes the stop square.
-        Canvas(Modifier.fillMaxSize()) {
-            frame()
-            val look = shutterLook(stage.drop(DropId.SHUTTER))
-            val d = look.disc
-            val px = this.density
-            val sizePx = (d.size * px).toFloat()
-            drawRoundRect(
-                Tokens.color.record.color,
-                topLeft = Offset(((d.x - d.size / 2) * px).toFloat(), ((d.y - d.size / 2) * px).toFloat()),
-                size = Size(sizePx, sizePx),
-                cornerRadius = CornerRadius((d.radius * px).toFloat()),
-            )
-        }
-        // The timer: a blinking dot and the elapsed time.
-        Row(
-            Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = Tokens.size.timer.inset.dp)
-                .graphicsLayer {
-                    frame()
-                    alpha = shutterLook(stage.drop(DropId.SHUTTER)).timerOpacity.toFloat()
-                }
-                .semantics { invisibleToUser() },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Tokens.size.timer.gap.dp),
-        ) {
-            Box(
-                Modifier
-                    .size(Tokens.size.timer.dot.dp)
-                    .graphicsLayer {
-                        val now = frame()
-                        val elapsed = recording?.let { now - it.startedAt } ?: 0.0
-                        val dim = elapsed % Tokens.motion.blink.period >= Tokens.motion.blink.period / 2
-                        alpha = if (dim && !host.reducedMotion()) Tokens.opacity.blinkDim.toFloat() else 1f
-                    }
-                    .background(Tokens.color.record.color, CircleShape),
-            )
-            TimerText(recording?.startedAt, frame)
-        }
-    }
-}
-
-@Composable
-private fun TimerText(startedAt: Double?, frame: () -> Double) {
-    // Recomposes once a second, when the text changes.
-    var text by remember { mutableStateOf("00:00") }
-    if (startedAt != null) {
-        val now = frame()
-        val next = formatTimer(now - startedAt)
-        if (next != text) text = next
-    }
-    BasicText(text, style = Tokens.typography.timer.onFeed().copy(fontFeatureSettings = "tnum"), maxLines = 1, softWrap = false)
+    )
 }
 
 @Composable
@@ -422,7 +347,7 @@ private fun FeedMessageView(s: AppState, motion: ScreenMotion, frame: () -> Doub
             .fillMaxSize()
             .graphicsLayer { alpha = motion.messageOpacity.value(frame()).toFloat() }
             .padding(start = fm.padding.dp, end = fm.padding.dp, top = (v.safe.top + fm.padding).dp, bottom = fm.padding.dp)
-            .semantics { if (s.page != null) invisibleToUser() },
+            .semantics { if (s.page != null) hideFromAccessibility() },
         verticalArrangement = Arrangement.spacedBy(fm.gap.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -463,7 +388,7 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
             .graphicsLayer { alpha = motion.pageOpacity.value(frame()).toFloat() }
             .semantics {
                 paneTitle = Text.pageTitle.getValue(page.id)
-                if (!open) invisibleToUser()
+                if (!open) hideFromAccessibility()
             },
     ) {
         Column(
@@ -521,7 +446,7 @@ private fun CardView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
             .padding(start = c.paddingStart.dp, end = c.paddingEnd.dp, top = c.paddingVertical.dp, bottom = c.paddingVertical.dp)
             .semantics {
                 liveRegion = LiveRegionMode.Polite
-                if (!visible) invisibleToUser()
+                if (!visible) hideFromAccessibility()
             },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(c.gap.dp),
