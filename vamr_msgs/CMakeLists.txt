@@ -7,6 +7,7 @@ find_package(std_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/FrameMetadata.msg"
+  "msg/Features.msg"
   DEPENDENCIES std_msgs
 )
 
