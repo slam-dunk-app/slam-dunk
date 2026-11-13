@@ -26,7 +26,9 @@ class Imu(private val manager: SensorManager, private val onSample: (ImuSample) 
     private val accel = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER_UNCALIBRATED)
         ?: manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private var thread: HandlerThread? = null
-    private val interpolator = ImuInterpolator { onSample(it) }
+    /** The current start's listener; null while stopped. */
+    @Volatile
+    private var listener: Listener? = null
 
     /** Both sensors exist. */
     val available: Boolean
@@ -44,8 +46,16 @@ class Imu(private val manager: SensorManager, private val onSample: (ImuSample) 
     var lastSampleNs = Long.MIN_VALUE
         private set
 
-    private val listener = object : SensorEventListener {
+    /**
+     * One per start, with its own pairing: a sample held back before a stop never comes out
+     * after it, and a callback still running from before a stop can't touch the next start's
+     * state (the interpolator isn't thread-safe). Callbacks of a stopped listener are ignored.
+     */
+    private inner class Listener : SensorEventListener {
+        private val interpolator = ImuInterpolator { onSample(it) }
+
         override fun onSensorChanged(e: SensorEvent) {
+            if (listener !== this) return
             val v = e.values
             when (e.sensor) {
                 gyro -> interpolator.gyro(e.timestamp, v[0].toDouble(), v[1].toDouble(), v[2].toDouble())
@@ -62,13 +72,16 @@ class Imu(private val manager: SensorManager, private val onSample: (ImuSample) 
         val t = HandlerThread("imu", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
         thread = t
         val handler = Handler(t.looper)
+        val l = Listener()
+        listener = l
         // Fastest rate, no batching: samples should arrive right away.
-        manager.registerListener(listener, gyro, SensorManager.SENSOR_DELAY_FASTEST, 0, handler)
-        manager.registerListener(listener, accel, SensorManager.SENSOR_DELAY_FASTEST, 0, handler)
+        manager.registerListener(l, gyro, SensorManager.SENSOR_DELAY_FASTEST, 0, handler)
+        manager.registerListener(l, accel, SensorManager.SENSOR_DELAY_FASTEST, 0, handler)
     }
 
     fun stop() {
-        manager.unregisterListener(listener)
+        listener?.let { manager.unregisterListener(it) }
+        listener = null
         thread?.quitSafely()
         thread = null
     }

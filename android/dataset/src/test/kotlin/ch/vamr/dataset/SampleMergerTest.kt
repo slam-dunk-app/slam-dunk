@@ -46,6 +46,26 @@ class SampleMergerTest {
     }
 
     @Test
+    fun `IMU long before the first image is dropped, but all kept without images`() {
+        val released = mutableListOf<Long>()
+        val ms = 1_000_000L
+        val withImage = SampleMerger(writer, withImu = true, delayNs = 0)
+        for (t in 0L..1_000L step 2) withImage.add(imu(t * ms))
+        withImage.add(frame(500 * ms, released))
+        withImage.finish()
+        val s = writer.finish()
+        assertEquals((500 - 50) * ms, s.startNs, "50 ms before the image")
+        assertEquals(1L, s.counts[Topic.IMAGE])
+
+        val dir = File(Files.createTempDirectory("merger").toFile(), "rec")
+        val noImage = DatasetWriter(dir, RecordingInfo(), Compression.None, "test")
+        val merger = SampleMerger(noImage, withImu = true, delayNs = 0)
+        for (t in 0L..5_000L step 2) merger.add(imu(t * ms))
+        merger.finish()
+        assertEquals(2501L, noImage.finish().counts[Topic.IMU], "a recording without images keeps its IMU")
+    }
+
+    @Test
     fun `duplicate timestamps are dropped per topic`() {
         val released = mutableListOf<Long>()
         val merger = SampleMerger(writer, withImu = false, delayNs = 0)
