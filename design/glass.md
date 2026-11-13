@@ -94,8 +94,7 @@ it. Icons carry `shadow.icon` so they stay readable on bright scenes.
 
 ## Without the shader
 
-Where the shader can't run (no WebGL 2 in a browser, or an Android version
-without runtime shaders), the layout, motion and behaviour stay the same and
+Where the shader can't run (no WebGL 2 in a browser), the layout, motion and behaviour stay the same and
 only the glass gets simpler:
 
 - The feed is drawn as an image. Behind a page it is blurred by
@@ -113,9 +112,10 @@ The mock switches to this on its own when WebGL 2 is missing.
 
 The maths is small and portable; only the plumbing differs.
 
-- **Android:** an AGSL `RuntimeShader` (Android 13+) applied with
-  `RenderEffect` over the camera preview, with the two blurs from
-  `RenderEffect.createBlurEffect`. Older versions use the fallback above.
+- **Android:** OpenGL ES 3, running this directory's WebGL 2 shaders
+  unchanged (GLSL ES 3.00 is the same language). One extra pass copies the
+  camera's external texture into a regular texture first. Every phone from
+  Android 10 on has OpenGL ES 3, so no fallback is needed.
 - **iOS:** a Metal shader, as a SwiftUI `layerEffect` (iOS 17+) or in the
   preview's Metal pipeline, with the blurs from Metal Performance Shaders.
 - **Web:** WebGL 2, as in the mock.

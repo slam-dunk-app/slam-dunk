@@ -40,5 +40,6 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.coroutines.android)
-    implementation("${libs.zstd.jni.get().module}:${libs.versions.zstd.get()}@aar")
+    // The Android build of zstd-jni: the aar, with native libraries for each ABI.
+    implementation(libs.zstd.jni) { artifact { type = "aar" } }
 }

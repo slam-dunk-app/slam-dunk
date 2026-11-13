@@ -1,0 +1,101 @@
+# The recording app for Android
+
+Records camera, IMU and GPS into the project's
+[dataset format](../docs/dataset-format.md), straight on the phone. It looks
+and behaves as the [design](../design/README.md) describes, and records as
+[docs/recorder.md](../docs/recorder.md) describes.
+
+Android 10 (API 29) or later, with OpenGL ES 3. Tested on a Pixel 9a
+(Android 17).
+
+## Building
+
+Needs JDK 21 and the Android SDK (platform 37). Gradle comes with the wrapper.
+
+```sh
+cd android
+echo "sdk.dir=$ANDROID_HOME" > local.properties   # once, if ANDROID_HOME isn't set
+./gradlew assembleDebug                            # app/build/outputs/apk/debug/app-debug.apk
+./gradlew installDebug                             # onto a connected phone
+./gradlew test                                     # unit tests (see below)
+./gradlew lint
+```
+
+The build reads [`../design`](../design) directly: nothing generated is
+committed.
+
+| From `design/` | Becomes | Where |
+|---|---|---|
+| `tokens.json` | `Tokens.kt`: every token as a constant | `build-logic`, task `:core:generateTokens` |
+| `icons/*.svg` | `Icons.kt`: path data, drawn at the stroke width each place asks for | task `:app:generateIcons` |
+| `src/render/gl/*.glsl` | the glass shaders, used unchanged | task `:app:copyShaders` (assets) |
+| `scenes/*.jpg`, `scenarios.json` | the scenario mode (debug builds) | task `:app:copyScenes` (assets) |
+
+## Modules
+
+| Module | What | Mirrors in `design/` |
+|---|---|---|
+| [`core`](core) | The state machine, content (all text), layout, springs, stage, scenarios. Pure Kotlin, no Android. | `src/core`, `src/scenarios` |
+| [`dataset`](dataset) | Writes datasets without ROS: MCAP (zstd chunks, summary), CDR messages, rosbag2's `metadata.yaml`, `recording.yaml`; sorts samples into time order; repairs unfinished files; zips for sharing. Pure Kotlin. | — |
+| [`app`](app) | Camera, IMU, GPS ([`capture`](app/src/main/kotlin/ch/vamr/recorder/capture)), the recorder and storage ([`recording`](app/src/main/kotlin/ch/vamr/recorder/recording)), the glass renderer and the Compose UI ([`ui`](app/src/main/kotlin/ch/vamr/recorder/ui)), and the [`Controller`](app/src/main/kotlin/ch/vamr/recorder/Controller.kt) that connects them. | `src/render` |
+| [`build-logic`](build-logic) | The Gradle plugin that reads `design/`. | `src/tokens/dtcg.ts` |
+
+The glass is drawn with OpenGL ES 3 by the design's own WebGL 2 shaders; the
+only Android-specific pass copies the camera's external texture into a
+regular texture first. Compose draws everything on top: the drops' contents,
+the pages, the cards.
+
+## Tests
+
+`./gradlew test` runs:
+
+- **core:** the design's behaviour scenarios ported from
+  `design/src/core/*.test.ts`, and the **token conformance check**: the
+  generated tokens, turned back into canonical form, must equal what the
+  design's own resolver writes (`npm run tokens` in `design/`; the test runs
+  it if Node is installed).
+- **dataset:** writes synthetic recordings and checks them with the Python
+  reference tools (`uv run check-dataset` and the official MCAP reader), cuts
+  unfinished files at random points and checks that they're repaired, and
+  unpacks the shared zip. These tests need [uv](https://docs.astral.sh/uv/)
+  and skip themselves without it.
+
+## Comparing with the design
+
+Debug builds play the design's scenarios over the design's photo instead of
+recording:
+
+```sh
+adb shell am start -n ch.vamr.recorder/.MainActivity --es scenario status
+adb exec-out screencap -p > status.png
+```
+
+Compare with `design/out/stills/status.png` (`npm run stills` in `design/`).
+Any name from `design/scenarios.json` works, stills and videos. The phone's
+screen size differs from the scenarios' device, so compare side by side, not
+pixel by pixel.
+
+To test fallbacks other phones need (main camera, no manual exposure,
+unknown camera clock) see [docs/recorder.md](../docs/recorder.md#testing-on-other-phones).
+
+## Getting recordings off the phone
+
+Recordings are in `Documents/VAMR Recorder/` on the phone: over USB, or from
+the recordings page with Share (a zip). With adb:
+
+```sh
+adb pull "/sdcard/Documents/VAMR Recorder/2026-11-13_14-32-05" .
+uv run check-dataset 2026-11-13_14-32-05
+```
+
+## Known limits
+
+- The ultra-wide is used only where the phone lets apps use it; otherwise the
+  main camera, named on the status page.
+- Recordings from before a reinstall are still on the phone, but Android
+  doesn't let the reinstalled app list them (they belong to the old install).
+  The file manager still sees them.
+- Portrait only. Android 16 ignores this on large screens (tablets, unfolded
+  foldables), where the preview isn't rotated to match.
+- Sharing builds the zip first, which takes a few seconds for long recordings
+  and needs as much free space as the recording.

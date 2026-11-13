@@ -18,6 +18,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import ch.vamr.core.AppState
 import ch.vamr.core.CameraAccess
 import ch.vamr.core.Context as StateContext
@@ -119,7 +120,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         if (before.recording == null && r != null) startRecording(r.id)
         if (before.recording != null && r == null) stopRecording(before.recording!!.id)
         if (before.settings != after.settings) {
-            prefs.edit().putBoolean(KEY_IMU, after.settings.imu).putBoolean(KEY_GPS, after.settings.gps).apply()
+            prefs.edit { putBoolean(KEY_IMU, after.settings.imu).putBoolean(KEY_GPS, after.settings.gps) }
             applySensors()
         }
     }
@@ -300,7 +301,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 val seconds = result.summary.durationNs / 1e9
                 if (seconds > 2) {
                     dataRate = result.summary.bytes / seconds
-                    prefs.edit().putFloat(KEY_DATA_RATE, dataRate.toFloat()).apply()
+                    prefs.edit { putFloat(KEY_DATA_RATE, dataRate.toFloat()) }
                 }
             }
             thumb?.let { storage.saveThumbnail(id, it) }

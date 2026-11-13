@@ -27,11 +27,11 @@ binding files disagree, the mock has a bug.
 Each app reads this directory **at build time** with its own build tool. Nothing
 generated is committed anywhere, so nothing can drift:
 
-| Platform | Tokens                                                                            | Icons                                                |
-| -------- | --------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Android  | A Gradle task reads `tokens.json` and writes `Tokens.kt` into `build/generated/`. | A Gradle task converts the SVGs to vector drawables. |
-| iOS      | A SwiftPM build-tool plugin writes `Tokens.swift` at build time.                  | The asset catalog takes the SVGs.                    |
-| Web      | Imports `tokens.json` directly ([`src/tokens/index.ts`](src/tokens/index.ts)).    | Imports the SVGs directly.                           |
+| Platform | Tokens                                                                            | Icons                                                                            |
+| -------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Android  | A Gradle task reads `tokens.json` and writes `Tokens.kt` into `build/generated/`. | A Gradle task turns the SVGs into path data, drawn at each place's stroke width. |
+| iOS      | A SwiftPM build-tool plugin writes `Tokens.swift` at build time.                  | The asset catalog takes the SVGs.                                                |
+| Web      | Imports `tokens.json` directly ([`src/tokens/index.ts`](src/tokens/index.ts)).    | Imports the SVGs directly.                                                       |
 
 For this to work the apps live in this repository, next to `design/`.
 

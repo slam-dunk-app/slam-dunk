@@ -21,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.edit
+import androidx.core.graphics.createBitmap
 import ch.vamr.core.CameraAccess
 import ch.vamr.core.LocationAccess
 import ch.vamr.core.Sensor
@@ -107,7 +109,7 @@ class MainActivity : ComponentActivity() {
     private fun askOnFirstLaunch() {
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         if (prefs.getBoolean("asked", false)) return
-        prefs.edit().putBoolean("asked", true).apply()
+        prefs.edit { putBoolean("asked", true) }
         cameraPermission.launch(Manifest.permission.CAMERA)
         locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
@@ -142,7 +144,7 @@ class MainActivity : ComponentActivity() {
         val count = prefs.getInt(key, 0)
         // Before the first answer the rationale flag is false too; count our own requests.
         val blocked = count >= 1 && !shouldShowRequestPermissionRationale(permission)
-        prefs.edit().putInt(key, count + 1).apply()
+        prefs.edit { putInt(key, count + 1) }
         return blocked
     }
 
@@ -181,7 +183,7 @@ class MainActivity : ComponentActivity() {
         fun clamp(v: Float, lo: Float) = minOf(0f, maxOf(lo, v))
         val left = clamp(px / 2f - x.toFloat() * w, px - w)
         val top = clamp(px / 2f - y.toFloat() * h, px - h)
-        val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(px, px)
         val canvas = android.graphics.Canvas(out)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }) }
         canvas.translate(left, top)

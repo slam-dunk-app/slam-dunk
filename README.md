@@ -73,6 +73,16 @@ web read it at build time. Start with [`design/README.md`](design/README.md).
 
 ---
 
+## 📱 Recording app
+
+The Android app in [`android/`](android) records camera, IMU and GPS straight
+into the dataset format, with the ultra-wide lens, fixed focus and exposure
+capped at 10 ms. It runs on Android 10 and later. Build, test and install:
+[`android/README.md`](android/README.md). How it records:
+[`docs/recorder.md`](docs/recorder.md).
+
+---
+
 ## 📚 Core References & Useful Links
 
 - **Course Project Brief**: [project_description.md](project_description.md)

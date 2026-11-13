@@ -1,0 +1,155 @@
+# The recorder
+
+How the recording app captures a dataset: which camera and settings, how the
+sensors' timestamps meet, what happens when something goes wrong. The
+[dataset format](dataset-format.md) says what a dataset contains; this says
+how our app fills it. The [design](../design/README.md) says how the app
+looks and behaves.
+
+The reference implementation is the Android app ([`android/`](../android)).
+Other platforms should follow the same rules, or document where they can't.
+
+## Camera
+
+**Which camera.** The widest back camera the app can use: the ultra-wide where
+there is one (a wide view gives odometry more to track), otherwise the main
+camera. Phones often expose the ultra-wide only as a *physical camera* behind
+the logical back camera; the app then asks for that physical camera's streams
+explicitly (Android 9+). The field of view is computed from each camera's
+focal length and sensor size. The status page names the lens.
+
+**Size and rate.** At the sensor's aspect ratio, the smallest size with at
+least 720 rows that the camera can deliver at 30 fps, for both recording and
+preview. On the Pixel 9a's ultra-wide (4:3 sensor) that's 1024 × 768. Using
+the sensor's aspect ratio keeps the whole field of view; a 16:9 1280 × 720
+would crop it.
+
+**What is recorded.** The Y plane of `YUV_420_888`: grayscale, as the sensor
+reads it out (not rotated, so rolling shutter runs along the rows), copied row
+by row without its padding.
+
+**Settings, fixed for the recording:**
+
+| Setting | Value | Why |
+|---|---|---|
+| Focus | Fixed: infinity on the ultra-wide (usually fixed-focus anyway); on a main camera the hyperfocal distance the phone reports, if calibrated, else infinity. | Changing focus changes the intrinsics. |
+| Optical stabilisation | Off, where the lens allows it. Otherwise a warning ("Stabilisation stays on"). | It moves the image against the IMU. |
+| Video stabilisation | Off. | It warps the image. |
+| Distortion correction | Off, where the camera allows it. | The recorded distortion must match the reported (or calibrated) one. |
+| Edge enhancement | Off, where the camera allows it. | It creates false corners. |
+| White balance | Automatic until it settles, then locked. | It shifts the gray levels. |
+| Exposure | Our own auto-exposure (below), where the camera allows manual control; else the camera's, with the frame rate fixed at 30 fps. | |
+| Frame rate | 30 fps. | |
+
+**Exposure.** Phones' auto-exposure lets the exposure time grow to a whole
+frame (33 ms) in dim light, which blurs images whenever the phone moves. Ours
+keeps the exposure time at most **10 ms** and raises the sensitivity (ISO)
+instead: a noisy image tracks better than a blurred one. 10 ms also spans a
+whole number of 50 Hz flicker periods. It steers the image's mean brightness
+towards a target, smoothly, and starts from where the last session ended.
+Each frame's exposure time, ISO, focus distance and rolling-shutter readout
+go into `/camera/frame_metadata`. In very dark scenes, images come out dark
+rather than blurred.
+
+**Parameters from the phone.** `camera.device` in `recording.yaml` holds what
+the phone reports, converted to the recorded images:
+
+- **Intrinsics** from `LENS_INTRINSIC_CALIBRATION`, given in the
+  pre-correction active array, cropped and scaled like the output (centred
+  crop at the output's aspect ratio) and moved to OpenCV's pixel centres.
+- **Distortion** from `LENS_DISTORTION`, reordered from Android's
+  `[k1, k2, k3, p1, p2]` to radtan's `[k1, k2, p1, p2, k3]`.
+- **`T_imu_camera`** from `LENS_POSE_ROTATION` (sensor axes to camera axes).
+  The translation only if `LENS_POSE_REFERENCE` is the gyroscope; otherwise
+  zero, a few centimetres off, which calibration corrects.
+
+## Timestamps
+
+All timestamps in a dataset are on one clock. On Android that's boot time
+(`SystemClock.elapsedRealtimeNanos`), the clock of sensor events and GPS
+fixes.
+
+- If the camera's timestamp source is `REALTIME`, frames are on boot time
+  already.
+- If it's `UNKNOWN` (common), the app watches the first ten frames: if they
+  arrive a plausible time (0–1 s) after their timestamp on boot time, they
+  are on it; if on the monotonic clock, they're converted by the measured
+  offset between the two (constant while the phone is awake, which it is
+  while recording); otherwise the camera's clock can't be related to the
+  IMU's.
+- In that last case the IMU isn't recorded at all (the format allows IMU data
+  only on the camera's clock), and the app says so: "IMU clock doesn't match
+  camera – recording camera only".
+
+A frame's timestamp is the start of its exposure (`timestamp_refers_to:
+start_of_exposure`, as Android documents for `SENSOR_TIMESTAMP`).
+
+## IMU
+
+The gyroscope and accelerometer at their fastest rate (`SENSOR_DELAY_FASTEST`,
+with `HIGH_SAMPLING_RATE_SENSORS` for more than 200 Hz), without batching.
+The uncalibrated sensors where they exist (`imu.bias_corrected: false`): the
+platform's bias estimate can jump, which odometry sees as a jump in rotation.
+The two sensors deliver separately; each gyroscope sample is paired with the
+accelerometer interpolated linearly to its timestamp. The Pixel 9a delivers
+about 463 Hz.
+
+A phone without a gyroscope or accelerometer records the camera only and
+says so.
+
+## GPS
+
+The GPS provider (not the fused one, which needs Google Play services and
+mixes in network positions), about once a second, stamped with each fix's own
+boot time. The covariance comes from the reported accuracies (approximated,
+diagonal). Recorded whenever location is allowed and on, as the format
+recommends; turned off in settings, it isn't.
+
+## Writing
+
+- Samples from the camera, IMU and GPS go to a writer thread, so capture never
+  waits for the disk. If the writer falls behind by more than 8 frames, new
+  frames are dropped and counted (`extra.dropped` in `recording.yaml`).
+- The writer holds samples for half a second and writes them in timestamp
+  order across all sources. GPS fixes arriving later than that are still
+  written, out of order.
+- Images before the first IMU sample and after the last one are dropped, so
+  the IMU covers every image. At stop, the app waits (up to half a second)
+  for the IMU to pass the last frame.
+- The bag is MCAP with zstd-compressed chunks of about 4 MB, written as they
+  fill. `recording.yaml` is written first, `bag/metadata.yaml` last: a
+  dataset without it is unfinished.
+
+## When things go wrong
+
+| What | What happens |
+|---|---|
+| The user leaves the app (home, another app, screen off) | The recording stops cleanly: "Recording stopped: app closed. N s saved." |
+| Storage nearly full | The recording stops cleanly when less than 2 s of recording fits besides a 300 MB reserve for the system: "Recording stopped: storage full." |
+| A write fails otherwise | The recording stops: "Recording stopped: can't write to storage." What reached the disk is kept. |
+| Another app takes the camera | "Camera in use", with Retry; a recording stops cleanly. |
+| The app is killed while recording | On the next start, the unfinished dataset is repaired: every complete chunk is kept, images after the last IMU sample are dropped, and the summary and `metadata.yaml` are written. At most the last fraction of a second is lost. |
+
+## Storage and sharing
+
+Recordings go to `Documents/VAMR Recorder/<yyyy-MM-dd_HH-mm-ss>/`, a shared
+folder the file manager and a computer over USB can see. (Android 10: the
+app's own folder under `Android/data`, since it can't write to shared
+folders without a storage permission.) Share sends a zip of the dataset
+folder, uncompressed (the bag is compressed already) and with Zip64 for
+recordings over 4 GB; it's built in the app's cache when shared, so it needs
+as much free space as the recording.
+
+## Testing on other phones
+
+Debug builds take intent extras that make any phone behave like one lacking
+something:
+
+```sh
+adb shell am start -n ch.vamr.recorder/.MainActivity \
+  --es camera main --ez manual_exposure false --ez boot_clock false
+```
+
+`camera main` records with the main camera, `manual_exposure false` uses the
+camera's own auto-exposure, `boot_clock false` treats the camera's clock as
+unknown and runs the detection above.

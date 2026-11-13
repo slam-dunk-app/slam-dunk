@@ -8,7 +8,6 @@ import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
@@ -120,7 +119,7 @@ class Gps(private val manager: LocationManager, private val onSample: (GpsSample
     private fun Location.toSample(): GpsSample {
         // Covariance from the reported accuracies (68 % radius): approximated, east-north-up.
         val h = if (hasAccuracy()) accuracy.toDouble() else Double.NaN
-        val v = if (Build.VERSION.SDK_INT >= 26 && hasVerticalAccuracy()) verticalAccuracyMeters.toDouble() else Double.NaN
+        val v = if (hasVerticalAccuracy()) verticalAccuracyMeters.toDouble() else Double.NaN
         val covariance = if (h.isFinite()) {
             val up = if (v.isFinite()) v * v else h * h * 4
             doubleArrayOf(h * h, 0.0, 0.0, 0.0, h * h, 0.0, 0.0, 0.0, up)
