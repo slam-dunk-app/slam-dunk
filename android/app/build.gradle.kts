@@ -34,4 +34,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.coroutines.android)
+    implementation("${libs.zstd.jni.get().module}:${libs.versions.zstd.get()}@aar")
 }
