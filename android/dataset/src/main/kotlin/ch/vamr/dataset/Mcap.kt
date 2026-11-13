@@ -128,7 +128,13 @@ class McapWriter(
      * Adds one message. [payload] writes the CDR body; this writes header and length around it,
      * straight into the chunk buffer (no copy of large images).
      */
-    fun message(topic: Topic, timeNs: Long, payload: Cdr.() -> Unit) {
+    fun message(topic: Topic, timeNs: Long, payload: Cdr.() -> Unit) = message(topic, timeNs, true, payload)
+
+    /**
+     * As [message]; with [mayFlush] false the chunk isn't written out after this message even if
+     * it's full, so that the next message lands in the same chunk (an image and its metadata).
+     */
+    fun message(topic: Topic, timeNs: Long, mayFlush: Boolean, payload: Cdr.() -> Unit) {
         check(!closed) { "writer is closed" }
         val channel = channelFor(topic)
         val sequence = sequences.merge(channel, 1L, Long::plus)!! - 1
@@ -147,7 +153,7 @@ class McapWriter(
         chunkEnd = maxOf(chunkEnd, timeNs)
         startTime = minOf(startTime, timeNs)
         endTime = maxOf(endTime, timeNs)
-        if (chunk.size >= chunkSize) flushChunk()
+        if (mayFlush && chunk.size >= chunkSize) flushChunk()
     }
 
     /** A Metadata record, written at close (rosbag2 stores its metadata.yaml this way). */

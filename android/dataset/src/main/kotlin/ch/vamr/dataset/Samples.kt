@@ -67,14 +67,18 @@ data class MergeStats(
  *
  * A sample is written once a sample [delayNs] newer has arrived from any source, or at [finish].
  * Samples arriving later than that are still written, but out of order (counted in
- * [MergeStats.late]). Not thread-safe: use it from one thread.
+ * [MergeStats.late]). With IMU, an image is written only once an IMU sample at or after it has
+ * arrived; if none comes within [imuWaitNs], the image is dropped. Not thread-safe: use it from
+ * one thread.
  */
 class SampleMerger(
     private val writer: DatasetWriter,
     /** Whether images need IMU coverage, i.e. whether IMU data is being recorded. */
     private val withImu: Boolean,
     private val delayNs: Long = DEFAULT_DELAY_NS,
+    private val imuWaitNs: Long = 2_000_000_000L,
 ) {
+    private var newestImu = Long.MIN_VALUE
     private var sequence = 0L
     private val queue = PriorityQueue<Pair<Sample, Long>>(
         compareBy<Pair<Sample, Long>>({ it.first.timeNs }, { it.first.order }, { it.second }),
@@ -90,7 +94,18 @@ class SampleMerger(
         if (sample.timeNs < lastWritten) stats = stats.copy(late = stats.late + 1)
         queue.add(sample to sequence++)
         newest = maxOf(newest, sample.timeNs)
-        while (queue.isNotEmpty() && queue.peek().first.timeNs <= newest - delayNs) {
+        if (sample is ImuSample) newestImu = maxOf(newestImu, sample.timeNs)
+        while (queue.isNotEmpty()) {
+            val head = queue.peek().first
+            if (head.timeNs > newest - delayNs) break
+            if (withImu && head is FrameSample && newestImu < head.timeNs) {
+                // Not yet covered by the IMU: wait, unless the IMU seems to have stopped.
+                if (newest - head.timeNs < imuWaitNs) break
+                queue.poll()
+                stats = stats.copy(framesAfterImu = stats.framesAfterImu + 1)
+                head.release()
+                continue
+            }
             write(queue.poll().first, coverUntil = Long.MAX_VALUE)
         }
     }
@@ -130,7 +145,7 @@ class SampleMerger(
                     sample.timeNs > coverUntil -> stats = stats.copy(framesAfterImu = stats.framesAfterImu + 1)
                     else -> {
                         lastFrame = sample.timeNs
-                        writer.image(sample.timeNs, sample.data, sample.offset, sample.rowStride, sample.width, sample.height)
+                        writer.image(sample.timeNs, sample.data, sample.offset, sample.rowStride, sample.width, sample.height, metadataFollows = true)
                         writer.frameMetadata(
                             sample.timeNs, sample.exposureTimeS, sample.rollingShutterReadoutS,
                             sample.iso, sample.focusDistanceDiopters,
@@ -187,22 +202,27 @@ class AsyncDatasetWriter(
     val framesDropped: Long
         get() = droppedFrames.get()
 
+    private val lock = Any()
+
     /** Returns false (and releases a frame) if the sample wasn't taken. */
     fun offer(sample: Sample): Boolean {
-        if (!accepting || failure != null) {
-            (sample as? FrameSample)?.release?.invoke()
-            return false
-        }
-        if (sample is FrameSample) {
-            if (queuedFrames.get() >= maxQueuedFrames) {
+        synchronized(lock) {
+            // Under the lock, so no sample can slip in behind the finish marker.
+            if (accepting && failure == null) {
+                if (sample !is FrameSample) {
+                    queue.put(sample)
+                    return true
+                }
+                if (queuedFrames.get() < maxQueuedFrames) {
+                    queuedFrames.incrementAndGet()
+                    queue.put(sample)
+                    return true
+                }
                 droppedFrames.incrementAndGet()
-                sample.release()
-                return false
             }
-            queuedFrames.incrementAndGet()
         }
-        queue.put(sample)
-        return true
+        (sample as? FrameSample)?.release?.invoke()
+        return false
     }
 
     /**
@@ -210,8 +230,10 @@ class AsyncDatasetWriter(
      * writer failed (see [failure]); the dataset is then left unfinished, for recovery.
      */
     fun finish(finalInfo: (MergeStats) -> RecordingInfo?): Result? {
-        accepting = false
-        queue.put(Finish(finalInfo))
+        synchronized(lock) {
+            accepting = false
+            queue.put(Finish(finalInfo))
+        }
         thread.join()
         return result
     }
@@ -223,6 +245,13 @@ class AsyncDatasetWriter(
     @Volatile
     private var result: Result? = null
 
+    private fun releaseQueued() {
+        while (true) {
+            val item = queue.poll() ?: break
+            (item as? FrameSample)?.release?.invoke()
+        }
+    }
+
     private fun run() {
         try {
             while (true) {
@@ -231,6 +260,7 @@ class AsyncDatasetWriter(
                         merger.finish()
                         val summary = writer.finish(item.finalInfo(merger.stats))
                         result = Result(summary, merger.stats, droppedFrames.get())
+                        releaseQueued()
                         return
                     }
                     is Sample -> {
@@ -244,10 +274,7 @@ class AsyncDatasetWriter(
             failure = t
             accepting = false
             merger.discard()
-            while (true) {
-                val item = queue.poll() ?: break
-                (item as? FrameSample)?.release?.invoke()
-            }
+            releaseQueued()
             writer.close()
             onError(t)
         }

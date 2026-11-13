@@ -145,6 +145,45 @@ class DatasetWriterTest {
     }
 
     @Test
+    fun `a clean finish after the IMU stopped early still covers every image`() {
+        val s = Synthetic(durationS = 5.0, withGps = true)
+        val dir = File(tmp, "imu-stops")
+        val writer = DatasetWriter(dir, s.info, ZstdCompression, "test", 64 * 1024)
+        val merger = SampleMerger(writer, withImu = true)
+        val cutoff = s.startNs + 1_000_000_000L
+        s.arrivals().filter { it !is ImuSample || it.timeNs < cutoff }.forEach(merger::add)
+        merger.finish()
+        val summary = writer.finish()
+        assertTrue(summary.counts.getValue(Topic.IMAGE) < s.frames.size)
+        assertTrue(merger.stats.framesAfterImu > 0)
+        val r = verify(dir)
+        assertEquals(emptyList(), r["errors"]!!.jsonArray.toList())
+    }
+
+    @Test
+    fun `a recording cut at any chunk keeps images and their metadata together`() {
+        // Camera only: with IMU, recovery's coverage rule would hide a lost metadata message.
+        val s = Synthetic(durationS = 2.0, width = 160, height = 120, rowStride = 160, withImu = false, withGps = false)
+        val full = File(tmp, "pairs")
+        // Chunks of about one image, so chunk boundaries fall between images and metadata often.
+        DatasetWriter(full, s.info, ZstdCompression, "test", 160 * 120).apply {
+            val merger = SampleMerger(this, false)
+            s.arrivals().forEach(merger::add)
+            merger.finish()
+            close()
+        }
+        val bag = File(full, "bag/bag.mcap")
+        val size = bag.length()
+        for (k in 1..9) {
+            val dir = File(tmp, "pairs$k")
+            full.copyRecursively(dir)
+            RandomAccessFile(File(dir, "bag/bag.mcap"), "rw").use { it.setLength(size * k / 10) }
+            val summary = DatasetWriter.recover(dir, ZstdCompression) ?: continue
+            assertEquals(summary.counts[Topic.IMAGE], summary.counts[Topic.FRAME_METADATA], "cut at $k/10")
+        }
+    }
+
+    @Test
     fun `nothing to recover from an empty bag`() {
         val s = Synthetic()
         val dir = File(tmp, "empty")

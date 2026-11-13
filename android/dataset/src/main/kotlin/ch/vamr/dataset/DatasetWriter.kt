@@ -43,12 +43,16 @@ class DatasetWriter(
 
     fun counts(): Map<Topic, Long> = mcap.counts()
 
-    /** One 8-bit grayscale image: [height] rows of [width] bytes, [rowStride] apart in [src]. */
-    fun image(timeNs: Long, src: ByteArray, offset: Int, rowStride: Int, width: Int, height: Int) {
+    /**
+     * One 8-bit grayscale image: [height] rows of [width] bytes, [rowStride] apart in [src]. With
+     * [metadataFollows], the next message (its metadata) is kept in the same chunk, so a cut-off
+     * recording never has one without the other.
+     */
+    fun image(timeNs: Long, src: ByteArray, offset: Int, rowStride: Int, width: Int, height: Int, metadataFollows: Boolean = false) {
         val size = width to height
         check(imageSize == null || imageSize == size) { "image size changed from $imageSize to $size" }
         imageSize = size
-        mcap.message(Topic.IMAGE, timeNs) {
+        mcap.message(Topic.IMAGE, timeNs, mayFlush = !metadataFollows) {
             header(timeNs, CAMERA_FRAME)
             u32(height.toLong())
             u32(width.toLong())

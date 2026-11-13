@@ -244,8 +244,11 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private fun startRecording(id: String) {
         val c = choice ?: return
         val s = state.value
-        val withImu = s.settings.imu && imu.available && cameraClock != CameraClock.NOT_COMPARABLE
-        val withGps = s.settings.gps && locationAccess() == LocationAccess.GRANTED
+        // IMU and GPS only on the camera's clock: known to be boot time, or converted to it. While
+        // the camera's clock is still being determined (its first frames), the camera only.
+        val oneClock = cameraClock == CameraClock.BOOT_TIME || cameraClock == CameraClock.CONVERTED
+        val withImu = oneClock && s.settings.imu && imu.available
+        val withGps = oneClock && s.settings.gps && locationAccess() == LocationAccess.GRANTED
         val info = RecordingInfo(
             device = RecordingInfo.Device(
                 model = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}",
