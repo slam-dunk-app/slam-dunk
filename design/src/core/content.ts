@@ -176,7 +176,8 @@ export function rows(s: AppState): Row[] {
           ...(m.camera.stabilisationOff
             ? { state: "healthy" as const, word: "Healthy" }
             : { state: "warning" as const, word: "Stabilised" }),
-          detail: `${m.camera.lens} · ${m.camera.height}p · ${m.camera.fps} fps · focus ${m.camera.focusLocked ? "locked" : "free"}`,
+          // Focus is locked by design; only a free focus is worth a word.
+          detail: `${m.camera.lens} · ${m.camera.height}p · ${m.camera.fps} fps${m.camera.focusLocked ? "" : " · focus free"}`,
         }
       : {
           id: "camera",

@@ -11,7 +11,6 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.Looper
 import android.os.SystemClock
 import ch.vamr.dataset.GpsSample
 import ch.vamr.dataset.ImuInterpolator
@@ -142,7 +141,4 @@ class Gps(private val manager: LocationManager, private val onSample: (GpsSample
 
     /** Age of the last fix in seconds, or null if there is none. */
     fun lastFixAgeS(): Double? = lastFix?.let { (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 1e9 }
-
-    @Suppress("unused")
-    private val mainHandler = Handler(Looper.getMainLooper())
 }

@@ -103,7 +103,8 @@ fun rows(s: AppState): List<Row> {
     val on = s.settings
     val m = s.measurements
     val camera = if (p.camera == CameraAccess.GRANTED) {
-        val detail = "${m.camera.lens} · ${m.camera.height}p · ${m.camera.fps} fps · focus ${if (m.camera.focusLocked) "locked" else "free"}"
+        // Focus is locked by design; only a free focus is worth a word.
+        val detail = "${m.camera.lens} · ${m.camera.height}p · ${m.camera.fps} fps${if (m.camera.focusLocked) "" else " · focus free"}"
         if (m.camera.stabilisationOff) {
             Row(Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.HEALTHY, "Healthy", detail)
         } else {

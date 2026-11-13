@@ -16,7 +16,7 @@ import { scenarios, state } from "./test-support.ts";
 describe("status rows", () => {
   it("show healthy sensors with their measured numbers", () => {
     expect(rows(state()).map((r) => [r.name, r.word, r.detail])).toEqual([
-      ["Camera", "Healthy", "Ultra-wide · 720p · 30 fps · focus locked"],
+      ["Camera", "Healthy", "Ultra-wide · 720p · 30 fps"],
       ["IMU", "Healthy", "200 Hz · synced with camera"],
       ["GPS", "Healthy", "±4 m · once a second"],
       ["Storage", "≈ 14 min left", "23.0 GB free"],

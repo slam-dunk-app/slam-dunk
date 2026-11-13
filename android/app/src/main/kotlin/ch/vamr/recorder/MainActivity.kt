@@ -1,79 +1,191 @@
 package ch.vamr.recorder
 
-import android.hardware.SensorManager
-import android.hardware.camera2.CameraManager
-import android.os.Build
+import android.Manifest
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.net.Uri
 import android.os.Bundle
-import android.util.Log
+import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.text.BasicText
-import ch.vamr.dataset.RecordingInfo
-import ch.vamr.recorder.capture.CameraChoice
-import ch.vamr.recorder.capture.CameraClock
-import ch.vamr.recorder.capture.CapturedFrame
-import ch.vamr.recorder.capture.Camera
-import ch.vamr.recorder.capture.Imu
-import ch.vamr.recorder.recording.Recorder
-import java.io.File
-import kotlin.concurrent.thread
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import ch.vamr.core.CameraAccess
+import ch.vamr.core.LocationAccess
+import ch.vamr.core.Sensor
+import ch.vamr.core.tokens.Tokens
+import ch.vamr.recorder.ui.RecorderScreen
+import ch.vamr.recorder.ui.ScreenHost
+import ch.vamr.recorder.ui.gl.GlassRenderer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/** Temporary: records a few seconds when started with --ei probe <seconds>. */
+/**
+ * The one screen of the app. Normally it records; started with `--es scenario <name>` (debug
+ * builds) it plays one of the design's scenarios over the design's photo instead of the camera,
+ * for comparing with the mock's stills and videos.
+ */
 class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent { BasicText("Probe") }
-        val seconds = intent.getIntExtra("probe", 0)
-        if (seconds > 0) probe(seconds)
+    private lateinit var renderer: GlassRenderer
+    private var controller: Controller? = null
+    private var scenario: ScenarioPlayer? = null
+
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        controller?.refreshPermissions()
+    }
+    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        controller?.refreshPermissions()
     }
 
-    private fun probe(seconds: Int) {
-        val cameras = getSystemService(CameraManager::class.java)
-        val choices = CameraChoice.choose(cameras)
-        for (c in choices) Log.i(TAG, "candidate ${c.datasetId} ${c.size} fov=${"%.1f".format(c.horizontalFovDeg)} manual=${c.hasManualSensor} boot=${c.timestampOnBootClock} fixedFocus=${c.fixedFocus} ois=${c.hasOis}")
-        val choice = choices.first()
-        val dir = File(getExternalFilesDir("probe"), "probe-${System.currentTimeMillis()}")
-        val info = RecordingInfo(
-            device = RecordingInfo.Device("${Build.MANUFACTURER} ${Build.MODEL}", "android ${Build.VERSION.RELEASE}", "vamr-recorder probe"),
-            camera = RecordingInfo.Camera(
-                id = choice.datasetId,
-                facing = RecordingInfo.Facing.BACK,
-                timestampRefersTo = RecordingInfo.TimestampRefersTo.START_OF_EXPOSURE,
-                device = choice.deviceParameters(),
-            ),
-            imu = RecordingInfo.Imu(null, false),
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        super.onCreate(savedInstanceState)
+        renderer = GlassRenderer(assets, resources.displayMetrics.density)
+        val name = intent.getStringExtra("scenario")
+        val scenarios = runCatching { assets.open("design/scenarios.json").bufferedReader().readText() }.getOrNull()
+        if (name != null && scenarios != null) {
+            scenario = ScenarioPlayer(this, renderer, ch.vamr.core.Scenarios(scenarios), name)
+        } else {
+            val c = Controller(applicationContext, renderer)
+            renderer.onCameraTexture = c::onCameraTexture
+            controller = c
+            askOnFirstLaunch()
+        }
+        val host = ScreenHost(
+            renderer = renderer,
+            dispatch = { e -> controller?.dispatch(e) ?: scenario?.dispatch(e) },
+            fix = ::fix,
+            share = { id -> controller?.share(id) { startActivity(it) } },
+            delete = { id -> controller?.delete(id) ?: scenario?.dispatch(ch.vamr.core.Event.DeleteRecording(id)) },
+            showFolder = { controller?.storage?.showFolder() },
+            now = { System.nanoTime() / 1e6 },
+            wallNow = { scenario?.wallNow() ?: System.currentTimeMillis() },
+            reducedMotion = ::reducedMotion,
+            thumbnail = { key -> thumbnail(key) },
         )
-        val recorder = Recorder(dir, info, withImu = true, withGps = false, library = "vamr-recorder probe") { Log.e(TAG, "write error", it) }
-        val imu = Imu(getSystemService(SensorManager::class.java)) { recorder.imu(it) }
-        Log.i(TAG, "imu ${imu.description()} raw=${imu.raw} rate=${imu.nominalRateHz}")
-        var frames = 0
-        val camera = Camera(cameras, choice, object : Camera.Listener {
-            override fun onFrame(frame: CapturedFrame) {
-                frames++
-                if (frames % 30 == 0) Log.i(TAG, "frame t=${frame.timeNs} exp=${frame.exposureTimeS} iso=${frame.iso} skew=${frame.rollingShutterReadoutS} focus=${frame.focusDistanceDiopters}")
-                recorder.frame(frame)
+        setContent {
+            val state by (controller?.state ?: scenario!!.state)
+            // Keep the screen on while recording.
+            LaunchedEffect(state.recording != null) {
+                if (state.recording != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
-
-            override fun onClosed(inUse: Boolean, error: Boolean) {
-                Log.e(TAG, "camera closed inUse=$inUse error=$error")
-            }
-
-            override fun onClock(clock: CameraClock) {
-                Log.i(TAG, "clock $clock")
-            }
-        })
-        imu.start()
-        camera.open(null)
-        thread {
-            Thread.sleep(seconds * 1000L)
-            val result = recorder.finish({ imu.lastSampleNs }, emptyMap())
-            camera.close()
-            imu.stop()
-            Log.i(TAG, "done ${dir.path} counts=${result?.summary?.counts} bytes=${result?.summary?.bytes} stats=${result?.stats} dropped=${result?.framesDropped}")
+            RecorderScreen(state, host)
         }
     }
 
-    private companion object {
-        const val TAG = "Probe"
+    override fun onStart() {
+        super.onStart()
+        controller?.start()
+        scenario?.start()
+    }
+
+    override fun onStop() {
+        controller?.stop()
+        scenario?.stop()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        renderer.release()
+        super.onDestroy()
+    }
+
+    /** Asks for the camera and location once, on the first launch; later through the fixes. */
+    private fun askOnFirstLaunch() {
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        if (prefs.getBoolean("asked", false)) return
+        prefs.edit().putBoolean("asked", true).apply()
+        cameraPermission.launch(Manifest.permission.CAMERA)
+        locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+
+    /** The one fix of a problem: Grant access, Retry, Allow, Turn on. */
+    private fun fix(sensor: Sensor) {
+        val c = controller
+        if (c == null) {
+            scenario?.dispatch(ch.vamr.core.Event.RequestAccess(sensor))
+            return
+        }
+        val p = c.state.value.permissions
+        when (sensor) {
+            Sensor.CAMERA -> when {
+                p.camera == CameraAccess.BUSY -> c.retryCamera()
+                // The system asks at most twice; after that only the app's settings can grant it.
+                askedTwice(Manifest.permission.CAMERA) -> openAppSettings()
+                else -> cameraPermission.launch(Manifest.permission.CAMERA)
+            }
+            Sensor.GPS -> when {
+                p.location == LocationAccess.OFF -> startActivity(c.locationSettingsIntent())
+                askedTwice(Manifest.permission.ACCESS_FINE_LOCATION) -> openAppSettings()
+                else -> locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            }
+            Sensor.IMU -> {}
+        }
+    }
+
+    private fun askedTwice(permission: String): Boolean {
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        val key = "asked:$permission"
+        val count = prefs.getInt(key, 0)
+        // Before the first answer the rationale flag is false too; count our own requests.
+        val blocked = count >= 1 && !shouldShowRequestPermissionRationale(permission)
+        prefs.edit().putInt(key, count + 1).apply()
+        return blocked
+    }
+
+    private fun openAppSettings() {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
+
+    /** The system's "remove animations" setting. */
+    private fun reducedMotion(): Boolean =
+        Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f ||
+            Settings.Global.getFloat(contentResolver, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) == 0f
+
+    private val thumbnails = HashMap<String, ImageBitmap?>()
+
+    @Composable
+    private fun thumbnail(key: String?): ImageBitmap? {
+        if (key == null) return null
+        val image by produceState(thumbnails[key], key) {
+            if (value == null) {
+                value = withContext(Dispatchers.IO) { loadThumbnail(key) }
+                thumbnails[key] = value
+            }
+        }
+        return image
+    }
+
+    private fun loadThumbnail(key: String): ImageBitmap? {
+        if (!key.startsWith("scene:")) return controller?.storage?.loadThumbnail(key)?.asImageBitmap()
+        // A crop of a scene photo, in grayscale like a recording (as the mock's thumbnails).
+        val (_, feed, x, y, zoom) = key.split(":")
+        val photo = scenario?.scene(feed) ?: return null
+        val px = (Tokens.size.thumbnail * resources.displayMetrics.density).toInt()
+        val scale = maxOf(px.toFloat() / photo.width, px.toFloat() / photo.height) * zoom.toFloat()
+        val w = photo.width * scale
+        val h = photo.height * scale
+        fun clamp(v: Float, lo: Float) = minOf(0f, maxOf(lo, v))
+        val left = clamp(px / 2f - x.toFloat() * w, px - w)
+        val top = clamp(px / 2f - y.toFloat() * h, px - h)
+        val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }) }
+        canvas.translate(left, top)
+        canvas.scale(scale, scale)
+        canvas.drawBitmap(photo, 0f, 0f, paint)
+        return out.asImageBitmap()
     }
 }

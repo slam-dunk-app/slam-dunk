@@ -186,12 +186,12 @@ cards.
 2. **One row each for camera, IMU, GPS and storage.** Each row shows only the
    measured numbers that tell whether the data will be good:
 
-| Row     | Healthy                                           | Detail                                    |
-| ------- | ------------------------------------------------- | ----------------------------------------- |
-| Camera  | check mark and "Healthy" (`color.status.healthy`) | resolution, frame rate, focus locked      |
-| IMU     | same                                              | rate, and that it's on the camera's clock |
-| GPS     | same                                              | accuracy and how often                    |
-| Storage | "≈ N min left"                                    | free space                                |
+| Row     | Healthy                                           | Detail                                                           |
+| ------- | ------------------------------------------------- | ---------------------------------------------------------------- |
+| Camera  | check mark and "Healthy" (`color.status.healthy`) | lens, resolution, frame rate; "focus free" if focus isn't locked |
+| IMU     | same                                              | rate, and that it's on the camera's clock                        |
+| GPS     | same                                              | accuracy and how often                                           |
+| Storage | "≈ N min left"                                    | free space                                                       |
 
 A sensor turned off in settings is greyed out (`opacity.disabledRow`) and
 says "Off", whatever its permission. A missing permission is an amber dot

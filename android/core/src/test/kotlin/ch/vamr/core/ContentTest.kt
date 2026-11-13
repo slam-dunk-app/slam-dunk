@@ -14,7 +14,7 @@ class ContentTest {
     fun `status rows show healthy sensors with their measured numbers`() {
         assertEquals(
             listOf(
-                listOf("Camera", "Healthy", "Ultra-wide · 720p · 30 fps · focus locked"),
+                listOf("Camera", "Healthy", "Ultra-wide · 720p · 30 fps"),
                 listOf("IMU", "Healthy", "200 Hz · synced with camera"),
                 listOf("GPS", "Healthy", "±4 m · once a second"),
                 listOf("Storage", "≈ 14 min left", "23.0 GB free"),

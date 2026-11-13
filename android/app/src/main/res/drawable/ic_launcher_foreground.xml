@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The record button: a glass drop with the red disc (color.record). 108 dp canvas, 66 dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M54,25a29,29 0,1 0,0.01 0z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#8CFFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M54,25.75a28.25,28.25 0,1 0,0.01 0z" />
+    <path
+        android:fillColor="#FFFF3B30"
+        android:pathData="M54,36a18,18 0,1 0,0.01 0z" />
+</vector>
