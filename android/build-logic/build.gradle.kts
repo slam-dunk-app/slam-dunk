@@ -3,14 +3,18 @@ plugins {
 }
 
 dependencies {
-    implementation(libs.android.sdk.common)
+    compileOnly(libs.android.gradle.api)
 }
 
 gradlePlugin {
     plugins {
-        create("design") {
-            id = "vamr.design"
-            implementationClass = "DesignPlugin"
+        create("designTokens") {
+            id = "vamr.design.tokens"
+            implementationClass = "DesignTokensPlugin"
+        }
+        create("designAndroid") {
+            id = "vamr.design.android"
+            implementationClass = "DesignAndroidPlugin"
         }
     }
 }

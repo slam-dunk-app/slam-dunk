@@ -1,0 +1,291 @@
+package ch.vamr.core
+
+import ch.vamr.core.TestSupport.context
+import ch.vamr.core.TestSupport.run
+import ch.vamr.core.TestSupport.state
+import ch.vamr.core.tokens.Tokens
+import kotlin.math.abs
+import kotlin.math.roundToLong
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The behaviour rules as scenarios: ported from design/src/core/state.test.ts. */
+class StateTest {
+    private val close = Tokens.motion.page.closeDuration
+
+    private fun tap(p: PageId) = Event.TapDrop(p)
+
+    private fun spec(
+        page: PageId? = null,
+        camera: CameraAccess = CameraAccess.GRANTED,
+        motion: Access = Access.GRANTED,
+        location: LocationAccess = LocationAccess.GRANTED,
+        recordingFor: Double? = null,
+    ) = Scenarios.StateSpec(page = page, camera = camera, motion = motion, location = location, recordingFor = recordingFor)
+
+    // Pages
+
+    @Test
+    fun `pages open from their drop and close from the same drop`() {
+        var s = run(state(), 0 to tap(PageId.RECORDINGS))
+        assertEquals(PageId.RECORDINGS, s.page?.id)
+        assertEquals(Page.Phase.OPEN, s.page?.phase)
+        s = run(s, 1000 to tap(PageId.RECORDINGS))
+        assertEquals(Page.Phase.CLOSING, s.page?.phase)
+        s = run(s, 1000 + close to Event.Tick)
+        assertNull(s.page)
+    }
+
+    @Test
+    fun `pages close with the platform's back, which otherwise isn't ours`() {
+        var s = state()
+        assertFalse(s.handlesBack())
+        s = run(s, 0 to tap(PageId.SETTINGS))
+        assertTrue(s.handlesBack())
+        s = run(s, 500 to Event.Back)
+        assertFalse(s.pageOpen())
+        assertFalse(s.handlesBack())
+    }
+
+    @Test
+    fun `a page can be opened again while the previous one is still closing`() {
+        val s = run(state(), 0 to tap(PageId.STATUS), 500 to tap(PageId.STATUS), 600 to tap(PageId.SETTINGS))
+        assertEquals(PageId.SETTINGS, s.page?.id)
+        assertEquals(Page.Phase.OPEN, s.page?.phase)
+    }
+
+    @Test
+    fun `pages can't open while recording`() {
+        val s = run(state(spec(recordingFor = 5.0)), 0 to tap(PageId.STATUS))
+        assertNull(s.page)
+    }
+
+    @Test
+    fun `opening a page dismisses the card`() {
+        var s = run(state(), 0 to Event.PermissionsChanged(motion = Access.DENIED))
+        assertNotNull(s.card)
+        s = run(s, 100 to tap(PageId.STATUS))
+        assertNull(s.card)
+    }
+
+    // Recording
+
+    @Test
+    fun `recording starts and stops with the record button and keeps the recording`() {
+        val s = run(state(), 0 to Event.TapShutter, 42_000 to Event.TapShutter)
+        assertNull(s.recording)
+        assertEquals(42_000, s.recordings[0].durationMs)
+        assertEquals(6, s.recordings.size)
+        assertNull(s.card)
+    }
+
+    @Test
+    fun `recording is impossible without the camera`() {
+        for (camera in listOf(CameraAccess.DENIED, CameraAccess.BUSY)) {
+            val s = run(state(spec(camera = camera)), 0 to Event.TapShutter)
+            assertNull(s.recording)
+            assertEquals(Overall.ERROR, overall(s))
+        }
+    }
+
+    @Test
+    fun `recording stops cleanly when storage runs out, and says so until dismissed`() {
+        var s = run(state(), 0 to Event.TapShutter, 42_000 to Event.StorageFull)
+        assertNull(s.recording)
+        assertEquals(42_000, s.recordings[0].durationMs)
+        assertEquals(Level.ERROR, s.card?.level)
+        assertEquals(true, s.card?.sticky)
+        assertEquals("Recording stopped: storage full. 42 s saved.", s.card?.text)
+        s = run(s, 600_000 to Event.Tick)
+        assertNotNull(s.card)
+        s = run(s, 600_001 to Event.DismissCard)
+        assertNull(s.card)
+    }
+
+    @Test
+    fun `recording stops cleanly when the user leaves the app`() {
+        val s = run(state(), 0 to Event.TapShutter, 7_000 to Event.AppClosed)
+        assertNull(s.recording)
+        assertEquals(6, s.recordings.size)
+        assertEquals("Recording stopped: app closed. 7 s saved.", s.card?.text)
+        assertEquals(true, s.card?.sticky)
+    }
+
+    @Test
+    fun `recording stops cleanly when writing fails`() {
+        val s = run(state(), 0 to Event.TapShutter, 3_000 to Event.WriteFailed)
+        assertNull(s.recording)
+        assertEquals("Recording stopped: can't write to storage. 3 s saved.", s.card?.text)
+    }
+
+    @Test
+    fun `leaving the app when not recording changes nothing`() {
+        val before = state()
+        assertEquals(before, run(before, 0 to Event.AppClosed))
+    }
+
+    @Test
+    fun `recording stops cleanly when the camera is lost`() {
+        val s = run(state(), 0 to Event.TapShutter, 10_000 to Event.PermissionsChanged(camera = CameraAccess.BUSY))
+        assertNull(s.recording)
+        assertEquals("Recording stopped: camera lost. 10 s saved.", s.card?.text)
+    }
+
+    @Test
+    fun `recording uses up storage, and deleting gives it back`() {
+        val before = state()
+        val s = run(before, 0 to Event.TapShutter, 60_000 to Event.TapShutter)
+        val used = before.measurements.freeBytes - s.measurements.freeBytes
+        assertEquals(s.recordings[0].sizeBytes, used)
+        val id = s.recordings[0].id
+        assertEquals(before.measurements.freeBytes, run(s, 61_000 to Event.DeleteRecording(id)).measurements.freeBytes)
+    }
+
+    // Storage
+
+    /** A state with room for [seconds] of recording. */
+    private fun room(seconds: Double): AppState {
+        val s = state()
+        return s.copy(measurements = s.measurements.copy(freeBytes = (seconds * s.measurements.dataRate).roundToLong()))
+    }
+
+    @Test
+    fun `storage goes down while recording and stops the recording when full`() {
+        val start = room(10.0)
+        var s = run(start, 0 to Event.TapShutter, 5_000 to Event.Tick)
+        assertTrue(abs(s.measurements.freeBytes - start.measurements.freeBytes / 2.0) < 100)
+        s = run(s, 12_000 to Event.Tick)
+        assertNull(s.recording)
+        assertTrue(abs(s.recordings[0].durationMs - 10_000) <= 5)
+        assertTrue(s.recordings[0].sizeBytes <= start.measurements.freeBytes)
+        assertTrue(s.measurements.freeBytes >= 0)
+        assertEquals("Recording stopped: storage full. 10 s saved.", s.card?.text)
+    }
+
+    @Test
+    fun `can't record when not even a second fits`() {
+        val s = run(room(0.5), 0 to Event.TapShutter)
+        assertNull(s.recording)
+        assertEquals(Overall.ERROR, overall(s))
+    }
+
+    @Test
+    fun `warns once when less than two minutes are left`() {
+        var s = run(room(150.0), 0 to Event.TapShutter)
+        assertNull(s.card)
+        s = run(s, 31_000 to Event.Tick)
+        assertEquals(Level.WARNING, s.card?.level)
+        assertEquals("2 min of storage left", s.card?.text)
+        assertEquals(Overall.WARNING, overall(s))
+    }
+
+    @Test
+    fun `never gives back more than a recording used`() {
+        val before = room(60.0)
+        var s = run(before, 0 to Event.TapShutter, 20_000 to Event.StorageFull)
+        assertEquals(0, s.measurements.freeBytes)
+        val r = s.recordings[0]
+        s = run(s, 21_000 to Event.DeleteRecording(r.id))
+        assertEquals(r.sizeBytes, s.measurements.freeBytes)
+        assertTrue(s.measurements.freeBytes <= before.measurements.freeBytes)
+    }
+
+    // Problems
+
+    @Test
+    fun `problems announce themselves once with a card that fades`() {
+        var s = run(state(), 0 to Event.PermissionsChanged(motion = Access.DENIED))
+        assertEquals(Level.WARNING, s.card?.level)
+        assertEquals(false, s.card?.sticky)
+        assertEquals(Overall.WARNING, overall(s))
+        s = run(s, Tokens.motion.card.autoDismiss to Event.Tick)
+        assertNull(s.card)
+        assertEquals(Overall.WARNING, overall(s))
+    }
+
+    @Test
+    fun `problems show no card while a page is open`() {
+        val s = run(state(spec(page = PageId.SETTINGS)), 0 to Event.PermissionsChanged(location = LocationAccess.DENIED))
+        assertNull(s.card)
+    }
+
+    @Test
+    fun `problems go away when the sensor is turned off, and come back when it's turned on`() {
+        var s = state(spec(motion = Access.DENIED))
+        assertEquals(Overall.WARNING, overall(s))
+        s = run(s, 0 to Event.ToggleSetting(Setting.IMU))
+        assertEquals(Overall.OK, overall(s))
+        s = run(s, 0 to Event.ToggleSetting(Setting.IMU))
+        assertEquals(Overall.WARNING, overall(s))
+    }
+
+    @Test
+    fun `problems are solved by their fix`() {
+        val s = run(
+            state(spec(camera = CameraAccess.DENIED, location = LocationAccess.DENIED)),
+            0 to Event.RequestAccess(Sensor.CAMERA),
+            0 to Event.RequestAccess(Sensor.GPS),
+        )
+        assertEquals(Overall.OK, overall(s))
+    }
+
+    // Recordings page
+
+    @Test
+    fun `selects one recording at a time and deselects on a second tap`() {
+        val s = state(spec(page = PageId.RECORDINGS))
+        val (a, b) = s.recordings
+        val ctx = context(0.0)
+        val one = update(s, Event.SelectRecording(a.id), ctx)
+        assertEquals(a.id, one.page?.selected)
+        val other = update(one, Event.SelectRecording(b.id), ctx)
+        assertEquals(b.id, other.page?.selected)
+        assertNull(update(other, Event.SelectRecording(b.id), ctx).page?.selected)
+    }
+
+    // Storage full
+
+    @Test
+    fun `storage full is announced with an error card that stays`() {
+        val s = run(state(), 0 to Event.StorageFull)
+        assertEquals(Level.ERROR, s.card?.level)
+        assertEquals(true, s.card?.sticky)
+        assertEquals("Storage full – free up space to record", s.card?.text)
+        assertNotNull(run(s, 600_000 to Event.Tick).card)
+    }
+
+    @Test
+    fun `storage full replaces a low-storage warning`() {
+        val s0 = state()
+        val low = s0.copy(measurements = s0.measurements.copy(freeBytes = (60 * s0.measurements.dataRate).roundToLong()))
+        val s = run(low, 0 to Event.StorageFull)
+        assertEquals(Level.ERROR, s.card?.level)
+        assertEquals(true, s.card?.sticky)
+    }
+
+    // Android: what the platform reports
+
+    @Test
+    fun `the app's measurements replace the fixtures, and saved recordings replace their placeholders`() {
+        var s = run(state(), 0 to Event.TapShutter, 5_000 to Event.TapShutter)
+        val placeholder = s.recordings[0]
+        val saved = placeholder.copy(durationMs = 4_960, sizeBytes = 123)
+        s = run(s, 6_000 to Event.RecordingsChanged(listOf(saved) + s.recordings.drop(1)))
+        assertEquals(saved, s.recordings[0])
+        assertEquals(6, s.recordings.size)
+        val m = s.measurements.copy(freeBytes = 42)
+        assertEquals(42, run(s, 7_000 to Event.Measured(m)).measurements.freeBytes)
+    }
+
+    @Test
+    fun `a newly measured problem is announced`() {
+        val s = state()
+        val m = s.measurements.copy(camera = s.measurements.camera.copy(stabilisationOff = false))
+        val after = run(s, 0 to Event.Measured(m))
+        assertEquals("Stabilisation stays on – images may wobble", after.card?.text)
+    }
+}

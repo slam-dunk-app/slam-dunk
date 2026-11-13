@@ -1,0 +1,370 @@
+package ch.vamr.core
+
+/**
+ * The app's state and everything that changes it: the Kotlin port of design/src/core/state.ts.
+ *
+ * [update] is a pure function from (state, event, context) to the next state. It holds every
+ * rule of design/behaviour.md that isn't about looks. The scenario tests are ported from the
+ * design's state.test.ts.
+ *
+ * Differences from the mock, which simulates the platform:
+ * - Measurements (free storage, IMU rate, GPS accuracy, ...) come from the platform as
+ *   [Event.Measured]; recordings on disk as [Event.RecordingsChanged].
+ * - The mock's storage simulation while recording runs only when [Context.simulateStorage] is set
+ *   (the design's tests); the app measures instead and reports [Event.StorageFull].
+ */
+enum class PageId { STATUS, RECORDINGS, SETTINGS }
+
+enum class DropId { STATUS, RECORDINGS, SHUTTER, SETTINGS }
+
+enum class CameraAccess { GRANTED, DENIED, BUSY }
+
+enum class Access { GRANTED, DENIED }
+
+/** Location also has a system-wide switch, separate from the app's permission. */
+enum class LocationAccess { GRANTED, DENIED, OFF }
+
+enum class Sensor { CAMERA, IMU, GPS }
+
+enum class Level { WARNING, ERROR }
+
+enum class Setting { IMU, GPS }
+
+data class Permissions(
+    val camera: CameraAccess = CameraAccess.GRANTED,
+    /** Motion sensors (IMU). Android has no permission for them; kept for the design's sake. */
+    val motion: Access = Access.GRANTED,
+    val location: LocationAccess = LocationAccess.GRANTED,
+)
+
+/** What the user turned on. The camera is always recorded. */
+data class Settings(val imu: Boolean = true, val gps: Boolean = true) {
+    operator fun get(s: Setting) = when (s) {
+        Setting.IMU -> imu
+        Setting.GPS -> gps
+    }
+
+    fun toggle(s: Setting) = when (s) {
+        Setting.IMU -> copy(imu = !imu)
+        Setting.GPS -> copy(gps = !gps)
+    }
+}
+
+data class Recording(
+    /** The dataset's folder name. */
+    val id: String,
+    /** Wall-clock start, ms since the epoch. */
+    val startedAt: Long,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    /** Where the thumbnail comes from (a file, or a scene crop in scenario mode). */
+    val thumbnail: String?,
+)
+
+/** What the sensors deliver, as measured. The status page shows these. */
+data class Measurements(
+    val camera: Camera = Camera(),
+    val imu: Imu = Imu(),
+    val gps: Gps = Gps(),
+    val freeBytes: Long = 0,
+    /** Bytes written per second of recording. */
+    val dataRate: Double = 1.0,
+) {
+    data class Camera(
+        /** "Ultra-wide" or "Main". */
+        val lens: String = "Main",
+        val height: Int = 720,
+        val fps: Int = 30,
+        val focusLocked: Boolean = true,
+        /** False if the phone can't turn the lens's optical stabilisation off. */
+        val stabilisationOff: Boolean = true,
+    )
+
+    data class Imu(
+        val available: Boolean = true,
+        val rateHz: Int = 200,
+        /** The IMU's timestamps are on the camera's clock, or can be converted onto it. */
+        val onCameraClock: Boolean = true,
+    )
+
+    /** [accuracyM] is null until the first fix. */
+    data class Gps(val accuracyM: Double? = null, val intervalS: Int = 1)
+}
+
+data class Card(
+    val id: Int,
+    val level: Level,
+    val text: String,
+    val shownAt: Double,
+    /** Errors stay until dismissed; warnings go after a while. */
+    val sticky: Boolean,
+)
+
+data class Page(
+    val id: PageId,
+    /** "closing" lasts motion.page.closeDuration; the drops already fly back meanwhile. */
+    val phase: Phase,
+    val since: Double,
+    /** The recording whose actions are shown, on the recordings page. */
+    val selected: String?,
+) {
+    enum class Phase { OPEN, CLOSING }
+}
+
+data class ActiveRecording(
+    /** The dataset's folder name. */
+    val id: String,
+    val startedAt: Double,
+    /** Wall-clock start, ms since the epoch. */
+    val startedWall: Long,
+    /** Free storage when the recording started. It can never grow past this. */
+    val startFree: Long,
+)
+
+data class AppState(
+    val permissions: Permissions = Permissions(),
+    val settings: Settings = Settings(),
+    val measurements: Measurements = Measurements(),
+    val recordings: List<Recording> = emptyList(),
+    val recording: ActiveRecording? = null,
+    val page: Page? = null,
+    val card: Card? = null,
+    val nextId: Int = 1,
+)
+
+sealed interface Event {
+    /** Tap on a drop on the main screen, or on the close button it became. */
+    data class TapDrop(val drop: PageId) : Event
+
+    data object TapShutter : Event
+
+    /** The platform's back gesture or button. */
+    data object Back : Event
+
+    /** The fix on a pinned problem or on the camera message: Allow, Grant access, Retry. */
+    data class RequestAccess(val sensor: Sensor) : Event
+
+    data class ToggleSetting(val setting: Setting) : Event
+
+    data class SelectRecording(val id: String) : Event
+
+    data class DeleteRecording(val id: String) : Event
+
+    data object DismissCard : Event
+
+    /** Something outside the app changed: permissions, the camera got busy or came back. */
+    data class PermissionsChanged(
+        val camera: CameraAccess? = null,
+        val motion: Access? = null,
+        val location: LocationAccess? = null,
+    ) : Event
+
+    data object StorageFull : Event
+
+    /** The user left the app: a recording stops. */
+    data object AppClosed : Event
+
+    /** Writing the recording failed for another reason than a full storage. */
+    data object WriteFailed : Event
+
+    /** New measurements from the sensors and the storage. */
+    data class Measured(val measurements: Measurements) : Event
+
+    /** The recordings on disk, newest first. */
+    data class RecordingsChanged(val recordings: List<Recording>) : Event
+
+    /** Time passed. */
+    data object Tick : Event
+}
+
+data class Timing(val closeDuration: Double, val cardAutoDismiss: Double)
+
+data class Context(
+    /** Monotonic time in ms. */
+    val now: Double,
+    /** Wall-clock time, ms since the epoch. */
+    val wall: Long,
+    /** Thumbnail for a recording that stops now. */
+    val thumbnail: String?,
+    val timing: Timing,
+    /** Folder name for a recording that starts now. */
+    val newRecordingId: String = "r",
+    /** Simulate free storage going down while recording (the mock's behaviour; tests only). */
+    val simulateStorage: Boolean = false,
+)
+
+fun AppState.pageOpen(): Boolean = page?.phase == Page.Phase.OPEN
+
+fun AppState.canRecord(): Boolean =
+    permissions.camera == CameraAccess.GRANTED && (recording != null || !storageFull(measurements))
+
+/** Whether the platform's back does something here; if not, it leaves the app as usual. */
+fun AppState.handlesBack(): Boolean = pageOpen()
+
+fun update(s: AppState, e: Event, ctx: Context): AppState {
+    val next = apply(s, e, ctx)
+    return if (next === s) s else announce(s, next, ctx)
+}
+
+/**
+ * A new problem shows once as a warning card. Not while a page is open (the status page lists
+ * every problem), and never over an error card that waits to be dismissed.
+ */
+private fun announce(before: AppState, after: AppState, ctx: Context): AppState {
+    if (after.page != null || after.card?.sticky == true) return after
+    // A problem that got worse (storage: low, then full) counts as new.
+    fun key(i: Issue) = "${i.id}:${i.level}"
+    val known = issues(before).map(::key).toSet()
+    val fresh = issues(after).firstOrNull { key(it) !in known && it.card != null } ?: return after
+    return withCard(after, fresh.level, fresh.card!!, ctx, fresh.level == Level.ERROR)
+}
+
+private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
+    is Event.TapDrop -> when {
+        s.recording != null -> s
+        s.page?.phase == Page.Phase.OPEN -> close(s, ctx)
+        else -> s.copy(card = null, page = Page(e.drop, Page.Phase.OPEN, ctx.now, null))
+    }
+
+    Event.Back -> if (s.pageOpen()) close(s, ctx) else s
+
+    Event.TapShutter -> when {
+        s.pageOpen() || !s.canRecord() -> s
+        s.recording != null -> stopRecording(s, ctx, null)
+        else -> s.copy(
+            card = null,
+            recording = ActiveRecording(ctx.newRecordingId, ctx.now, ctx.wall, s.measurements.freeBytes),
+        )
+    }
+
+    is Event.RequestAccess -> {
+        // The mock grants at once; the app asks the system and reports back with PermissionsChanged.
+        val p = s.permissions
+        s.copy(
+            permissions = when (e.sensor) {
+                Sensor.CAMERA -> p.copy(camera = CameraAccess.GRANTED)
+                Sensor.IMU -> p.copy(motion = Access.GRANTED)
+                Sensor.GPS -> p.copy(location = LocationAccess.GRANTED)
+            },
+        )
+    }
+
+    is Event.ToggleSetting -> s.copy(settings = s.settings.toggle(e.setting))
+
+    is Event.SelectRecording -> {
+        val page = s.page
+        if (page?.id != PageId.RECORDINGS) {
+            s
+        } else {
+            s.copy(page = page.copy(selected = if (page.selected == e.id) null else e.id))
+        }
+    }
+
+    is Event.DeleteRecording -> {
+        val gone = s.recordings.firstOrNull { it.id == e.id }
+        if (gone == null) {
+            s
+        } else {
+            s.copy(
+                recordings = s.recordings.filter { it.id != e.id },
+                measurements = s.measurements.copy(freeBytes = s.measurements.freeBytes + gone.sizeBytes),
+                page = s.page?.copy(selected = null),
+            )
+        }
+    }
+
+    Event.DismissCard -> if (s.card != null) s.copy(card = null) else s
+
+    is Event.PermissionsChanged -> {
+        val p = s.permissions
+        val next = s.copy(
+            permissions = Permissions(e.camera ?: p.camera, e.motion ?: p.motion, e.location ?: p.location),
+        )
+        if (next == s) {
+            s
+        } else if (next.recording != null && !next.canRecord()) {
+            stopRecording(next, ctx, "Recording stopped: camera lost.")
+        } else {
+            next
+        }
+    }
+
+    Event.StorageFull ->
+        // Something else filled the storage: what was written so far stays, nothing more fits.
+        if (s.recording == null) {
+            s.copy(measurements = s.measurements.copy(freeBytes = 0))
+        } else {
+            stopRecording(s, ctx, "Recording stopped: storage full.", filledByOthers = true)
+        }
+
+    Event.AppClosed -> stopRecording(s, ctx, "Recording stopped: app closed.")
+
+    Event.WriteFailed -> stopRecording(s, ctx, "Recording stopped: can't write to storage.")
+
+    is Event.Measured -> if (e.measurements == s.measurements) s else s.copy(measurements = e.measurements)
+
+    is Event.RecordingsChanged -> {
+        val page = s.page
+        val selected = page?.selected?.takeIf { id -> e.recordings.any { it.id == id } }
+        if (e.recordings == s.recordings) s else s.copy(recordings = e.recordings, page = page?.copy(selected = selected))
+    }
+
+    Event.Tick -> {
+        var next = if (s.recording != null && ctx.simulateStorage) recordingTick(s, ctx) else s
+        val page = s.page
+        if (page?.phase == Page.Phase.CLOSING && ctx.now - page.since >= ctx.timing.closeDuration) {
+            next = next.copy(page = null)
+        }
+        val card = s.card
+        if (card != null && !card.sticky && ctx.now - card.shownAt >= ctx.timing.cardAutoDismiss) {
+            next = next.copy(card = null)
+        }
+        next
+    }
+}
+
+private fun close(s: AppState, ctx: Context): AppState =
+    s.page?.let { s.copy(page = it.copy(phase = Page.Phase.CLOSING, since = ctx.now)) } ?: s
+
+/** The longest the recording can run before it fills the storage, in ms. */
+private fun capacityMs(r: ActiveRecording, m: Measurements): Double = r.startFree / m.dataRate * 1000
+
+/** Bytes written after [ms] of recording. */
+private fun written(ms: Double, m: Measurements): Long = Math.round(ms / 1000 * m.dataRate)
+
+/**
+ * While recording, free storage goes down with every second written, and the recording stops on
+ * its own when the storage is full. (The mock's simulation; the app measures instead.)
+ */
+private fun recordingTick(s: AppState, ctx: Context): AppState {
+    val r = s.recording ?: return s
+    val elapsed = ctx.now - r.startedAt
+    if (elapsed >= capacityMs(r, s.measurements)) return stopRecording(s, ctx, "Recording stopped: storage full.")
+    // Whole seconds only, so the state changes once a second rather than every frame.
+    val free = r.startFree - written(Math.floor(elapsed / 1000) * 1000, s.measurements)
+    return if (free == s.measurements.freeBytes) s else s.copy(measurements = s.measurements.copy(freeBytes = free))
+}
+
+/**
+ * Stops cleanly and keeps what was recorded. [reason] makes it an error card. [filledByOthers]
+ * means the storage is full whatever this recording wrote.
+ */
+private fun stopRecording(s: AppState, ctx: Context, reason: String?, filledByOthers: Boolean = false): AppState {
+    val r = s.recording ?: return s
+    val m = s.measurements
+    val durationMs = maxOf(0.0, minOf(ctx.now - r.startedAt, capacityMs(r, m)))
+    val sizeBytes = minOf(written(durationMs, m), r.startFree)
+    val recording = Recording(r.id, r.startedWall, Math.round(durationMs), sizeBytes, ctx.thumbnail)
+    val next = s.copy(
+        recording = null,
+        recordings = listOf(recording) + s.recordings.filter { it.id != r.id },
+        measurements = m.copy(freeBytes = if (filledByOthers) 0 else r.startFree - sizeBytes),
+        nextId = s.nextId + 1,
+    )
+    if (reason == null) return next
+    val saved = "$reason ${Math.round(durationMs / 1000)} s saved."
+    return withCard(next, Level.ERROR, saved, ctx, true)
+}
+
+private fun withCard(s: AppState, level: Level, text: String, ctx: Context, sticky: Boolean): AppState =
+    s.copy(card = Card(s.nextId, level, text, ctx.now, sticky), nextId = s.nextId + 1)
