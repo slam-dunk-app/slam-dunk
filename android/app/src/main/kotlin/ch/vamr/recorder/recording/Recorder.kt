@@ -41,6 +41,7 @@ class Recorder(
 
     val startedAtElapsed: Long = SystemClock.elapsedRealtime()
 
+    /** Compressed bytes on disk so far; lags by up to a chunk (about 4 MB uncompressed). */
     val bytesWritten: Long
         get() = async.bytesWritten
 

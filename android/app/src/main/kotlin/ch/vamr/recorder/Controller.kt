@@ -31,7 +31,9 @@ import ch.vamr.core.Timing
 import ch.vamr.core.forgotten
 import ch.vamr.core.tokens.Tokens
 import ch.vamr.core.update
+import ch.vamr.dataset.RecentRate
 import ch.vamr.dataset.RecordingInfo
+import ch.vamr.dataset.SizeEstimate
 import ch.vamr.recorder.capture.Camera
 import ch.vamr.recorder.capture.CameraChoice
 import ch.vamr.recorder.capture.CameraClock
@@ -85,8 +87,12 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private var imuRateHz = 0
     private var lastImuCount = 0L
     private var lastMeasure = 0L
-    private var dataRate = prefs.getFloat(KEY_DATA_RATE, 0f).toDouble().takeIf { it > 0 }
-        ?: choice?.let { it.size.width * it.size.height * CameraChoice.FPS * 0.6 } ?: 15e6
+    /** Learned from earlier recordings; updated on the storage thread when one finishes. */
+    @Volatile
+    private var sizeEstimate = SizeEstimate.parse(prefs.getString(KEY_SIZE_ESTIMATE, null))
+
+    /** The recording in progress's own rate; main thread only. */
+    private var recentRate: RecentRate? = null
 
     val state = mutableStateOf(
         AppState(
@@ -189,6 +195,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 lastMeasure = t
                 lastImuCount = n
                 refreshPermissions()
+                recorder?.let { r -> recentRate?.add(t, r.bytesWritten) }
                 dispatch(Event.Measured(measure()))
                 watchStorage()
             }
@@ -293,12 +300,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         )
         recordingFrames.set(0)
         thumbnail.set(null)
+        recentRate = RecentRate()
         try {
             recorder = Recorder(storage.dir(id), info, withImu, withGps, RECORDER) { error ->
                 Log.e(TAG, "writing failed", error)
                 main.post {
                     if (state.value.recording != null) {
-                        dispatch(if (storage.availableBytes() < RESERVE_BYTES + 2 * dataRate) Event.StorageFull else Event.WriteFailed)
+                        dispatch(if (storage.availableBytes() < RESERVE_BYTES + 2 * dataRate()) Event.StorageFull else Event.WriteFailed)
                     }
                 }
             }
@@ -311,6 +319,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private fun stopRecording(id: String) {
         val r = recorder ?: return
         recorder = null
+        recentRate = null
         val thumb = thumbnail.getAndSet(null)
         io.execute {
             val result = runCatching { r.finish({ imu.lastSampleNs }, emptyMap()) }.getOrNull()
@@ -318,10 +327,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 // Writing failed: keep what reached the disk.
                 storage.recoverUnfinished()
             } else {
-                val seconds = result.summary.durationNs / 1e9
-                if (seconds > 2) {
-                    dataRate = result.summary.bytes / seconds
-                    prefs.edit { putFloat(KEY_DATA_RATE, dataRate.toFloat()) }
+                val size = choice?.size
+                if (size != null) {
+                    sizeEstimate = sizeEstimate.learn(result.summary, size.width, size.height)
+                    prefs.edit { putString(KEY_SIZE_ESTIMATE, sizeEstimate.serialize()).remove(KEY_DATA_RATE_OLD) }
                 }
             }
             thumb?.let { storage.saveThumbnail(id, it) }
@@ -332,7 +341,20 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** While recording: stop before the storage is completely full. */
     private fun watchStorage() {
         if (state.value.recording == null) return
-        if (storage.availableBytes() < RESERVE_BYTES + 2 * dataRate) dispatch(Event.StorageFull)
+        if (storage.availableBytes() < RESERVE_BYTES + 2 * dataRate()) dispatch(Event.StorageFull)
+    }
+
+    /**
+     * Bytes per second of recording: what the camera settings take, by what earlier recordings
+     * took. While recording, this recording's rate over the last seconds if that is higher: a scene
+     * that compresses worse than the earlier ones shows at once, one that compresses better doesn't
+     * make the estimate optimistic.
+     */
+    private fun dataRate(): Double {
+        val c = choice ?: return FALLBACK_DATA_RATE
+        val planned = sizeEstimate.bytesPerSecond(c.size.width, c.size.height, CameraChoice.FPS.toDouble())
+        val recent = if (recorder != null) recentRate?.bytesPerSecond() else null
+        return maxOf(planned, recent ?: 0.0)
     }
 
     private fun refreshRecordings() {
@@ -411,7 +433,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             ),
             gps = Measurements.Gps(fix?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble(), 1),
             freeBytes = (storage.availableBytes() - RESERVE_BYTES).coerceAtLeast(0),
-            dataRate = dataRate,
+            dataRate = dataRate(),
         )
     }
 
@@ -422,7 +444,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         const val RECORDER = "vamr-recorder"
         private const val KEY_IMU = "imu"
         private const val KEY_GPS = "gps"
-        private const val KEY_DATA_RATE = "dataRate"
+        private const val KEY_SIZE_ESTIMATE = "sizeEstimate"
+
+        /** Bytes per second, as the app learned them before [SizeEstimate]; removed when seen. */
+        private const val KEY_DATA_RATE_OLD = "dataRate"
+
+        /** Without a camera there's nothing to record; any positive rate will do. */
+        private const val FALLBACK_DATA_RATE = 15e6
         private const val TICK_MS = 100L
         private const val THUMBNAIL_PX = 192
 

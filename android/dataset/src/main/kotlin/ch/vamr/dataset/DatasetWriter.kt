@@ -41,6 +41,13 @@ class DatasetWriter(
     val bytes: Long
         get() = mcap.bytesWritten + mcap.bytesPending
 
+    /**
+     * Bytes on disk so far, compressed, without the chunk still in memory. Unlike [bytes] it never
+     * goes down: the chunk in memory is uncompressed and shrinks when it's written.
+     */
+    val bytesOnDisk: Long
+        get() = mcap.bytesWritten
+
     fun counts(): Map<Topic, Long> = mcap.counts()
 
     /**

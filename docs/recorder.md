@@ -132,6 +132,16 @@ recommends; turned off in settings, it isn't.
 
 ## Storage and sharing
 
+The status page shows how much recording time is left: the free space, less
+the 300 MB reserve, divided by the bytes a second of recording takes. That
+rate comes from the camera settings (pixels per frame times frames per
+second) and the bytes per pixel the last five recordings took, the largest of
+them: dark, noisy scenes compress worse, and an estimate that is too long
+would stop a recording early. Before the first recording it assumes 0.65
+bytes per pixel. On a Pixel 9a two recordings took 0.56 (bright) and 0.62
+(partly dark). While recording, the rate is this recording's own over the last
+10 s whenever that is higher.
+
 Recordings go to `Documents/VAMR Recorder/<yyyy-MM-dd_HH-mm-ss>/`, a shared
 folder the file manager and a computer over USB can see. (Android 10: the
 app's own folder under `Android/data`, since it can't write to shared

@@ -194,7 +194,7 @@ class AsyncDatasetWriter(
         start()
     }
 
-    /** Bytes written so far, updated about once per image. */
+    /** Compressed bytes on disk so far, updated about once per image. Never goes down. */
     val bytesWritten: Long
         get() = bytes.get()
 
@@ -266,7 +266,7 @@ class AsyncDatasetWriter(
                     is Sample -> {
                         if (item is FrameSample) queuedFrames.decrementAndGet()
                         merger.add(item)
-                        if (item is FrameSample) bytes.set(writer.bytes)
+                        if (item is FrameSample) bytes.set(writer.bytesOnDisk)
                     }
                 }
             }
