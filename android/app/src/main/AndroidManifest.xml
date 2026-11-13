@@ -28,14 +28,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Recordings as zips, made while the receiving app reads them (ZipProvider). -->
         <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.share"
+            android:name=".recording.ZipProvider"
+            android:authorities="${applicationId}.zip"
             android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/share_paths" />
-        </provider>
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

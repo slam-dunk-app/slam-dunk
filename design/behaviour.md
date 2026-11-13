@@ -224,8 +224,9 @@ names the lens, so a recording made with the main camera doesn't go unnoticed.
 - **Tap a row** to show Share and Delete below it; tap it again to hide them.
   Only one row is open at a time.
 - **Share** sends the recording as one zip file holding its dataset folder.
-  The zip doesn't compress (the bag inside is compressed already), so making
-  it is quick; it needs as much free space as the recording while it's shared.
+  The zip doesn't compress (the bag inside is compressed already) and is made
+  while the receiving app reads it, so the share sheet comes up at once and no
+  copy is stored.
 - No replay: frames are stored raw, not as a video. No health badges.
 - Empty: "No recordings yet."
 

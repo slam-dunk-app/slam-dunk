@@ -229,4 +229,24 @@ class DatasetWriterTest {
         assertEquals("None", out.trim())
         verify(File(tmp, "unzipped/2026-11-13_01-20-00"))
     }
+
+    @Test
+    fun `a pinned zip is complete even when the folder is deleted while it's written`() {
+        val s = Synthetic()
+        val dir = File(tmp, "2026-11-13_01-30-00")
+        write(s, dir)
+        val expected = File(tmp, "expected.zip")
+        expected.outputStream().use { StoredZip.write(it, StoredZip.datasetEntries(dir)) }
+        val zip = File(tmp, "pinned.zip")
+        StoredZip.pinDataset(dir).use { pinned ->
+            assertTrue(dir.deleteRecursively())
+            assertEquals(expected.length(), StoredZip.size(pinned.entries))
+            zip.outputStream().use { StoredZip.write(it, pinned.entries) }
+        }
+        java.util.zip.ZipFile(zip).use { z ->
+            java.util.zip.ZipFile(expected).use { e ->
+                assertEquals(e.entries().toList().map { it.name to it.crc }, z.entries().toList().map { it.name to it.crc })
+            }
+        }
+    }
 }

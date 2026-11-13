@@ -11,10 +11,8 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.DocumentsContract
 import android.util.Log
-import androidx.core.content.FileProvider
 import ch.vamr.core.Recording
 import ch.vamr.dataset.DatasetWriter
-import ch.vamr.dataset.StoredZip
 import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -34,7 +32,6 @@ class Storage(private val context: Context) {
     }
 
     private val thumbnails = File(context.filesDir, "thumbnails")
-    private val shareDir = File(context.cacheDir, "share")
 
     /** A new, empty folder name for a recording starting at [wallMs]. */
     fun newRecordingId(wallMs: Long): String {
@@ -107,37 +104,22 @@ class Storage(private val context: Context) {
 
     fun loadThumbnail(path: String): Bitmap? = runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
 
-    /**
-     * Zips a recording for sharing, into the app's cache (shared through a content URI). The zip
-     * stores the dataset folder uncompressed: the bag inside is compressed already. Returns null if
-     * there isn't space for it.
-     */
-    fun zipForShare(id: String): File? {
-        clearShares()
-        val dir = File(root, id)
-        val entries = StoredZip.datasetEntries(dir)
-        val size = StoredZip.size(entries)
-        shareDir.mkdirs()
-        if (StatFs(shareDir.path).availableBytes < size + SHARE_MARGIN) return null
-        val zip = File(shareDir, "$id.zip")
-        zip.outputStream().buffered(1 shl 20).use { StoredZip.write(it, entries) }
-        return zip
-    }
-
-    fun clearShares() {
-        shareDir.listFiles()?.forEach { it.delete() }
-    }
-
-    fun shareIntent(zip: File): Intent {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.share", zip)
+    /** The share sheet for a recording, as one zip made while the receiver reads it ([ZipProvider]). */
+    fun shareIntent(id: String): Intent {
+        val uri = ZipProvider.uri(context, id)
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = "application/zip"
+            type = ZipProvider.MIME
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, zip.nameWithoutExtension)
-            clipData = ClipData.newRawUri(zip.name, uri)
+            putExtra(Intent.EXTRA_SUBJECT, id)
+            clipData = ClipData.newRawUri("$id.zip", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         return Intent.createChooser(send, null)
+    }
+
+    /** Removes zips that versions before [ZipProvider] copied into the cache for sharing. */
+    fun removeOldShareCopies() {
+        File(context.cacheDir, "share").deleteRecursively()
     }
 
     /** Opens the recordings folder in the file manager; false if no app could. */
@@ -167,7 +149,6 @@ class Storage(private val context: Context) {
         const val FOLDER = "VAMR Recorder"
         private const val TAG = "Storage"
         private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
-        private const val SHARE_MARGIN = 50_000_000L
         private val NAME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
     }
 }

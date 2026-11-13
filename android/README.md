@@ -100,5 +100,7 @@ uv run check-dataset 2026-11-13_14-32-05
   The file manager still sees them.
 - Portrait only. Android 16 ignores this on large screens (tablets, unfolded
   foldables), where the preview isn't rotated to match.
-- Sharing builds the zip first, which takes a few seconds for long recordings
-  and needs as much free space as the recording.
+- Sharing streams the zip while the receiving app reads it. Before the first
+  bytes flow, the app reads each file once for its checksum, which takes a few
+  seconds for long recordings. Apps that need to seek in a shared file can't
+  read it.

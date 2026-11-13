@@ -134,6 +134,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         applySensors()
         openCamera()
         io.execute {
+            storage.removeOldShareCopies()
             val repaired = storage.recoverUnfinished(skip = recorder?.dir?.name)
             if (repaired.isNotEmpty()) Log.i(TAG, "repaired $repaired")
             refreshRecordings()
@@ -333,14 +334,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         }
     }
 
-    fun share(id: String, launch: (android.content.Intent) -> Unit) {
-        io.execute {
-            val zip = runCatching { storage.zipForShare(id) }.getOrNull()
-            main.post {
-                if (zip == null) dispatch(Event.StorageFull) else launch(storage.shareIntent(zip))
-            }
-        }
-    }
+    fun share(id: String, launch: (android.content.Intent) -> Unit) = launch(storage.shareIntent(id))
 
     // Sensors and permissions
 

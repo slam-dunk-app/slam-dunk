@@ -1,6 +1,11 @@
 package ch.vamr.dataset
 
+import java.io.Closeable
 import java.io.File
+import java.io.FilterInputStream
+import java.io.InputStream
+import java.io.RandomAccessFile
+import java.nio.channels.Channels
 import java.io.OutputStream
 import java.util.Calendar
 import java.util.zip.CRC32
@@ -11,7 +16,46 @@ import java.util.zip.CRC32
  * and UTF-8 names. Every common unzip tool reads it.
  */
 object StoredZip {
-    class Entry(val name: String, val file: File)
+    /** A file in the zip: its name there, its size and time, and how to read it from the start. */
+    class Entry(val name: String, val size: Long, val lastModified: Long, val open: () -> InputStream) {
+        constructor(name: String, file: File) : this(name, file.length(), file.lastModified(), { file.inputStream() })
+    }
+
+    /**
+     * Entries whose files are opened now and stay open until [close]. An open file stays readable
+     * when it's deleted or moved, so a zip written from these is complete whatever happens to the
+     * folder meanwhile.
+     */
+    class Pinned(val entries: List<Entry>, private val files: List<RandomAccessFile>) : Closeable {
+        override fun close() = files.forEach { runCatching { it.close() } }
+    }
+
+    private fun pin(entries: List<Entry>, files: List<File>): Pinned {
+        val opened = ArrayList<RandomAccessFile>()
+        try {
+            val pinned = entries.zip(files) { e, f ->
+                val raf = RandomAccessFile(f, "r").also { opened += it }
+                val channel = raf.channel
+                Entry(e.name, raf.length(), e.lastModified) {
+                    channel.position(0)
+                    // Reading starts over each time; closing the stream leaves the file open.
+                    object : FilterInputStream(Channels.newInputStream(channel)) {
+                        override fun close() {}
+                    }
+                }
+            }
+            return Pinned(pinned, opened)
+        } catch (e: Exception) {
+            opened.forEach { runCatching { it.close() } }
+            throw e
+        }
+    }
+
+    /** [datasetEntries] of [dir], pinned. */
+    fun pinDataset(dir: File): Pinned {
+        val files = datasetFiles(dir)
+        return pin(files.map { Entry(entryName(dir, it), it) }, files)
+    }
 
     private const val VERSION = 45 // 4.5: Zip64
     private const val FLAG_UTF8 = 0x0800
@@ -24,7 +68,7 @@ object StoredZip {
         var central = 0L
         for (e in entries) {
             val name = e.name.toByteArray(Charsets.UTF_8).size
-            size += 30 + name + ZIP64_EXTRA_LOCAL + e.file.length()
+            size += 30 + name + ZIP64_EXTRA_LOCAL + e.size
             central += 46 + name + ZIP64_EXTRA_CENTRAL
         }
         return size + central + 56 + 20 + 22
@@ -49,15 +93,15 @@ object StoredZip {
         for (e in entries) {
             val name = e.name.toByteArray(Charsets.UTF_8)
             val crc = CRC32()
-            e.file.inputStream().use { input ->
+            e.open().use { input ->
                 while (true) {
                     val n = input.read(buffer)
                     if (n < 0) break
                     crc.update(buffer, 0, n)
                 }
             }
-            val size = e.file.length()
-            val (time, date) = dosTime(e.file.lastModified())
+            val size = e.size
+            val (time, date) = dosTime(e.lastModified)
             val offset = position
             sink.i32(0x04034b50)
             sink.u16(VERSION)
@@ -77,7 +121,7 @@ object StoredZip {
             sink.u64(size)
             flush()
             var copied = 0L
-            e.file.inputStream().use { input ->
+            e.open().use { input ->
                 while (true) {
                     val n = input.read(buffer)
                     if (n < 0) break
@@ -87,7 +131,7 @@ object StoredZip {
                     progress(position)
                 }
             }
-            check(copied == size) { "${e.file} changed while zipping" }
+            check(copied == size) { "${e.name} changed while zipping" }
             written += Written(name, crc.value, size, offset, time, date)
         }
 
@@ -156,8 +200,10 @@ object StoredZip {
     }
 
     /** The entries of a dataset directory, under a top-level folder named like the dataset. */
-    fun datasetEntries(dir: File): List<Entry> =
-        dir.walkTopDown().filter { it.isFile && !it.name.startsWith(".") }.sortedBy { it.relativeTo(dir).path }.map {
-            Entry("${dir.name}/${it.relativeTo(dir).invariantSeparatorsPath}", it)
-        }.toList()
+    fun datasetEntries(dir: File): List<Entry> = datasetFiles(dir).map { Entry(entryName(dir, it), it) }
+
+    private fun datasetFiles(dir: File): List<File> =
+        dir.walkTopDown().filter { it.isFile && !it.name.startsWith(".") }.sortedBy { it.relativeTo(dir).path }.toList()
+
+    private fun entryName(dir: File, file: File) = "${dir.name}/${file.relativeTo(dir).invariantSeparatorsPath}"
 }

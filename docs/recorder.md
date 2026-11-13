@@ -137,8 +137,8 @@ folder the file manager and a computer over USB can see. (Android 10: the
 app's own folder under `Android/data`, since it can't write to shared
 folders without a storage permission.) Share sends a zip of the dataset
 folder, uncompressed (the bag is compressed already) and with Zip64 for
-recordings over 4 GB; it's built in the app's cache when shared, so it needs
-as much free space as the recording.
+recordings over 4 GB. The zip is made while the receiving app reads it, so
+the share sheet comes up at once and no copy is stored.
 
 ## Testing on other phones
 
