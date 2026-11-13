@@ -91,8 +91,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.min
 
 /*
- * The recordings page (behaviour.md, Recordings): rows that light up when pressed, open to show
- * their actions, and swipe away to be deleted.
+ * The recordings page (behaviour.md, Recordings): rows that come in one after another, light up
+ * when pressed, open to show their actions, and swipe away to be deleted.
  */
 
 private val rowSpring = Tokens.motion.spring.row
@@ -102,6 +102,9 @@ private fun <T> rowSpring(reducedMotion: Boolean): FiniteAnimationSpec<T> =
 
 private fun <T> tween(t: Transition, extraDelayMs: Double = 0.0): FiniteAnimationSpec<T> =
     tween(t.durationMs.toInt(), (t.delayMs + extraDelayMs).toInt(), CubicBezierEasing(t.easing.x1.toFloat(), t.easing.y1.toFloat(), t.easing.x2.toFloat(), t.easing.y2.toFloat()))
+
+/** Rows past this many come in together, so a long list doesn't take long to appear. */
+private const val MAX_STAGGERED = 8
 
 @Composable
 fun RecordingsPage(s: AppState, wallNow: Long, thumbnail: @Composable (String?) -> ImageBitmap?, actions: PageActions, reducedMotion: Boolean) {
@@ -113,7 +116,7 @@ fun RecordingsPage(s: AppState, wallNow: Long, thumbnail: @Composable (String?) 
     ) {
         BasicText(recordingsSummary(s.recordings), Modifier.weight(1f), style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
         Row(
-            Modifier.clickable(role = Role.Button) { actions.showFolder(null) },
+            Modifier.pressable(reducedMotion) { actions.showFolder(null) },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.markGap.dp),
         ) {
@@ -137,8 +140,8 @@ private fun RecordingList(
     actions: PageActions,
     reducedMotion: Boolean,
 ) {
-    // Rows there when the page opened are simply there; later ones (an undo) grow in. A row that
-    // has left for good loses its place here, so if it comes back it grows in too.
+    // Rows there when the page opened rise in one after another; later ones (an undo) grow in.
+    // A row that has left for good loses its place here, so if it comes back it grows in too.
     val initial = remember { list.map { it.id }.toMutableSet() }
     val visible = remember { mutableMapOf<String, MutableTransitionState<Boolean>>() }
     // What's drawn: the list, plus rows still closing the gap they left. Updated after
@@ -160,7 +163,7 @@ private fun RecordingList(
     if (shown.isEmpty()) {
         BasicText(
             Text.NO_RECORDINGS,
-            Modifier.padding(vertical = Tokens.space.page.titleGap.dp),
+            Modifier.padding(vertical = Tokens.space.page.titleGap.dp).riseIn(0, reducedMotion),
             style = Tokens.typography.feedMessageBody.onFeed(Tokens.color.text.tertiary.color),
         )
         return
@@ -170,7 +173,7 @@ private fun RecordingList(
         var above = false
         // Keyed by recording, so a row's state (where it's swiped to, whether it's leaving)
         // stays with its recording when rows above it go, and isn't handed to the next one.
-        shown.forEach { r -> key(r.id) {
+        shown.forEachIndexed { i, r -> key(r.id) {
             val inList = r.id in present
             val v = visible.getOrPut(r.id) { MutableTransitionState(r.id in initial).apply { targetState = inList } }
             if (!inList) {
@@ -204,13 +207,41 @@ private fun RecordingList(
                         scaleOut(tween(Tokens.motion.card.fadeOut), Tokens.motion.card.scale.toFloat())
                 },
             ) {
-                Column {
+                Column(Modifier.riseIn(if (r.id in initial) i else -1, reducedMotion)) {
                     if (divider) Box(Modifier.fillMaxWidth().height(Tokens.size.divider.dp).background(Tokens.color.divider.color))
-                    RecordingRow(r, r.id in present, r.id == selected, wallNow, thumbnail, actions, reducedMotion)
+                    RecordingRow(r, inList, r.id == selected, wallNow, thumbnail, actions, reducedMotion)
                 }
             }
         } }
     }
+}
+
+/** Rises into place and fades in when the page opens, [index] rows after the first; -1: as is. */
+@Composable
+private fun Modifier.riseIn(index: Int, reducedMotion: Boolean): Modifier {
+    val t = Tokens.motion.recordings
+    val p = remember { Animatable(if (index < 0) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (index >= 0) p.animateTo(1f, tween(t.rowIn, t.stagger * min(index, MAX_STAGGERED)))
+    }
+    val density = LocalDensity.current.density
+    return graphicsLayer {
+        alpha = p.value
+        if (!reducedMotion) translationY = (1 - p.value) * t.rowInOffset.toFloat() * density
+    }
+}
+
+/**
+ * Shrinks a little while held ([Tokens.motion.press]) and takes taps, without the platform's
+ * ripple: the recordings page draws its own highlight.
+ */
+@Composable
+private fun Modifier.pressable(reducedMotion: Boolean, role: Role = Role.Button, label: String? = null, onClick: () -> Unit): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed && !reducedMotion) Tokens.motion.press.scale.toFloat() else 1f, rowSpring(false), label = "press")
+    return graphicsLayer { scaleX = scale; scaleY = scale }
+        .clickable(interaction, indication = null, role = role, onClickLabel = label, onClick = onClick)
 }
 
 /**
@@ -417,18 +448,57 @@ private fun RecordingRow(
                     BasicText("${formatDuration(r.durationMs)} · ${formatSize(r.sizeBytes)}", style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
                 }
             }
-            if (open) {
-                // Three equal pills across the row.
+            AnimatedVisibility(
+                open,
+                enter = if (reducedMotion) fadeIn() else expandVertically(rowSpring(false), expandFrom = Alignment.Top) + fadeIn(),
+                exit = if (reducedMotion) fadeOut() else shrinkVertically(rowSpring(false), shrinkTowards = Alignment.Top) + fadeOut(),
+            ) {
                 Row(
                     Modifier.padding(bottom = Tokens.space.page.rowGap.dp),
                     horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.actionsGap.dp),
                 ) {
-                    SecondaryButton(Icon.SHARE, Text.SHARE, Tokens.color.text.primary.color, Modifier.weight(1f)) { actions.share(r.id) }
-                    SecondaryButton(Icon.FOLDER, Text.FOLDER, Tokens.color.text.primary.color, Modifier.weight(1f)) { actions.showFolder(r.id) }
-                    SecondaryButton(Icon.DELETE, Text.DELETE, Tokens.color.text.danger.color, Modifier.weight(1f)) { delete() }
+                    ActionPill(0, Icon.SHARE, Text.SHARE, Tokens.color.text.primary.color, reducedMotion) { actions.share(r.id) }
+                    ActionPill(1, Icon.FOLDER, Text.FOLDER, Tokens.color.text.primary.color, reducedMotion) { actions.showFolder(r.id) }
+                    ActionPill(2, Icon.DELETE, Text.DELETE, Tokens.color.text.danger.color, reducedMotion) { delete() }
                 }
             }
         }
+    }
+}
+
+/** One of an open row's three actions: a glass pill that fades and grows in [index] pills after the first. */
+@Composable
+private fun RowScope.ActionPill(
+    index: Int,
+    icon: Icon,
+    label: String,
+    color: Color,
+    reducedMotion: Boolean,
+    onClick: () -> Unit,
+) {
+    val t = Tokens.motion.recordings
+    val p = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { p.animateTo(1f, tween(Tokens.motion.card.fadeIn, t.stagger * index)) }
+    val b = Tokens.space.button
+    Row(
+        Modifier
+            .weight(1f)
+            .graphicsLayer {
+                alpha = p.value
+                val grow = if (reducedMotion) 1f else 0.85f + 0.15f * p.value
+                scaleX = grow
+                scaleY = grow
+            }
+            .pressable(reducedMotion, onClick = onClick)
+            .clip(RoundedCornerShape(Tokens.radius.full.dp))
+            .background(Tokens.color.surface.control.color)
+            .heightIn(min = Tokens.size.touchTarget.dp)
+            .padding(vertical = b.paddingVertical.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(b.iconGap.dp, Alignment.CenterHorizontally),
+    ) {
+        DesignIcon(icon, Tokens.size.icon.action, Tokens.size.icon.dropStroke, color)
+        BasicText(label, style = Tokens.typography.action.style(color), maxLines = 1)
     }
 }
 

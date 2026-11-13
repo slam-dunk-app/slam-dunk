@@ -271,18 +271,21 @@ export const T = {
       stiffness: num("motion.spring.pop.stiffness"),
       dampingRatio: num("motion.spring.pop.dampingRatio"),
     },
-    pressScale: num("motion.press.scale"),
     recordings: {
+      rowIn: transition("motion.recordings.rowIn"),
+      rowInOffset: px("motion.recordings.rowInOffset"),
+      stagger: ms("motion.recordings.stagger"),
       undoWindow: ms("motion.recordings.undoWindow"),
     },
+    pressScale: num("motion.press.scale"),
   },
   gesture: {
     deleteThreshold: num("gesture.deleteThreshold"),
     flickVelocity: num("gesture.flickVelocity"),
     flickMinimum: num("gesture.flickMinimum"),
     resistance: num("gesture.resistance"),
-    armedIconScale: num("gesture.armedIconScale"),
     idleOpacity: num("gesture.idleOpacity"),
+    armedIconScale: num("gesture.armedIconScale"),
   },
 } as const;
 

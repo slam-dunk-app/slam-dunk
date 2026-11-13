@@ -555,6 +555,11 @@
   filter: grayscale(1);
 }
 
+/* Clips the actions while they open and close (height set in recordings.ts). */
+.recording-actions-clip {
+  overflow-y: clip;
+}
+
 /* Three equal pills across the row. */
 .recording-actions {
   display: flex;
@@ -589,4 +594,13 @@
   padding: var(--space-page-title-gap) 0;
   font: var(--font-feed-message-body);
   color: var(--color-text-tertiary);
+}
+
+/* Buttons on the recordings page shrink a little while held. */
+.screen .pressable {
+  transition: scale 120ms ease-out;
+}
+
+.screen .pressable:active {
+  scale: var(--press-scale);
 }

@@ -1,7 +1,8 @@
 /**
  * The recordings page (behaviour.md, Recordings). Unlike the other pages it keeps its rows
- * between states, so they can move: they light up and shrink while pressed, swipe away to be
- * deleted and close the gap they leave.
+ * between states, so they can move: they rise in when the page opens, light up and shrink while
+ * pressed, open on a spring to show their actions, swipe away to be deleted and close the gap
+ * they leave.
  *
  * Everything that moves is set in frame() from the screen's clock, so stills and videos come out
  * the same however fast they're rendered.
@@ -21,6 +22,9 @@ import { T } from "../../tokens/index.ts";
 import { h, icon } from "./dom.ts";
 import type { PageContext } from "./pages.ts";
 
+/** Rows past this many come in together, so a long list doesn't take long to appear. */
+const MAX_STAGGERED = 8;
+
 /** Movement before a press becomes a swipe, in px. */
 const SWIPE_SLOP = 8;
 
@@ -36,10 +40,15 @@ interface Row {
   readonly red: HTMLElement;
   readonly trash: HTMLElement;
   readonly actions: HTMLElement;
+  readonly actionsInner: HTMLElement;
+  readonly pills: HTMLElement[];
+  readonly rise: Animated;
   readonly lit: Animated;
+  readonly pillsIn: Animated[];
   /** 1 while the row is in the list, 0 once it has left. */
   readonly present: SpringState;
-  open: boolean;
+  /** 1 while its actions show. */
+  readonly open: SpringState;
   readonly press: SpringState;
   readonly swipe: SpringState;
   readonly trashGrow: SpringState;
@@ -55,19 +64,24 @@ export class RecordingsView {
   readonly #summary: HTMLElement;
   readonly #list: HTMLElement;
   readonly #empty: HTMLElement;
+  readonly #emptyIn: Animated;
   readonly #rows = new Map<string, Row>();
   readonly #ctx: PageContext;
   readonly #act: (action: string) => void;
   #last: number | null = null;
   #reducedMotion = false;
 
-  /** `act` runs a data-action, for what isn't a click (a swipe). */
-  constructor(s: AppState, ctx: PageContext, act: (action: string) => void) {
+  /**
+   * `since` is when the page opened: the rows rise in from then. `act` runs a data-action, for
+   * what isn't a click (a swipe).
+   */
+  constructor(s: AppState, since: number, ctx: PageContext, act: (action: string) => void) {
     this.#ctx = ctx;
     this.#act = act;
     this.#summary = h("small", {});
     this.#list = h("div", { class: "rows recordings" });
     this.#empty = h("p", { class: "empty" }, TEXT.noRecordings);
+    this.#emptyIn = this.#riseIn(0, since);
     this.element = h(
       "div",
       {},
@@ -79,7 +93,7 @@ export class RecordingsView {
           "button",
           {
             type: "button",
-            class: "link",
+            class: "link pressable",
             "data-action": "folder",
             "data-key": "folder",
           },
@@ -90,12 +104,23 @@ export class RecordingsView {
       this.#list,
       this.#empty,
     );
-    for (const r of s.recordings) {
-      const row = this.#row(r, true);
+    s.recordings.forEach((r, i) => {
+      const row = this.#row(r, this.#riseIn(i, since), true);
+      if (r.id === s.page?.selected) this.#setOpen(row, true, since, true);
       this.#rows.set(r.id, row);
       this.#list.append(row.el);
-    }
-    this.update(s, 0, false);
+    });
+    this.update(s, since, false);
+  }
+
+  #riseIn(index: number, since: number): Animated {
+    const t = T.motion.recordings;
+    const a = new Animated(0);
+    a.set(1, since, {
+      ...t.rowIn,
+      delay: t.rowIn.delay + t.stagger * Math.min(index, MAX_STAGGERED),
+    });
+    return a;
   }
 
   /** Brings the rows in line with the state. */
@@ -115,7 +140,8 @@ export class RecordingsView {
       if (!row || row.leaving) {
         // New, or back after an undo: it grows into its place.
         row?.el.remove();
-        row = this.#row(r, false);
+        const rise = new Animated(1);
+        row = this.#row(r, rise, false);
         this.#rows.set(r.id, row);
       }
       row.when.textContent = formatWhen(r.startedAt, this.#ctx.wall());
@@ -129,26 +155,35 @@ export class RecordingsView {
         this.#list.insertBefore(row.el, this.#list.children[i] ?? null);
     });
     for (const row of this.#rows.values()) {
-      this.#setOpen(row, row.recording.id === s.page?.selected, now);
+      this.#setOpen(row, row.recording.id === s.page?.selected, now, false);
     }
   }
 
-  #setOpen(row: Row, open: boolean, now: number): void {
-    if (row.open === open) return;
-    row.open = open;
+  #setOpen(row: Row, open: boolean, now: number, jump: boolean): void {
+    const target = open ? 1 : 0;
+    if (row.open.target === target) return;
+    row.open.target = target;
     row.lit.set(open || row.pressed ? 1 : 0, now, T.motion.card.fadeIn);
+    if (jump) {
+      snapSpring(row.open);
+      row.lit.jump(target);
+    }
     row.slide.querySelector("[aria-expanded]")?.setAttribute("aria-expanded", String(open));
-    row.actions.hidden = !open;
     row.actions.toggleAttribute("inert", !open);
+    row.pillsIn.forEach((p, i) => {
+      if (!open) p.jump(0);
+      else if (jump) p.jump(1);
+      else p.set(1, now, { ...T.motion.card.fadeIn, delay: T.motion.recordings.stagger * i });
+    });
   }
 
-  #row(r: Recording, initial: boolean): Row {
+  #row(r: Recording, rise: Animated, initial: boolean): Row {
     const pill = (action: string, name: "share" | "folder" | "delete", label: string, extra = "") =>
       h(
         "button",
         {
           type: "button",
-          class: `secondary${extra}`,
+          class: `secondary pressable${extra}`,
           "data-action": `${action}:${r.id}`,
           "data-key": action,
         },
@@ -160,7 +195,8 @@ export class RecordingsView {
       pill("folder", "folder", TEXT.folder),
       pill("delete", "delete", TEXT.delete, " danger"),
     ];
-    const actions = h("div", { class: "recording-actions" }, ...pills);
+    const actionsInner = h("div", { class: "recording-actions" }, ...pills);
+    const actions = h("div", { class: "recording-actions-clip" }, actionsInner);
     const when = h("b", {}, "");
     const button = h(
       "button",
@@ -189,7 +225,6 @@ export class RecordingsView {
     const divider = h("i", { class: "recording-divider" });
     const inner = h("div", { class: "recording-inner" }, divider, red, slide);
     const el = h("div", { class: "recording" }, inner);
-    actions.hidden = true;
     actions.toggleAttribute("inert", true);
     const row: Row = {
       recording: r,
@@ -201,9 +236,13 @@ export class RecordingsView {
       red,
       trash,
       actions,
+      actionsInner,
+      pills,
+      rise,
       lit: new Animated(0),
+      pillsIn: pills.map(() => new Animated(0)),
       present: spring(initial ? 1 : 0),
-      open: false,
+      open: spring(0),
       press: spring(1),
       swipe: spring(0),
       trashGrow: spring(1),
@@ -235,7 +274,7 @@ export class RecordingsView {
     let velocity = 0;
     const press = (on: boolean) => {
       row.pressed = on;
-      row.lit.set(on || row.open ? 1 : 0, this.#last ?? 0, T.motion.card.fadeIn);
+      row.lit.set(on || row.open.target === 1 ? 1 : 0, this.#last ?? 0, T.motion.card.fadeIn);
     };
     slide.addEventListener("pointerdown", (e) => {
       if (row.leaving) return;
@@ -323,22 +362,30 @@ export class RecordingsView {
     };
 
     this.#empty.hidden = this.#rows.size > 0;
+    const emptyIn = this.#emptyIn.value(now);
+    this.#empty.style.opacity = String(emptyIn);
+    this.#empty.style.transform = reduced
+      ? ""
+      : `translateY(${(1 - emptyIn) * T.motion.recordings.rowInOffset}px)`;
 
     let first = true;
     for (const [id, row] of this.#rows) {
-      for (const s of [row.present, row.press, row.swipe]) step(s);
+      for (const s of [row.present, row.open, row.press, row.swipe]) step(s);
       if (reduced) snapSpring(row.trashGrow);
       else stepSpring(row.trashGrow, T.motion.popSpring, dt);
 
-      // Collapse when leaving.
+      // Rise in, collapse when leaving.
+      const rise = row.rise.value(now);
       const present = Math.max(0, Math.min(1, row.present.value));
       const settledIn = row.present.target === 1 && Math.abs(row.present.value - 1) < 0.001;
       row.el.style.height = settledIn ? "" : `${row.inner.offsetHeight * present}px`;
-      row.el.style.opacity = String(present);
+      row.el.style.opacity = String(rise * present);
       // A leaving row fades and shrinks a little (as a card goes) while it closes its gap; one
       // that comes back (an undo) does the reverse.
       const shrink = T.motion.card.scale + (1 - T.motion.card.scale) * present;
-      row.el.style.transform = reduced ? "" : `scale(${shrink})`;
+      row.el.style.transform = reduced
+        ? ""
+        : `translateY(${(1 - rise) * T.motion.recordings.rowInOffset}px) scale(${shrink})`;
       if (row.leaving && present <= 0.001 && Math.abs(row.present.velocity) < 0.01) {
         row.el.remove();
         this.#rows.delete(id);
@@ -347,11 +394,21 @@ export class RecordingsView {
       row.divider.hidden = first;
       if (!row.leaving) first = false;
 
+      // Actions open on the spring; pills fade and grow in one after another.
+      const open = Math.max(0, row.open.value);
+      const settledOpen = row.open.target === 1 && Math.abs(row.open.value - 1) < 0.001;
+      row.actions.style.height = settledOpen ? "" : `${row.actionsInner.offsetHeight * open}px`;
+      row.pills.forEach((pill, i) => {
+        const v = row.pillsIn[i]?.value(now) ?? 1;
+        pill.style.opacity = String(v);
+        pill.style.transform = reduced ? "" : `scale(${0.85 + 0.15 * v})`;
+      });
+
       // Press and swipe. A row being swiped lights up, so it reads as a card sliding over the red.
       row.press.target = row.pressed && !reduced ? T.motion.pressScale : 1;
       const swipe = row.swipe.value;
       const resting = !row.dragging && Math.abs(swipe) < 0.5 && Math.abs(row.swipe.target) < 0.5;
-      if (resting && !row.pressed && !row.open && row.lit.target === 1) {
+      if (resting && !row.pressed && row.open.target === 0 && row.lit.target === 1) {
         row.lit.set(0, now, T.motion.card.fadeIn);
       }
       row.slide.style.transform = `translateX(${swipe}px) scale(${row.press.value})`;

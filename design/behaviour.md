@@ -221,14 +221,20 @@ names the lens, so a recording made with the main camera doesn't go unnoticed.
   (`size.thumbnail`, the recording is grayscale too), when it was recorded
   ("Today, 14:32", "Yesterday, 18:51", "10 Nov, 09:17") and its length and
   size.
+- **Rows come in one after another** when the page opens: each rises by
+  `motion.recordings.rowInOffset` and fades in (`motion.recordings.rowIn`),
+  `motion.recordings.stagger` after the one above it.
 - **Pressing a row** lights it up: a rounded highlight (`color.surface.pressed`,
   `radius.row`) that reaches `space.row.highlightOutset` past the row's
   content on both sides and stays `space.row.highlightInset` clear of the
   dividers, so it never touches them. The row shrinks a little
-  (`motion.press.scale`, on `motion.spring.row`) while it's held.
-- **Tap a row** to show three equal glass pills below it, **Share**,
-  **Folder** and **Delete**; the highlight stays and holds them. Tap it again
-  to hide them. Only one row is open at a time.
+  (`motion.press.scale`, on `motion.spring.row`) while it's held. Buttons
+  shrink the same way.
+- **Tap a row** to open it: the highlight stays and grows downwards on
+  `motion.spring.row` to hold three equal glass pills, **Share**, **Folder**
+  and **Delete**, which fade and grow in one after another
+  (`motion.recordings.stagger`). Tap it again to close it. Only one row is open
+  at a time; opening another closes the first.
 - **Share** sends the recording as one zip file holding its dataset folder.
   The zip doesn't compress (the bag inside is compressed already) and is made
   while the receiving app reads it, so the share sheet comes up at once and no
@@ -269,6 +275,8 @@ names the lens, so a recording made with the main camera doesn't go unnoticed.
   sits `space.card.side` from the sides and `space.edge.bottom` above the
   bottom of the safe area, and slides in from below (the card motion,
   mirrored).
+- Reduced motion: rows don't rise or slide; the highlight, the pills and the
+  undo card fade.
 - No replay: frames are stored raw, not as a video. No health badges.
 - Empty: "No recordings yet."
 

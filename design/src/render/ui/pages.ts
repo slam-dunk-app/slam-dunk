@@ -34,7 +34,9 @@ export function pageContent(
     TEXT.pageTitle[id],
   );
   const view =
-    id === "recordings" ? new RecordingsView(s, ctx, ctx.act ?? (() => undefined)) : null;
+    id === "recordings"
+      ? new RecordingsView(s, s.page?.since ?? 0, ctx, ctx.act ?? (() => undefined))
+      : null;
   const body =
     id === "status" ? status(s) : id === "settings" ? settings(s.settings) : view?.element;
   return { element: h("div", { class: "page-content" }, title, body), recordings: view };

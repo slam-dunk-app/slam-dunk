@@ -17,17 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -268,22 +258,5 @@ private fun Switch(on: Double) {
         val travel = size.width - t.knobOn.dp.toPx() - 2 * insetOn
         val knobColor = lerp(Tokens.color.switch.knobOff.color, Tokens.color.switch.knobOn.color, c)
         drawCircle(knobColor, knob / 2, Offset(inset + on.toFloat() * travel + knob / 2, inset + knob / 2))
-    }
-}
-
-/** A glass pill with an icon: an open recording's actions. */
-@Composable
-fun SecondaryButton(icon: Icon, label: String, color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(
-        modifier
-            .clip(CircleShape)
-            .background(Tokens.color.surface.control.color)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = Tokens.space.button.paddingVertical.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Tokens.space.button.iconGap.dp, Alignment.CenterHorizontally),
-    ) {
-        DesignIcon(icon, Tokens.size.icon.action, Tokens.size.icon.dropStroke, color)
-        BasicText(label, style = Tokens.typography.action.style(color), maxLines = 1)
     }
 }
