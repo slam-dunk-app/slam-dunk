@@ -326,10 +326,11 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
     // Recordings page
 
+    /** The row goes at once (it animates out); the files go in the background. */
     fun delete(id: String) {
+        dispatch(Event.DeleteRecording(id))
         io.execute {
             storage.delete(id)
-            main.post { dispatch(Event.DeleteRecording(id)) }
             refreshRecordings()
         }
     }

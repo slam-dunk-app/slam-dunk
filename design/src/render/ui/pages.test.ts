@@ -9,10 +9,13 @@ const render = (page: PageId, spec: StateSpec = {}) =>
   pageContent(state({ page, ...spec }), page, {
     wall: () => context(0).wall,
     thumbnail: () => document.createElement("span"),
-  });
+  }).element;
 
+/** The actions that can be reached: not inside something inert. */
 const actions = (el: HTMLElement) =>
-  [...el.querySelectorAll<HTMLElement>("[data-action]")].map((b) => b.dataset.action);
+  [...el.querySelectorAll<HTMLElement>("[data-action]")]
+    .filter((b) => !b.closest("[inert]"))
+    .map((b) => b.dataset.action);
 
 describe("status page", () => {
   it("pins each problem with its one fix above the sensor rows", () => {

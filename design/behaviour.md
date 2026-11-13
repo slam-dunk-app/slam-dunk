@@ -234,6 +234,29 @@ names the lens, so a recording made with the main camera doesn't go unnoticed.
   while the receiving app reads it, so the share sheet comes up at once and no
   copy is stored.
 - **Folder** opens this recording's folder in the file manager.
+- **Swipe a row left to delete it**, as in Mail, Messages or Files: the
+  trailing swipe is where platforms put destructive actions.
+  - The row follows the finger exactly and lights up like a pressed row, so
+    it reads as a card sliding away. A swipe right only gives a little
+    (`gesture.resistance`), to show there's nothing there.
+  - Behind it, `space.row.swipeGap` clear of its edge, a red pill grows from
+    the right (`color.status.error` at `gesture.idleOpacity`, `radius.row`),
+    with the trash icon growing in its middle. Once the pill is wide enough,
+    the icon rests near its right end and doesn't move any more.
+  - Past `gesture.deleteThreshold` of the row's width, letting go deletes.
+    The pill turns solid, the trash icon grows to `gesture.armedIconScale` on
+    `motion.spring.pop`, and the phone gives a light tick. Going back below
+    the threshold undoes all three.
+  - On release, a spring (`motion.spring.row`) takes the row from where it is
+    at the finger's speed: back home, or, past the threshold or after a flick
+    left (faster than `gesture.flickVelocity`, at least
+    `gesture.flickMinimum` of the width), out past the left edge. A row that
+    goes out is deleted at once: it closes its gap and fades while it slides,
+    so nothing red lingers. A finger can catch a row mid-spring.
+  - Delete in the open row doesn't slide: the row stays where it is.
+  - A deleted row, swiped or not, fades and shrinks a little (the card's
+    `motion.card.fadeOut` and `motion.card.scale`) while the rows below close
+    its gap on `motion.spring.row`.
 - No replay: frames are stored raw, not as a video. No health badges.
 - Empty: "No recordings yet."
 
@@ -283,6 +306,8 @@ Sizes use decimal units (MB, GB), as phones show storage. Times are local and
   the title; closing it returns focus to the drop that opened it. While a page
   is open, only the page and its close button can be reached.
 - Switches are switches (role and checked state), labelled by their row.
+- A recording row offers Delete as an accessibility action, so it can be
+  deleted without the swipe.
 - Cards are announced politely as status messages.
 - Every control takes taps from at least `size.touchTarget` around its centre,
   even where it's drawn smaller (switches, pills, links).
@@ -294,7 +319,7 @@ Sizes use decimal units (MB, GB), as phones show storage. Times are local and
 - **Feature dots:** corner features drawn over the live feed, to show whether
   the scene has enough texture for SLAM.
 - **Laptop connection indicator,** once upload and streaming exist.
-- **Haptics.**
+- **Haptics**, apart from the tick when a swipe would delete.
 - **Delete** happens at once, without confirmation or undo.
 - **Choosing the lens, resolution and frame rate** in settings. Until then,
   the fixed default above.

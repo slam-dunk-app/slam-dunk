@@ -3,39 +3,41 @@
  * without boxes; only pinned problems are solid cards.
  */
 
-import {
-  formatDuration,
-  formatWhen,
-  issues,
-  recordingsSummary,
-  rows,
-  SETTINGS,
-  TEXT,
-  type Issue,
-  type Row,
-} from "../../core/content.ts";
-import type { AppState, PageId, Recording, Settings, Thumbnail } from "../../core/state.ts";
-import { formatSize } from "../../core/content.ts";
+import { issues, rows, SETTINGS, TEXT, type Issue, type Row } from "../../core/content.ts";
+import type { AppState, PageId, Settings, Thumbnail } from "../../core/state.ts";
 import { T } from "../../tokens/index.ts";
 import { h, icon } from "./dom.ts";
+import { RecordingsView } from "./recordings.ts";
 
 export interface PageContext {
   /** Wall-clock now, for "Today" and "Yesterday". */
   readonly wall: () => number;
   readonly thumbnail: (t: Thumbnail) => HTMLElement;
+  /** Runs a data-action, for what isn't a click (a swipe). */
+  readonly act?: (action: string) => void;
 }
 
 export const PAGE_TITLE_ID = "page-title";
 
-export function pageContent(s: AppState, id: PageId, ctx: PageContext): HTMLElement {
+/**
+ * A page's content. The recordings page keeps its rows to animate them, so it comes as a
+ * [RecordingsView] to update; the others are built anew from each state.
+ */
+export function pageContent(
+  s: AppState,
+  id: PageId,
+  ctx: PageContext,
+): { element: HTMLElement; recordings: RecordingsView | null } {
   const title = h(
     "h2",
     { id: PAGE_TITLE_ID, class: "page-title", tabindex: -1 },
     TEXT.pageTitle[id],
   );
+  const view =
+    id === "recordings" ? new RecordingsView(s, ctx, ctx.act ?? (() => undefined)) : null;
   const body =
-    id === "status" ? status(s) : id === "settings" ? settings(s.settings) : recordings(s, ctx);
-  return h("div", { class: "page-content" }, title, body);
+    id === "status" ? status(s) : id === "settings" ? settings(s.settings) : view?.element;
+  return { element: h("div", { class: "page-content" }, title, body), recordings: view };
 }
 
 function status(s: AppState): HTMLElement {
@@ -133,90 +135,5 @@ function settings(on: Settings): HTMLElement {
     {},
     h("div", { class: "rows" }, toggle("imu"), toggle("gps")),
     h("p", { class: "footnote" }, TEXT.settingsFootnote),
-  );
-}
-
-function recordings(s: AppState, ctx: PageContext): HTMLElement {
-  const list = s.recordings;
-  const selected = s.page?.selected ?? null;
-  const header = h(
-    "div",
-    { class: "list-header" },
-    h("small", {}, recordingsSummary(list)),
-    h(
-      "button",
-      { type: "button", class: "link", "data-action": "folder", "data-key": "folder" },
-      icon("folder", T.size.icon.link, T.size.icon.dropStroke),
-      TEXT.showFolder,
-    ),
-  );
-  if (!list.length) return h("div", {}, header, h("p", { class: "empty" }, TEXT.noRecordings));
-  return h(
-    "div",
-    {},
-    header,
-    h("div", { class: "rows" }, ...list.map((r) => recording(r, r.id === selected, ctx))),
-  );
-}
-
-function recording(r: Recording, selected: boolean, ctx: PageContext): HTMLElement {
-  return h(
-    "div",
-    { class: `recording${selected ? " recording-open" : ""}` },
-    h(
-      "button",
-      {
-        type: "button",
-        class: "recording-button",
-        "aria-expanded": String(selected),
-        "data-action": `select:${r.id}`,
-        "data-key": `select-${r.id}`,
-      },
-      ctx.thumbnail(r.thumbnail),
-      h(
-        "span",
-        { class: "row-text" },
-        h("b", {}, formatWhen(r.startedAt, ctx.wall())),
-        h("small", {}, `${formatDuration(r.durationMs)} · ${formatSize(r.sizeBytes)}`),
-      ),
-    ),
-    selected &&
-      h(
-        "div",
-        { class: "recording-actions" },
-        h(
-          "button",
-          {
-            type: "button",
-            class: "secondary",
-            "data-action": `share:${r.id}`,
-            "data-key": "share",
-          },
-          icon("share", T.size.icon.action, T.size.icon.dropStroke),
-          TEXT.share,
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            class: "secondary",
-            "data-action": `folder:${r.id}`,
-            "data-key": "folder-recording",
-          },
-          icon("folder", T.size.icon.action, T.size.icon.dropStroke),
-          TEXT.folder,
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            class: "secondary danger",
-            "data-action": `delete:${r.id}`,
-            "data-key": "delete",
-          },
-          icon("delete", T.size.icon.action, T.size.icon.dropStroke),
-          TEXT.delete,
-        ),
-      ),
   );
 }

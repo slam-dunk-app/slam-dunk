@@ -17,6 +17,7 @@ import type { Transition } from "../../tokens/dtcg.ts";
 import { T } from "../../tokens/index.ts";
 import { h, icon } from "./dom.ts";
 import { badge, pageContent, PAGE_TITLE_ID, type PageContext } from "./pages.ts";
+import type { RecordingsView } from "./recordings.ts";
 import { layoutTokens } from "./tokens.ts";
 
 /** A drop takes taps once its icon is at least this visible. */
@@ -55,6 +56,7 @@ export class Screen {
   readonly #card: HTMLElement;
   readonly #cardBadge: HTMLElement;
   readonly #cardText: HTMLElement;
+  #recordings: RecordingsView | null = null;
 
   readonly #pageOpacity = new Animated(0);
   readonly #messageOpacity = new Animated(1);
@@ -248,6 +250,7 @@ export class Screen {
       if (this.#shownPage) {
         this.#page.hidden = true;
         this.#pageScroll.replaceChildren();
+        this.#recordings = null;
         this.#shownPage = null;
         this.#pageKey = "";
       }
@@ -263,18 +266,17 @@ export class Screen {
       return;
     }
 
-    const key = JSON.stringify([
-      page.id,
-      page.selected,
-      s.permissions,
-      s.settings,
-      s.measurements,
-      s.recordings.map((r) => r.id),
-    ]);
+    // The recordings page keeps its rows and moves them itself.
+    const key =
+      page.id === "recordings"
+        ? JSON.stringify([page.id, page.since])
+        : JSON.stringify([page.id, s.permissions, s.settings, s.measurements]);
     if (key !== this.#pageKey || this.#shownPage !== page.id) {
       const scroll = this.#shownPage === page.id ? this.#pageScroll.scrollTop : 0;
       const focused = (document.activeElement as HTMLElement | null)?.dataset.key;
-      this.#pageScroll.replaceChildren(pageContent(s, page.id, this.context));
+      const content = pageContent(s, page.id, this.context);
+      this.#recordings = content.recordings;
+      this.#pageScroll.replaceChildren(content.element);
       this.#pageScroll.scrollTop = scroll;
       if (focused) this.#pageScroll.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus();
       this.#pageKey = key;
@@ -282,6 +284,7 @@ export class Screen {
     this.#page.hidden = false;
     this.#page.inert = false;
     this.#shownPage = page.id;
+    this.#recordings?.update(s, now, this.#reducedMotion);
 
     this.#renderSwitches(s, now);
     if (opening) {
@@ -406,6 +409,7 @@ export class Screen {
 
     this.#message.style.opacity = String(this.#messageOpacity.value(now));
     this.#pageScroll.style.opacity = String(this.#pageOpacity.value(now));
+    this.#recordings?.frame(now);
 
     const cardOpacity = this.#cardOpacity.value(now);
     const move = this.#cardMove.value(now);

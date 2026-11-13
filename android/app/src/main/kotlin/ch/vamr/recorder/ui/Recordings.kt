@@ -1,0 +1,412 @@
+package ch.vamr.recorder.ui
+
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.Job
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import ch.vamr.core.AppState
+import ch.vamr.core.Recording
+import ch.vamr.core.Text
+import ch.vamr.core.formatDuration
+import ch.vamr.core.formatSize
+import ch.vamr.core.formatWhen
+import ch.vamr.core.recordingsSummary
+import ch.vamr.core.tokens.Tokens
+import ch.vamr.core.tokens.Transition
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlin.math.min
+
+/*
+ * The recordings page (behaviour.md, Recordings): rows that light up when pressed, open to show
+ * their actions, and swipe away to be deleted.
+ */
+
+private val rowSpring = Tokens.motion.spring.row
+
+private fun <T> rowSpring(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+    if (reducedMotion) snap() else spring(rowSpring.dampingRatio.toFloat(), rowSpring.stiffness.toFloat())
+
+private fun <T> tween(t: Transition, extraDelayMs: Double = 0.0): FiniteAnimationSpec<T> =
+    tween(t.durationMs.toInt(), (t.delayMs + extraDelayMs).toInt(), CubicBezierEasing(t.easing.x1.toFloat(), t.easing.y1.toFloat(), t.easing.x2.toFloat(), t.easing.y2.toFloat()))
+
+@Composable
+fun RecordingsPage(s: AppState, wallNow: Long, thumbnail: @Composable (String?) -> ImageBitmap?, actions: PageActions, reducedMotion: Boolean) {
+    val selected = s.page?.selected
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = Tokens.space.page.headerGap.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.rowGap.dp),
+    ) {
+        BasicText(recordingsSummary(s.recordings), Modifier.weight(1f), style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
+        Row(
+            Modifier.clickable(role = Role.Button) { actions.showFolder(null) },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.markGap.dp),
+        ) {
+            DesignIcon(Icon.FOLDER, Tokens.size.icon.link, Tokens.size.icon.dropStroke, Tokens.color.text.primary.color, shadow = Tokens.shadow.text)
+            BasicText(Text.SHOW_FOLDER, style = Tokens.typography.action.onFeed())
+        }
+    }
+    RecordingList(s.recordings, selected, wallNow, thumbnail, actions, reducedMotion)
+}
+
+/**
+ * The rows, with the ones that just left kept until they've closed their gap. Recordings are
+ * always newest first, so a leaving row keeps its place by its start time.
+ */
+@Composable
+private fun RecordingList(
+    list: List<Recording>,
+    selected: String?,
+    wallNow: Long,
+    thumbnail: @Composable (String?) -> ImageBitmap?,
+    actions: PageActions,
+    reducedMotion: Boolean,
+) {
+    // Rows there when the page opened are simply there; later ones grow in.
+    val initial = remember { list.map { it.id }.toSet() }
+    val visible = remember { mutableMapOf<String, MutableTransitionState<Boolean>>() }
+    // What's drawn: the list, plus rows still closing the gap they left. Updated after
+    // composition, so it lags the list by a frame, which can't be seen.
+    val shown = remember { mutableStateListOf<Recording>().apply { addAll(list) } }
+    val present = list.map { it.id }.toSet()
+    LaunchedEffect(list) {
+        val leaving = shown.filter { it.id !in present }
+        val merged = (list + leaving).sortedByDescending { it.startedAt }
+        if (merged != shown.toList()) {
+            shown.clear()
+            shown.addAll(merged)
+        }
+    }
+    SideEffect {
+        for (r in shown) visible[r.id]?.targetState = r.id in present
+    }
+
+    if (shown.isEmpty()) {
+        BasicText(
+            Text.NO_RECORDINGS,
+            Modifier.padding(vertical = Tokens.space.page.titleGap.dp),
+            style = Tokens.typography.feedMessageBody.onFeed(Tokens.color.text.tertiary.color),
+        )
+        return
+    }
+    Column {
+        // A row draws a divider above it when a row still in the list is above it.
+        var above = false
+        // Keyed by recording, so a row's state (where it's swiped to, whether it's leaving)
+        // stays with its recording when rows above it go, and isn't handed to the next one.
+        shown.forEach { r -> key(r.id) {
+            val inList = r.id in present
+            val v = visible.getOrPut(r.id) { MutableTransitionState(r.id in initial).apply { targetState = inList } }
+            if (!inList) {
+                // Gone for good once it has closed its gap.
+                LaunchedEffect(r.id) {
+                    snapshotFlow { v.isIdle && !v.currentState }.first { it }
+                    shown.removeAll { it.id == r.id }
+                    visible.remove(r.id)
+                }
+            }
+            val divider = above
+            if (inList) above = true
+            AnimatedVisibility(
+                visibleState = v,
+                enter = if (reducedMotion) fadeIn() else expandVertically(rowSpring(false), expandFrom = Alignment.Top) + fadeIn(),
+                // A leaving row fades and shrinks a little (as a card goes) while it closes its gap.
+                exit = if (reducedMotion) {
+                    fadeOut(tween(Tokens.motion.card.fadeOut))
+                } else {
+                    shrinkVertically(rowSpring(false), shrinkTowards = Alignment.Top) +
+                        fadeOut(tween(Tokens.motion.card.fadeOut)) +
+                        scaleOut(tween(Tokens.motion.card.fadeOut), Tokens.motion.card.scale.toFloat())
+                },
+            ) {
+                Column {
+                    if (divider) Box(Modifier.fillMaxWidth().height(Tokens.size.divider.dp).background(Tokens.color.divider.color))
+                    RecordingRow(r, r.id == selected, wallNow, thumbnail, actions, reducedMotion)
+                }
+            }
+        } }
+    }
+}
+
+/**
+ * A recording: tap to open its actions, swipe left to delete (behaviour.md, Recordings).
+ *
+ * The swipe moves the row with the finger, 1:1, and on release a spring takes it from where it is,
+ * at the finger's speed, either back home or out to the left.
+ */
+@Composable
+private fun RecordingRow(
+    r: Recording,
+    open: Boolean,
+    wallNow: Long,
+    thumbnail: @Composable (String?) -> ImageBitmap?,
+    actions: PageActions,
+    reducedMotion: Boolean,
+) {
+    val density = LocalDensity.current.density
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val g = Tokens.gesture
+    // Where the row is, in px (negative: to the left). Set directly while the finger is down.
+    var offset by remember { mutableFloatStateOf(0f) }
+    var settle by remember { mutableStateOf<Job?>(null) }
+    var dragging by remember { mutableStateOf(false) }
+    var width by remember { mutableFloatStateOf(1f) }
+    var leaving by remember { mutableStateOf(false) }
+    val armed = -offset >= g.deleteThreshold.toFloat() * width
+
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    // A row being swiped lights up, so it reads as a card sliding over the red.
+    val lit by animateFloatAsState(if (pressed || open || dragging || offset != 0f) 1f else 0f, tween(Tokens.motion.card.fadeIn), label = "highlight")
+    val scale by animateFloatAsState(if (pressed && !reducedMotion) Tokens.motion.press.scale.toFloat() else 1f, rowSpring(false), label = "press")
+    val pop = Tokens.motion.spring.pop
+    val popSpring = if (reducedMotion) snap<Float>() else spring(pop.dampingRatio.toFloat(), pop.stiffness.toFloat())
+    // The trash icon grows a little when letting go would delete.
+    val iconScale by animateFloatAsState(if (armed) g.armedIconScale.toFloat() else 1f, popSpring, label = "pop")
+    val solid by animateFloatAsState(if (armed) 1f else g.idleOpacity.toFloat(), tween(Tokens.motion.card.fadeIn), label = "solid")
+
+    // A tick when crossing the threshold, either way, as the system does for its own gestures.
+    var wasArmed by remember { mutableStateOf(false) }
+    LaunchedEffect(armed) {
+        if (armed != wasArmed && dragging) {
+            view.performHapticFeedback(
+                if (Build.VERSION.SDK_INT >= 34) {
+                    if (armed) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE
+                } else {
+                    HapticFeedbackConstants.CLOCK_TICK
+                },
+            )
+        }
+        wasArmed = armed
+    }
+
+    fun settleTo(target: Float, velocity: Float, then: suspend () -> Unit = {}) {
+        settle?.cancel()
+        settle = scope.launch {
+            if (reducedMotion) offset = target
+            else animate(offset, target, velocity, rowSpring(false)) { value, _ -> offset = value }
+            then()
+        }
+    }
+
+    // Swiped away: out past the left edge, highlight and all, while the row closes its gap.
+    fun swipeAway(velocity: Float) {
+        if (leaving) return
+        leaving = true
+        settleTo(-(width + 2 * Tokens.space.row.highlightOutset.toFloat() * density), velocity)
+        actions.delete(r.id)
+    }
+
+    // Deleted with the button: it fades and shrinks a little where it is while it closes its gap.
+    fun delete() {
+        if (leaving) return
+        leaving = true
+        actions.delete(r.id)
+    }
+
+    val outset = Tokens.space.row.highlightOutset.toFloat()
+    val inset = Tokens.space.row.highlightInset.toFloat()
+    val gap = Tokens.space.row.swipeGap.toFloat()
+    val radius = Tokens.radius.row.toFloat()
+    val iconSize = Tokens.size.icon.drop.toFloat()
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(r.id) {
+                val tracker = VelocityTracker()
+                var finger = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        if (leaving) return@detectHorizontalDragGestures
+                        settle?.cancel()
+                        tracker.resetTracking()
+                        // Pick up the row where it is, even mid-spring.
+                        finger = if (offset > 0f) offset / g.resistance.toFloat() else offset
+                        dragging = true
+                    },
+                    onDragEnd = {
+                        if (!dragging) return@detectHorizontalDragGestures
+                        dragging = false
+                        val v = tracker.calculateVelocity().x
+                        val flick = v < -g.flickVelocity.toFloat() * density && -offset >= g.flickMinimum.toFloat() * width
+                        if ((armed && v <= g.flickVelocity.toFloat() * density) || flick) swipeAway(v) else settleTo(0f, v)
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        settleTo(0f, 0f)
+                    },
+                ) { change, dx ->
+                    if (!dragging) return@detectHorizontalDragGestures
+                    change.consume()
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    finger += dx
+                    // Left follows the finger; right only gives a little, to say there's nothing there.
+                    offset = if (finger > 0f) finger * g.resistance.toFloat() else maxOf(finger, -width)
+                }
+            }
+            .drawBehind {
+                // A red pill that grows from the right, a gap clear of the row.
+                val right = size.width + outset * density
+                val left = size.width + outset * density + offset + gap * density
+                val w = right - left
+                if (w <= 0f) return@drawBehind
+                val top = inset * density
+                drawRoundRect(
+                    Tokens.color.status.error.color.copy(alpha = solid),
+                    topLeft = Offset(left, top),
+                    size = Size(w, size.height - 2 * top),
+                    cornerRadius = CornerRadius(min(radius * density, w / 2)),
+                )
+            }
+            .semantics { customActions = listOf(CustomAccessibilityAction(Text.DELETE) { delete(); true }) },
+    ) {
+        if (offset < 0f) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .graphicsLayer {
+                        // In the row's coordinates; this box sits at the row's right end. The icon
+                        // is centred in the red while it's small, then rests near its right end.
+                        val icon = iconSize * density
+                        val pillLeft = width + outset * density + offset + gap * density
+                        val pillRight = width + outset * density
+                        val x = maxOf((pillLeft + pillRight) / 2, pillRight - 2 * gap * density - icon / 2)
+                        translationX = x - (width - icon / 2)
+                        val grow = ((pillRight - pillLeft) / (icon + 2 * gap * density)).coerceIn(0f, 1f)
+                        alpha = grow
+                        scaleX = (0.6f + 0.4f * grow) * iconScale
+                        scaleY = scaleX
+                    },
+            ) {
+                DesignIcon(Icon.DELETE, Tokens.size.icon.drop, Tokens.size.icon.dropStroke, Tokens.color.text.primary.color)
+            }
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    translationX = offset
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .drawBehind {
+                    if (lit <= 0f) return@drawBehind
+                    val o = outset * density
+                    val top = inset * density
+                    drawRoundRect(
+                        Tokens.color.surface.pressed.color.copy(alpha = Tokens.color.surface.pressed.color.alpha * lit),
+                        topLeft = Offset(-o, top),
+                        size = Size(size.width + 2 * o, size.height - 2 * top),
+                        cornerRadius = CornerRadius(radius * density),
+                    )
+                },
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(interaction, indication = null, role = Role.Button, onClickLabel = if (open) "Hide actions" else "Show actions") { actions.select(r.id) }
+                    .padding(vertical = Tokens.space.recordingRow.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.rowGap.dp),
+            ) {
+                val size = Tokens.size.thumbnail.dp
+                val shape = RoundedCornerShape(Tokens.radius.thumbnail.dp)
+                Box(Modifier.size(size).clip(shape).background(Tokens.color.surface.card.color)) {
+                    thumbnail(r.thumbnail)?.let { Image(it, null, Modifier.size(size), contentScale = ContentScale.Crop) }
+                }
+                Column(Modifier.weight(1f)) {
+                    BasicText(formatWhen(r.startedAt, wallNow), style = Tokens.typography.rowTitle.onFeed(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText("${formatDuration(r.durationMs)} · ${formatSize(r.sizeBytes)}", style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
+                }
+            }
+            if (open) {
+                // Three equal pills across the row.
+                Row(
+                    Modifier.padding(bottom = Tokens.space.page.rowGap.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.actionsGap.dp),
+                ) {
+                    SecondaryButton(Icon.SHARE, Text.SHARE, Tokens.color.text.primary.color, Modifier.weight(1f)) { actions.share(r.id) }
+                    SecondaryButton(Icon.FOLDER, Text.FOLDER, Tokens.color.text.primary.color, Modifier.weight(1f)) { actions.showFolder(r.id) }
+                    SecondaryButton(Icon.DELETE, Text.DELETE, Tokens.color.text.danger.color, Modifier.weight(1f)) { delete() }
+                }
+            }
+        }
+    }
+}

@@ -73,6 +73,9 @@ export class App {
     this.#screen = new Screen({
       wall: () => options.wall(options.clock.now()),
       thumbnail: (t: Thumbnail) => thumbnailElement(options.feeds.get(t.feed), t),
+      act: (action) => {
+        this.#act(action);
+      },
     });
     applyTheme(this.#screen.element);
     options.container.replaceChildren(this.#screen.element);
@@ -209,7 +212,12 @@ export class App {
         return q(`[data-action="drop:${target}"]`);
       case "share":
       case "delete":
-        return q(`[data-action^="${target}:"]`);
+        // The open row's: the others' actions are there too, but inert.
+        return (
+          [...root.querySelectorAll<HTMLElement>(`[data-action^="${target}:"]`)].find(
+            (el) => !el.closest("[inert]"),
+          ) ?? null
+        );
       default:
         return q(`[data-action="${target}"]`);
     }
@@ -218,7 +226,11 @@ export class App {
   #onClick(e: MouseEvent): void {
     const el = (e.target as Element).closest<HTMLElement>("[data-action]");
     const action = el?.dataset.action;
-    if (!action) return;
+    if (action) this.#act(action);
+  }
+
+  /** Does what a control's data-action says. */
+  #act(action: string): void {
     const [kind, arg = ""] = action.split(/:(.*)/s);
     switch (kind) {
       case "drop":

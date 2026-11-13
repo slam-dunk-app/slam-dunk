@@ -473,33 +473,62 @@
   font: var(--font-action);
 }
 
-/*
- * A pressed or open row lights up: a rounded highlight past the content on both sides, clear of
- * the dividers. A pressed row also shrinks a little.
- */
-.recording {
-  position: relative;
-  transition: scale 120ms ease-out;
+/* Recording rows draw their own dividers, so they can collapse with them. */
+.recordings > * + * {
+  border-top: none;
 }
 
-.recording::before {
+.recording {
+  overflow-y: clip;
+}
+
+.recording-inner {
+  position: relative;
+}
+
+.recording-divider {
+  display: block;
+  height: var(--size-divider);
+  background: var(--color-divider);
+}
+
+/* Moves with the finger and shrinks while pressed (set in recordings.ts). */
+.recording-slide {
+  position: relative;
+  --lit: 0;
+  touch-action: pan-y;
+}
+
+/*
+ * A pressed, open or swiped row lights up: a rounded highlight past the content on both sides,
+ * clear of the dividers.
+ */
+.recording-slide::before {
   content: "";
   position: absolute;
   inset: var(--space-row-highlight-inset) calc(-1 * var(--space-row-highlight-outset));
   border-radius: var(--radius-row);
   background: var(--color-pressed);
-  opacity: 0;
-  transition: opacity 200ms ease;
+  opacity: var(--lit);
   pointer-events: none;
 }
 
-.recording-open::before,
-.recording:has(.recording-button:active)::before {
-  opacity: 1;
+/* The red pill behind a row being swiped, growing from the right. */
+.recording-red {
+  position: absolute;
+  top: calc(var(--size-divider) + var(--space-row-highlight-inset));
+  bottom: var(--space-row-highlight-inset);
+  right: calc(-1 * var(--space-row-highlight-outset));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--color-error);
 }
 
-.recording:has(.recording-button:active) {
-  scale: var(--press-scale);
+.recording-trash {
+  display: inline-flex;
+  flex-shrink: 0;
 }
 
 .screen .recording-button {

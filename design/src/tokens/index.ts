@@ -186,6 +186,7 @@ export const T = {
     recordingRow: px("space.recordingRow"),
     rowHighlightOutset: px("space.row.highlightOutset"),
     rowHighlightInset: px("space.row.highlightInset"),
+    rowSwipeGap: px("space.row.swipeGap"),
     statusDotRight: px("space.statusDot.right"),
     statusDotTop: px("space.statusDot.top"),
   },
@@ -266,7 +267,19 @@ export const T = {
       stiffness: num("motion.spring.row.stiffness"),
       dampingRatio: num("motion.spring.row.dampingRatio"),
     },
+    popSpring: {
+      stiffness: num("motion.spring.pop.stiffness"),
+      dampingRatio: num("motion.spring.pop.dampingRatio"),
+    },
     pressScale: num("motion.press.scale"),
+  },
+  gesture: {
+    deleteThreshold: num("gesture.deleteThreshold"),
+    flickVelocity: num("gesture.flickVelocity"),
+    flickMinimum: num("gesture.flickMinimum"),
+    resistance: num("gesture.resistance"),
+    armedIconScale: num("gesture.armedIconScale"),
+    idleOpacity: num("gesture.idleOpacity"),
   },
 } as const;
 
