@@ -45,8 +45,8 @@ class LayoutTest {
     fun `side drops merge into the recording pill`() {
         val boxes = layout(state(Scenarios.StateSpec(recordingFor = 3.0)), phone)
         val shutter = boxes.getValue(DropId.SHUTTER)
-        assertEquals(176.0, shutter.w)
-        assertEquals(66.0, shutter.h)
+        assertEquals(Tokens.size.recordingPill.width, shutter.w)
+        assertEquals(Tokens.size.recordingPill.height, shutter.h)
         assertEquals(shutter.x, boxes.getValue(DropId.RECORDINGS).x)
         assertEquals(shutter.x, boxes.getValue(DropId.SETTINGS).x)
         assertEquals(Tokens.size.drop.hidden, boxes.getValue(DropId.STATUS).w)

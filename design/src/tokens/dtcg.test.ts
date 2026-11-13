@@ -13,7 +13,7 @@ describe("tokens.json", () => {
   });
 
   it("has no token the mock doesn't use", () => {
-    expect(T.size.drop.status).toBe(44);
+    expect(T.size.drop.status).toBe(52);
     expect(unusedTokens()).toEqual([]);
   });
 

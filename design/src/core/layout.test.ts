@@ -50,7 +50,10 @@ describe("layout", () => {
 
   it("merges the side drops into the recording pill", () => {
     const boxes = layout(state({ recordingFor: 3 }), phone, t);
-    expect(boxes.shutter).toMatchObject({ w: 176, h: 66 });
+    expect(boxes.shutter).toMatchObject({
+      w: T.size.recordingPill.width,
+      h: T.size.recordingPill.height,
+    });
     expect(boxes.recordings.x).toBe(boxes.shutter.x);
     expect(boxes.settings.x).toBe(boxes.shutter.x);
     expect(boxes.status.w).toBe(T.size.drop.hidden);

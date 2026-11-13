@@ -29,6 +29,7 @@ import ch.vamr.core.Sensor
 import ch.vamr.core.tokens.Tokens
 import ch.vamr.recorder.ui.RecorderScreen
 import ch.vamr.recorder.ui.ScreenHost
+import ch.vamr.recorder.ui.TouchTargets
 import ch.vamr.recorder.ui.gl.GlassRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -84,7 +85,7 @@ class MainActivity : ComponentActivity() {
                 if (state.recording != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
-            RecorderScreen(state, host)
+            TouchTargets { RecorderScreen(state, host) }
         }
     }
 

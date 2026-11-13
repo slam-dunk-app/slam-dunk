@@ -5,6 +5,7 @@ import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -14,12 +15,15 @@ import androidx.compose.ui.graphics.Shadow as ComposeShadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.PathParser
@@ -117,4 +121,21 @@ fun Modifier.tokenShadow(shadow: Shadow, radius: Dp, fill: Color): Modifier = dr
     }
     val r = radius.toPx()
     drawContext.canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint)
+}
+
+/**
+ * Every control takes taps from at least `size.touchTarget` around its centre (behaviour.md,
+ * Accessibility). Compose already widens the hit area of small clickables to the view
+ * configuration's minimum touch target; this sets that minimum from the token.
+ */
+@Composable
+fun TouchTargets(content: @Composable () -> Unit) {
+    val base = LocalViewConfiguration.current
+    val target = Tokens.size.touchTarget.dp
+    val config = remember(base) {
+        object : ViewConfiguration by base {
+            override val minimumTouchTargetSize = DpSize(target, target)
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides config, content = content)
 }
