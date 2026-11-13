@@ -57,7 +57,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     val storage = Storage(context)
 
     private val cameraManager = context.getSystemService(CameraManager::class.java)
-    private val choice: CameraChoice? = runCatching { CameraChoice.choose(cameraManager).firstOrNull() }.getOrNull()
+    private val choice: CameraChoice? = runCatching {
+        val all = CameraChoice.choose(cameraManager)
+        if (ch.vamr.recorder.capture.Overrides.camera == "main") all.firstOrNull { it.lens == CameraChoice.Lens.MAIN } else all.firstOrNull()
+    }.getOrNull()
     private var camera: Camera? = null
     private var cameraTexture: SurfaceTexture? = null
     @Volatile
@@ -262,7 +265,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     "camera_clock" to cameraClock.name.lowercase(),
                     "imu_sensor" to imu.description(),
                     "exposure_cap_s" to ch.vamr.recorder.capture.Exposure.MAX_EXPOSURE_NS / 1e9,
-                    "manual_exposure" to c.hasManualSensor,
+                    "manual_exposure" to (c.hasManualSensor && ch.vamr.recorder.capture.Overrides.manualExposure),
                     "stabilisation" to if (c.hasOis && !c.canDisableOis) "on" else "off",
                 ),
             ),

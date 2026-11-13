@@ -66,7 +66,7 @@ enum class CameraClock {
 }
 
 /**
- * The camera, configured for recording: fixed focus at infinity, stabilisation and distortion
+ * The camera, configured for recording: fixed focus, stabilisation and distortion
  * correction off, 30 fps, and our own auto-exposure with exposure time capped at
  * [Exposure.MAX_EXPOSURE_NS] (see [Exposure]). Frames are copied out as 8-bit grayscale (the Y
  * plane), in sensor orientation.
@@ -105,7 +105,7 @@ class Camera(
     private val exposure = Exposure(choice.characteristics)
     private var awbLocked = false
     private var framesSeen = 0
-    private var clock = if (choice.timestampOnBootClock) CameraClock.BOOT_TIME else CameraClock.UNKNOWN
+    private var clock = if (choice.timestampOnBootClock && Overrides.bootClock) CameraClock.BOOT_TIME else CameraClock.UNKNOWN
     private var clockOffsetNs = 0L
     private var clockReported = false
     private val clockSamples = ArrayList<Pair<Long, Long>>()
@@ -225,10 +225,10 @@ class Camera(
         if (c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.contains(fps) == true) {
             b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps)
         }
-        // Focus: fixed at infinity. Ultra-wides are usually fixed-focus anyway.
+        // Focus: fixed (see CameraChoice.focusDiopters). Ultra-wides are usually fixed-focus anyway.
         if (!choice.fixedFocus) {
             b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
-            set(CaptureRequest.LENS_FOCUS_DISTANCE, 0f)
+            set(CaptureRequest.LENS_FOCUS_DISTANCE, choice.focusDiopters)
         }
         // White balance: automatic until it settles, then locked (it shifts the gray levels).
         b.set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
@@ -385,7 +385,7 @@ class Camera(
 class Exposure(characteristics: CameraCharacteristics) {
     class Manual(val exposureNs: Long, val iso: Int)
 
-    private val canManual = characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+    private val canManual = Overrides.manualExposure && characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
         ?.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) == true
     private val exposureRange = characteristics.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
     private val isoRange = characteristics.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)

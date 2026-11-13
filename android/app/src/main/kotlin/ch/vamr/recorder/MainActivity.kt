@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
+        ch.vamr.recorder.capture.Overrides.read(intent)
         renderer = GlassRenderer(assets, resources.displayMetrics.density)
         val name = intent.getStringExtra("scenario")
         val scenarios = runCatching { assets.open("design/scenarios.json").bufferedReader().readText() }.getOrNull()

@@ -44,6 +44,20 @@ data class CameraChoice(
     val fixedFocus: Boolean
         get() = (characteristics.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f) == 0f
 
+    /**
+     * Where to fix the focus, in diopters: infinity (0) for the ultra-wide, where everything is
+     * sharp anyway; for a main camera the hyperfocal distance where the phone reports a calibrated
+     * one, so that things from a metre or two on stay sharp indoors.
+     */
+    val focusDiopters: Float
+        get() {
+            if (lens == Lens.ULTRA_WIDE) return 0f
+            val calibrated = characteristics.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION) !=
+                CameraMetadata.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED
+            val hyperfocal = characteristics.get(CameraCharacteristics.LENS_INFO_HYPERFOCAL_DISTANCE) ?: 0f
+            return if (calibrated && hyperfocal > 0f) hyperfocal else 0f
+        }
+
     val canDisableOis: Boolean
         get() = characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
             ?.let { modes -> modes.isEmpty() || modes.contains(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF) } ?: true
