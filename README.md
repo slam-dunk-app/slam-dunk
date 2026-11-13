@@ -46,6 +46,26 @@ The plan covers:
 
 ---
 
+## 🛠️ Development environment
+
+Install what the part you work on needs:
+
+| Part | Needs |
+|---|---|
+| Python tools ([`vamr_dataset/`](vamr_dataset), [`importers/`](importers)) | [uv](https://docs.astral.sh/uv/) (it fetches Python and the packages in `uv.lock`) |
+| Design system ([`design/`](design)) | Node.js 24; Chromium and ffmpeg for the smoke test, stills and videos |
+| Android app ([`android/`](android)) | JDK 21, the Android SDK (platform 37, build-tools 36.0.0); uv and Node.js for some tests |
+
+Libraries are pinned by each part's lock file (`uv.lock`,
+`design/package-lock.json`, the Gradle version catalog and wrapper).
+
+**With Nix (optional).** [`flake.nix`](flake.nix) provides all of the above
+at pinned versions: run `nix develop`, or `direnv allow` once with
+[nix-direnv](https://github.com/nix-community/nix-direnv). The commands in
+the READMEs then work unchanged. Nix is never required.
+
+---
+
 ## 🧰 Converting a recording
 
 All recordings are converted into one [dataset format](docs/dataset-format.md)

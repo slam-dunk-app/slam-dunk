@@ -10,7 +10,9 @@ Android 10 (API 29) or later, with OpenGL ES 3. Tested on a Pixel 9a
 
 ## Building
 
-Needs JDK 21 and the Android SDK (platform 37). Gradle comes with the wrapper.
+Needs JDK 21 and the Android SDK (platform 37, build-tools 36.0.0). Gradle
+comes with the wrapper. The optional Nix shell provides them (see
+"Development environment" in the [top-level README](../README.md)).
 
 ```sh
 cd android

@@ -102,7 +102,8 @@ names them all). New text goes into `src/core/content.ts` and the text table in
 Needs [Node.js](https://nodejs.org) 24 or later. The smoke test, stills and
 videos also need Chromium (found on the `PATH`, or set
 `CHROMIUM=/path/to/chrome`, or run `npx playwright-core install chromium`) and,
-for videos, [ffmpeg](https://ffmpeg.org).
+for videos, [ffmpeg](https://ffmpeg.org). The optional Nix shell (`nix develop`
+from the repository root) provides all of them.
 
 ```sh
 cd design
