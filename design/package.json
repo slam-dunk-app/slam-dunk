@@ -21,6 +21,7 @@
     "smoke": "node tools/smoke.ts",
     "stills": "node tools/capture.ts stills",
     "videos": "node tools/capture.ts videos",
+    "app-icon": "node tools/app-icon/export.ts",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build",
     "all": "npm run check && npm run smoke && npm run tokens && npm run stills && npm run videos"
   },
