@@ -22,7 +22,8 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties   # once, if ANDROID_HOME isn't 
 ```
 
 The build reads [`../design`](../design) directly: nothing generated is
-committed.
+committed, except the launcher icon's PNGs in `app/src/main/res/mipmap-*`
+(see [`design/app-icon`](../design/app-icon)).
 
 | From `design/` | Becomes | Where |
 |---|---|---|

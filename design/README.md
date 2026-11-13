@@ -14,6 +14,7 @@ Open the mock to see it: `npm run dev` (see [Working on it](#working-on-it)).
 |               | [`behaviour.md`](behaviour.md)     | What the app does: layout rules, states, motion, pages, text, accessibility.     |
 |               | [`glass.md`](glass.md)             | How the liquid glass is drawn.                                                   |
 |               | [`icons/`](icons)                  | The icons, as SVG.                                                               |
+|               | [`app-icon/`](app-icon)            | The app icon: SVG and PNG for every platform and size.                           |
 |               | [`scenarios.json`](scenarios.json) | Named states and scripted sequences that every platform renders, for comparison. |
 | **Reference** | [`src/`](src)                      | The mock: the app on the web, built from the files above.                        |
 | **Built**     | `out/` (not committed)             | The built mock (one HTML file), stills, videos and canonical tokens.             |
@@ -34,6 +35,11 @@ generated is committed anywhere, so nothing can drift:
 | Web      | Imports `tokens.json` directly ([`src/tokens/index.ts`](src/tokens/index.ts)).    | Imports the SVGs directly.                                                       |
 
 For this to work the apps live in this repository, next to `design/`.
+
+The one exception is the [app icon](app-icon): `npm run app-icon` renders it
+from its settings, and the result is committed, here and in the Android app's
+resources, because only a browser renders it correctly and building the apps
+shouldn't need one. `npm test` fails when the committed files are out of date.
 
 The mock's code is split the way the apps should be:
 
@@ -114,6 +120,7 @@ npm run build        # the mock as one self-contained file: out/mock/index.html
 npm run tokens       # out/tokens.canonical.json
 npm run stills       # out/stills/*.png and out/stills/index.html
 npm run videos       # out/videos/*.mp4 (about 20 minutes with software rendering)
+npm run app-icon     # app-icon/ and the Android launcher icon, from app-icon/settings.json
 npm run all          # all of the above
 ```
 

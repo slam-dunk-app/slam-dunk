@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- A dim scene, like the feed behind the drops. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient
-        android:angle="270"
-        android:endColor="#FF0E1013"
-        android:startColor="#FF2A3138" />
-</shape>
