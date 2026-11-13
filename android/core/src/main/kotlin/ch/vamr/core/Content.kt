@@ -166,6 +166,7 @@ object Text {
     const val SETTINGS_FOOTNOTE = "The camera is always recorded."
     const val SHOW_FOLDER = "Show folder"
     const val SHARE = "Share"
+    const val FOLDER = "Folder"
     const val DELETE = "Delete"
     const val NO_RECORDINGS = "No recordings yet."
     const val DISMISS = "Dismiss"

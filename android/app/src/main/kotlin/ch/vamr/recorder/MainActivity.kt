@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
             fix = ::fix,
             share = { id -> controller?.share(id) { startActivity(it) } },
             delete = { id -> controller?.delete(id) ?: scenario?.dispatch(ch.vamr.core.Event.DeleteRecording(id)) },
-            showFolder = { controller?.storage?.showFolder() },
+            showFolder = { id -> controller?.storage?.showFolder(id) },
             now = { System.nanoTime() / 1e6 },
             wallNow = { scenario?.wallNow() ?: System.currentTimeMillis() },
             reducedMotion = ::reducedMotion,

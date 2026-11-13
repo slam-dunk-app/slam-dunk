@@ -115,7 +115,7 @@
     { "name": "recordings", "description": "Recordings page.", "state": { "page": "recordings" } },
     {
       "name": "recordings-selected",
-      "description": "A recording tapped: Share and Delete.",
+      "description": "A recording tapped: Share, Folder and Delete.",
       "state": { "page": "recordings", "selected": 0 }
     },
     {

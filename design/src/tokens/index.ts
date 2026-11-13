@@ -166,7 +166,6 @@ export const T = {
       pinsBottom: px("space.page.pinsBottom"),
       rowGap: px("space.page.rowGap"),
       markGap: px("space.page.markGap"),
-      actionsIndent: px("space.page.actionsIndent"),
       actionsGap: px("space.page.actionsGap"),
       footnoteTop: px("space.page.footnoteTop"),
       headerGap: px("space.page.headerGap"),

@@ -247,7 +247,7 @@ export class App {
         this.#o.onSystemAction?.("share", arg);
         break;
       case "folder":
-        this.#o.onSystemAction?.("folder");
+        this.#o.onSystemAction?.("folder", arg || undefined);
         break;
     }
   }

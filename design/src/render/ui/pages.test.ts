@@ -54,8 +54,9 @@ describe("recordings page", () => {
       b.getAttribute("aria-expanded"),
     );
     expect(expanded).toEqual(["false", "true", "false", "false", "false"]);
-    expect(actions(el).filter((a) => /^(share|delete):/.test(a ?? ""))).toEqual([
+    expect(actions(el).filter((a) => /^(share|folder|delete):/.test(a ?? ""))).toEqual([
       "share:f1",
+      "folder:f1",
       "delete:f1",
     ]);
   });

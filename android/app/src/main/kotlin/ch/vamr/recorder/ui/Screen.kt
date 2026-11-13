@@ -105,7 +105,8 @@ class ScreenHost(
     val fix: (Sensor) -> Unit,
     val share: (String) -> Unit,
     val delete: (String) -> Unit,
-    val showFolder: () -> Unit,
+    /** Opens one recording's folder, or with null the folder with all of them. */
+    val showFolder: (String?) -> Unit,
     /** Monotonic time in ms (the clock of AppState's times): System.nanoTime() / 1e6. */
     val now: () -> Double,
     val wallNow: () -> Long,

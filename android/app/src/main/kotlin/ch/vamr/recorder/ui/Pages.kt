@@ -74,7 +74,8 @@ class PageActions(
     val select: (String) -> Unit,
     val share: (String) -> Unit,
     val delete: (String) -> Unit,
-    val showFolder: () -> Unit,
+    /** Opens one recording's folder, or with null the folder with all of them. */
+    val showFolder: (String?) -> Unit,
 )
 
 /**
@@ -281,7 +282,7 @@ private fun RecordingsPage(s: AppState, wallNow: Long, thumbnail: @Composable (S
     ) {
         BasicText(recordingsSummary(list), Modifier.weight(1f), style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
         Row(
-            Modifier.clickable(role = Role.Button, onClick = actions.showFolder),
+            Modifier.clickable(role = Role.Button) { actions.showFolder(null) },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.markGap.dp),
         ) {
@@ -352,29 +353,31 @@ private fun RecordingRow(r: Recording, selected: Boolean, wallNow: Long, thumbna
             }
         }
         if (selected) {
+            // Three equal pills across the row.
             Row(
-                Modifier.padding(start = Tokens.space.page.actionsIndent.dp, bottom = Tokens.space.page.rowGap.dp),
+                Modifier.padding(bottom = Tokens.space.page.rowGap.dp),
                 horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.actionsGap.dp),
             ) {
-                SecondaryButton(Icon.SHARE, Text.SHARE, Tokens.color.text.primary.color) { actions.share(r.id) }
-                SecondaryButton(Icon.DELETE, Text.DELETE, Tokens.color.text.danger.color) { actions.delete(r.id) }
+                SecondaryButton(Icon.SHARE, Text.SHARE, Tokens.color.text.primary.color, Modifier.weight(1f)) { actions.share(r.id) }
+                SecondaryButton(Icon.FOLDER, Text.FOLDER, Tokens.color.text.primary.color, Modifier.weight(1f)) { actions.showFolder(r.id) }
+                SecondaryButton(Icon.DELETE, Text.DELETE, Tokens.color.text.danger.color, Modifier.weight(1f)) { actions.delete(r.id) }
             }
         }
     }
 }
 
 @Composable
-private fun SecondaryButton(icon: Icon, label: String, color: Color, onClick: () -> Unit) {
+private fun SecondaryButton(icon: Icon, label: String, color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        Modifier
+        modifier
             .clip(CircleShape)
             .background(Tokens.color.surface.control.color)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = Tokens.space.button.paddingHorizontal.dp, vertical = Tokens.space.button.paddingVertical.dp),
+            .padding(vertical = Tokens.space.button.paddingVertical.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Tokens.space.button.iconGap.dp),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.space.button.iconGap.dp, Alignment.CenterHorizontally),
     ) {
         DesignIcon(icon, Tokens.size.icon.action, Tokens.size.icon.dropStroke, color)
-        BasicText(label, style = Tokens.typography.action.style(color))
+        BasicText(label, style = Tokens.typography.action.style(color), maxLines = 1)
     }
 }

@@ -216,7 +216,7 @@ names the lens, so a recording made with the main camera doesn't go unnoticed.
 ### Recordings
 
 - A header with the number and total size of the recordings, and **Show
-  folder** on the right.
+  folder** on the right, which opens the folder with all recordings.
 - One row per recording, newest first: a grayscale thumbnail
   (`size.thumbnail`, the recording is grayscale too), when it was recorded
   ("Today, 14:32", "Yesterday, 18:51", "10 Nov, 09:17") and its length and
@@ -226,12 +226,14 @@ names the lens, so a recording made with the main camera doesn't go unnoticed.
   content on both sides and stays `space.row.highlightInset` clear of the
   dividers, so it never touches them. The row shrinks a little
   (`motion.press.scale`, on `motion.spring.row`) while it's held.
-- **Tap a row** to show Share and Delete below it; the highlight stays and
-  holds them. Tap it again to hide them. Only one row is open at a time.
+- **Tap a row** to show three equal glass pills below it, **Share**,
+  **Folder** and **Delete**; the highlight stays and holds them. Tap it again
+  to hide them. Only one row is open at a time.
 - **Share** sends the recording as one zip file holding its dataset folder.
   The zip doesn't compress (the bag inside is compressed already) and is made
   while the receiving app reads it, so the share sheet comes up at once and no
   copy is stored.
+- **Folder** opens this recording's folder in the file manager.
 - No replay: frames are stored raw, not as a video. No health badges.
 - Empty: "No recordings yet."
 
@@ -243,8 +245,8 @@ Where files go, per platform:
   storage permission, the app's own folder under `Android/data` instead.)
 - **iOS:** the app's documents with file sharing on, so the Files app shows
   them.
-- **Web:** files leave the browser only as downloads; Show folder and Share
-  become Download, of the same zip.
+- **Web:** files leave the browser only as downloads. Show folder and Folder
+  go, and Share becomes Download, of the same zip.
 
 ## Text
 
@@ -268,7 +270,7 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Error cards                  | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved.                                    |
 | Status rows                  | Healthy · Stabilised · No access · In use · Missing · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · No fix yet · ≈ N min left · N GB free |
 | Settings                     | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / The camera is always recorded.                                                                                                                        |
-| Recordings                   | N recordings · N GB / Show folder / Share / Delete / No recordings yet.                                                                                                                                                         |
+| Recordings                   | N recordings · N GB / Show folder / Share / Folder / Delete / No recordings yet.                                                                                                                                                |
 
 Sizes use decimal units (MB, GB), as phones show storage. Times are local and
 24-hour.

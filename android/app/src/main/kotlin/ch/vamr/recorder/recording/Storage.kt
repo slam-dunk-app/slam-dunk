@@ -122,9 +122,10 @@ class Storage(private val context: Context) {
         File(context.cacheDir, "share").deleteRecursively()
     }
 
-    /** Opens the recordings folder in the file manager; false if no app could. */
-    fun showFolder(): Boolean {
-        val relative = root.relativeTo(Environment.getExternalStorageDirectory()).path
+    /** Opens the recordings folder, or one recording's folder, in the file manager; false if no app could. */
+    fun showFolder(id: String? = null): Boolean {
+        val folder = if (id == null) root else File(root, id)
+        val relative = folder.relativeTo(Environment.getExternalStorageDirectory()).path
         val document = DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE, "primary:$relative")
         val attempts = listOf(
             Intent(Intent.ACTION_VIEW).setDataAndType(document, DocumentsContract.Document.MIME_TYPE_DIR),

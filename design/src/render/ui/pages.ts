@@ -199,6 +199,17 @@ function recording(r: Recording, selected: boolean, ctx: PageContext): HTMLEleme
           "button",
           {
             type: "button",
+            class: "secondary",
+            "data-action": `folder:${r.id}`,
+            "data-key": "folder-recording",
+          },
+          icon("folder", T.size.icon.action, T.size.icon.dropStroke),
+          TEXT.folder,
+        ),
+        h(
+          "button",
+          {
+            type: "button",
             class: "secondary danger",
             "data-action": `delete:${r.id}`,
             "data-key": "delete",

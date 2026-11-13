@@ -314,6 +314,7 @@ export const TEXT = {
   settingsFootnote: "The camera is always recorded.",
   showFolder: "Show folder",
   share: "Share",
+  folder: "Folder",
   delete: "Delete",
   noRecordings: "No recordings yet.",
   dismiss: "Dismiss",

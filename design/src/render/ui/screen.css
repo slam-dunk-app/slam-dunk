@@ -521,10 +521,19 @@
   filter: grayscale(1);
 }
 
+/* Three equal pills across the row. */
 .recording-actions {
   display: flex;
   gap: var(--space-page-actions-gap);
-  padding: 0 0 var(--space-page-row-gap) var(--space-page-actions-indent);
+  padding: 0 0 var(--space-page-row-gap);
+}
+
+.recording-actions .secondary {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  padding-left: 0;
+  padding-right: 0;
 }
 
 .screen .secondary {
