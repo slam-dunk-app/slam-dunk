@@ -221,8 +221,13 @@ names the lens, so a recording made with the main camera doesn't go unnoticed.
   (`size.thumbnail`, the recording is grayscale too), when it was recorded
   ("Today, 14:32", "Yesterday, 18:51", "10 Nov, 09:17") and its length and
   size.
-- **Tap a row** to show Share and Delete below it; tap it again to hide them.
-  Only one row is open at a time.
+- **Pressing a row** lights it up: a rounded highlight (`color.surface.pressed`,
+  `radius.row`) that reaches `space.row.highlightOutset` past the row's
+  content on both sides and stays `space.row.highlightInset` clear of the
+  dividers, so it never touches them. The row shrinks a little
+  (`motion.press.scale`, on `motion.spring.row`) while it's held.
+- **Tap a row** to show Share and Delete below it; the highlight stays and
+  holds them. Tap it again to hide them. Only one row is open at a time.
 - **Share** sends the recording as one zip file holding its dataset folder.
   The zip doesn't compress (the bag inside is compressed already) and is made
   while the receiving app reads it, so the share sheet comes up at once and no

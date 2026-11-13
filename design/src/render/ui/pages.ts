@@ -162,7 +162,7 @@ function recordings(s: AppState, ctx: PageContext): HTMLElement {
 function recording(r: Recording, selected: boolean, ctx: PageContext): HTMLElement {
   return h(
     "div",
-    { class: "recording" },
+    { class: `recording${selected ? " recording-open" : ""}` },
     h(
       "button",
       {

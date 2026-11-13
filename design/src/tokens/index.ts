@@ -53,6 +53,7 @@ export const T = {
     textDanger: color("color.text.danger"),
     card: color("color.surface.card"),
     control: color("color.surface.control"),
+    pressed: color("color.surface.pressed"),
     actionBackground: color("color.action.background"),
     actionForeground: color("color.action.foreground"),
     switchOutlineOff: color("color.switch.outlineOff"),
@@ -184,12 +185,15 @@ export const T = {
     switchKnobOff: px("space.switchKnobOff"),
     switchKnobOn: px("space.switchKnobOn"),
     recordingRow: px("space.recordingRow"),
+    rowHighlightOutset: px("space.row.highlightOutset"),
+    rowHighlightInset: px("space.row.highlightInset"),
     statusDotRight: px("space.statusDot.right"),
     statusDotTop: px("space.statusDot.top"),
   },
   radius: {
     card: px("radius.card"),
     thumbnail: px("radius.thumbnail"),
+    row: px("radius.row"),
     full: px("radius.full"),
   },
   shadow: {
@@ -259,6 +263,11 @@ export const T = {
     switchColor: transition("motion.switch.color"),
     feedMessageFade: transition("motion.feedMessage.fade"),
     blinkPeriod: ms("motion.blink.period"),
+    rowSpring: {
+      stiffness: num("motion.spring.row.stiffness"),
+      dampingRatio: num("motion.spring.row.dampingRatio"),
+    },
+    pressScale: num("motion.press.scale"),
   },
 } as const;
 

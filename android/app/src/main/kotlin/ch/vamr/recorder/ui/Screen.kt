@@ -408,6 +408,7 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
                 thumbnail = host.thumbnail,
                 actions = actions,
                 titleFocus = motion.titleFocus,
+                reducedMotion = host.reducedMotion(),
             )
         }
     }

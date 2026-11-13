@@ -84,6 +84,8 @@ export function themeProperties(): Record<string, string> {
     "--space-feed-message-button-vertical": px(sp.feedMessage.buttonPaddingVertical),
     "--space-feed-message-button-horizontal": px(sp.feedMessage.buttonPaddingHorizontal),
     "--space-recording-row": px(sp.recordingRow),
+    "--space-row-highlight-outset": px(sp.rowHighlightOutset),
+    "--space-row-highlight-inset": px(sp.rowHighlightInset),
     "--space-status-dot-right": px(sp.statusDotRight),
     "--space-status-dot-top": px(sp.statusDotTop),
   });
@@ -91,6 +93,8 @@ export function themeProperties(): Record<string, string> {
   Object.assign(vars, {
     "--radius-card": px(T.radius.card),
     "--radius-thumbnail": px(T.radius.thumbnail),
+    "--radius-row": px(T.radius.row),
+    "--press-scale": String(T.motion.pressScale),
     "--radius-full": px(T.radius.full),
     "--shadow-icon": `drop-shadow(${shadow(T.shadow.icon)})`,
     "--shadow-text": shadow(T.shadow.text),

@@ -17,7 +17,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -80,6 +90,7 @@ fun PageContent(
     thumbnail: @Composable (String?) -> ImageBitmap?,
     actions: PageActions,
     titleFocus: FocusRequester,
+    reducedMotion: Boolean,
 ) {
     Column {
         BasicText(
@@ -94,7 +105,7 @@ fun PageContent(
         when (id) {
             PageId.STATUS -> StatusPage(s, actions)
             PageId.SETTINGS -> SettingsPage(switchOn, { s.settings[it] }, actions)
-            PageId.RECORDINGS -> RecordingsPage(s, wallNow, thumbnail, actions)
+            PageId.RECORDINGS -> RecordingsPage(s, wallNow, thumbnail, actions, reducedMotion)
         }
     }
 }
@@ -260,7 +271,7 @@ private fun Switch(on: Double) {
 }
 
 @Composable
-private fun RecordingsPage(s: AppState, wallNow: Long, thumbnail: @Composable (String?) -> ImageBitmap?, actions: PageActions) {
+private fun RecordingsPage(s: AppState, wallNow: Long, thumbnail: @Composable (String?) -> ImageBitmap?, actions: PageActions, reducedMotion: Boolean) {
     val list = s.recordings
     val selected = s.page?.selected
     Row(
@@ -286,16 +297,46 @@ private fun RecordingsPage(s: AppState, wallNow: Long, thumbnail: @Composable (S
         )
         return
     }
-    Rows(list) { r -> RecordingRow(r, r.id == selected, wallNow, thumbnail, actions) }
+    Rows(list) { r -> RecordingRow(r, r.id == selected, wallNow, thumbnail, actions, reducedMotion) }
 }
 
 @Composable
-private fun RecordingRow(r: Recording, selected: Boolean, wallNow: Long, thumbnail: @Composable (String?) -> ImageBitmap?, actions: PageActions) {
-    Column {
+private fun RecordingRow(r: Recording, selected: Boolean, wallNow: Long, thumbnail: @Composable (String?) -> ImageBitmap?, actions: PageActions, reducedMotion: Boolean) {
+    // Our own highlight instead of the platform's ripple (behaviour.md, Recordings): rounded,
+    // past the content on both sides, clear of the dividers; lit while pressed or open.
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val lit by animateFloatAsState(if (pressed || selected) 1f else 0f, tween(Tokens.motion.card.fadeIn.durationMs.toInt()), label = "highlight")
+    val spring = Tokens.motion.spring.row
+    val scale by animateFloatAsState(
+        if (pressed && !reducedMotion) Tokens.motion.press.scale.toFloat() else 1f,
+        if (reducedMotion) snap() else spring(spring.dampingRatio.toFloat(), spring.stiffness.toFloat()),
+        label = "press",
+    )
+    val outset = Tokens.space.row.highlightOutset.dp
+    val inset = Tokens.space.row.highlightInset.dp
+    val radius = Tokens.radius.row.dp
+    val highlight = Tokens.color.surface.pressed.color
+    Column(
+        Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .drawBehind {
+                if (lit <= 0f) return@drawBehind
+                drawRoundRect(
+                    highlight.copy(alpha = highlight.alpha * lit),
+                    topLeft = Offset(-outset.toPx(), inset.toPx()),
+                    size = Size(size.width + 2 * outset.toPx(), size.height - 2 * inset.toPx()),
+                    cornerRadius = CornerRadius(radius.toPx()),
+                )
+            },
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .clickable(role = Role.Button, onClickLabel = if (selected) "Hide actions" else "Show actions") { actions.select(r.id) }
+                .clickable(interaction, indication = null, role = Role.Button, onClickLabel = if (selected) "Hide actions" else "Show actions") { actions.select(r.id) }
                 .padding(vertical = Tokens.space.recordingRow.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.rowGap.dp),
