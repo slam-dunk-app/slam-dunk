@@ -63,7 +63,10 @@ data class MergeStats(
 /**
  * Puts samples from several sources (each in its own time order, arriving with some delay) into
  * one time order, and enforces the format's rule that the IMU covers every image: images before
- * the first IMU sample and after the last one are dropped.
+ * the first IMU sample and after the last one are dropped. IMU samples more than [IMU_LEAD_NS]
+ * before the first image are dropped too: a recorder may pass some from before its start, so its
+ * first images are covered, but the dataset needn't begin long before them. If no image comes
+ * within [LEAD_WAIT_NS] of IMU data, the IMU is all kept (no image may ever come).
  *
  * A sample is written once a sample [delayNs] newer has arrived from any source, or at [finish].
  * Samples arriving later than that are still written, but out of order (counted in
@@ -87,6 +90,13 @@ class SampleMerger(
     private var lastWritten = Long.MIN_VALUE
     private var lastImu = Long.MIN_VALUE
     private var lastFrame = Long.MIN_VALUE
+    /**
+     * With IMU, the IMU samples and GPS fixes before the first image, in time order: the first
+     * image decides which IMU samples are kept, and the rest waits to stay in time order.
+     */
+    private val lead = ArrayDeque<Sample>()
+    /** Whether samples before the first image still wait in [lead]. */
+    private var leading = withImu
     var stats = MergeStats()
         private set
 
@@ -113,6 +123,18 @@ class SampleMerger(
     companion object {
         /** Long enough for GPS fixes, which arrive a few hundred ms after their timestamp. */
         const val DEFAULT_DELAY_NS = 500_000_000L
+
+        /**
+         * How long before the first image the IMU data begins: beyond any plausible offset
+         * between the camera's and the IMU's timestamps (tens of ms), which odometry may estimate.
+         */
+        const val IMU_LEAD_NS = 50_000_000L
+
+        /**
+         * How long the IMU waits for the first image before it's all kept: well beyond the half
+         * second a recorder passes from before its start, and the camera's delay.
+         */
+        const val LEAD_WAIT_NS = 2_000_000_000L
     }
 
     /** Writes everything still waiting. Images after the last IMU sample are dropped. */
@@ -120,11 +142,34 @@ class SampleMerger(
         val lastImuQueued = queue.filter { it.first is ImuSample }.maxOfOrNull { it.first.timeNs } ?: Long.MIN_VALUE
         val coverUntil = if (withImu) maxOf(lastImu, lastImuQueued) else Long.MAX_VALUE
         while (queue.isNotEmpty()) write(queue.poll().first, coverUntil)
+        // No image at all: keep the IMU.
+        flushLead(Long.MIN_VALUE)
     }
+
+    /** Writes what waited for the first image: the IMU from [fromNs] on (its newest sample in any case), and GPS. */
+    private fun flushLead(fromNs: Long) {
+        val newestImu = lead.lastOrNull { it is ImuSample }?.timeNs ?: Long.MIN_VALUE
+        for (s in lead) {
+            when (s) {
+                is ImuSample -> if (s.timeNs >= minOf(fromNs, newestImu)) writeImu(s)
+                is GpsSample -> writeGps(s)
+                is FrameSample -> Unit
+            }
+        }
+        lead.clear()
+        leading = false
+    }
+
+    private fun writeImu(s: ImuSample) = writer.imu(s.timeNs, s.gx, s.gy, s.gz, s.ax, s.ay, s.az)
+
+    private fun writeGps(s: GpsSample) = writer.gps(
+        s.timeNs, s.latitude, s.longitude, s.altitude, s.status, s.service, s.covariance, s.covarianceType,
+    )
 
     /** Releases waiting images without writing them, e.g. after a write error. */
     fun discard() {
         while (queue.isNotEmpty()) (queue.poll().first as? FrameSample)?.release?.invoke()
+        lead.clear()
     }
 
     private fun write(sample: Sample, coverUntil: Long) {
@@ -136,7 +181,15 @@ class SampleMerger(
                     return
                 }
                 lastImu = sample.timeNs
-                writer.imu(sample.timeNs, sample.gx, sample.gy, sample.gz, sample.ax, sample.ay, sample.az)
+                if (leading) {
+                    // Before the first image: wait to see which are needed. All of them are kept
+                    // if no image comes for long; until then they're only collected.
+                    lead.addLast(sample)
+                    val first = lead.first { it is ImuSample }.timeNs
+                    if (sample.timeNs - first > LEAD_WAIT_NS) flushLead(Long.MIN_VALUE)
+                } else {
+                    writeImu(sample)
+                }
             }
             is FrameSample -> try {
                 when {
@@ -144,6 +197,7 @@ class SampleMerger(
                     withImu && lastImu == Long.MIN_VALUE -> stats = stats.copy(framesBeforeImu = stats.framesBeforeImu + 1)
                     sample.timeNs > coverUntil -> stats = stats.copy(framesAfterImu = stats.framesAfterImu + 1)
                     else -> {
+                        if (leading) flushLead(sample.timeNs - IMU_LEAD_NS)
                         lastFrame = sample.timeNs
                         writer.image(sample.timeNs, sample.data, sample.offset, sample.rowStride, sample.width, sample.height, metadataFollows = true)
                         writer.frameMetadata(
@@ -155,10 +209,7 @@ class SampleMerger(
             } finally {
                 sample.release()
             }
-            is GpsSample -> writer.gps(
-                sample.timeNs, sample.latitude, sample.longitude, sample.altitude,
-                sample.status, sample.service, sample.covariance, sample.covarianceType,
-            )
+            is GpsSample -> if (leading) lead.addLast(sample) else writeGps(sample)
         }
     }
 }

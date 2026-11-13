@@ -31,6 +31,7 @@ import ch.vamr.core.Timing
 import ch.vamr.core.forgotten
 import ch.vamr.core.tokens.Tokens
 import ch.vamr.core.update
+import ch.vamr.dataset.ImuHistory
 import ch.vamr.dataset.RecentRate
 import ch.vamr.dataset.RecordingInfo
 import ch.vamr.dataset.SizeEstimate
@@ -45,7 +46,6 @@ import ch.vamr.recorder.recording.Storage
 import ch.vamr.recorder.ui.gl.GlassRenderer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Connects the design's state machine to the phone: the camera, the IMU and GPS, permissions,
@@ -70,10 +70,21 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     @Volatile
     private var cameraClock = CameraClock.UNKNOWN
 
-    private val imuSamples = AtomicLong()
+    /**
+     * The IMU's recent samples, for the rate it delivers and for the start of a recording. Guarded
+     * by itself: the IMU thread adds a sample and passes it to the recorder in one step, so a
+     * recording that starts gets each sample once, from the history or live.
+     */
+    private val imuHistory = ImuHistory()
+    /** When the last IMU sample arrived, [android.os.SystemClock.elapsedRealtime]; set with it. */
+    @Volatile
+    private var imuArrivedMs = 0L
     private val imu = Imu(context.getSystemService(SensorManager::class.java)) {
-        imuSamples.incrementAndGet()
-        recorder?.imu(it)
+        synchronized(imuHistory) {
+            imuHistory.add(it)
+            imuArrivedMs = android.os.SystemClock.elapsedRealtime()
+            recorder?.imu(it)
+        }
     }
     private val locationManager = context.getSystemService(LocationManager::class.java)
     private val gps = Gps(locationManager) { recorder?.gps(it) }
@@ -84,8 +95,6 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private val recordingFrames = AtomicInteger()
 
     private var started = false
-    private var imuRateHz = 0
-    private var lastImuCount = 0L
     private var lastMeasure = 0L
     /** Learned from earlier recordings; updated on the storage thread when one finishes. */
     @Volatile
@@ -170,7 +179,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         if (state.value.recording != null) dispatch(Event.AppClosed)
         camera?.close()
         camera = null
-        imu.stop()
+        stopImu()
         gps.stop()
         main.removeCallbacks(ticker)
     }
@@ -190,10 +199,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             dispatch(Event.Tick)
             val t = android.os.SystemClock.elapsedRealtime()
             if (t - lastMeasure >= 1000) {
-                val n = imuSamples.get()
-                if (lastMeasure > 0) imuRateHz = ((n - lastImuCount) * 1000 / (t - lastMeasure)).toInt()
                 lastMeasure = t
-                lastImuCount = n
                 refreshPermissions()
                 recorder?.let { r -> recentRate?.add(t, r.bytesWritten) }
                 dispatch(Event.Measured(measure()))
@@ -273,6 +279,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val oneClock = cameraClock == CameraClock.BOOT_TIME || cameraClock == CameraClock.CONVERTED
         val withImu = oneClock && s.settings.imu && imu.available
         val withGps = oneClock && s.settings.gps && locationAccess() == LocationAccess.GRANTED
+        // Measured before the recording starts, so the header can be written (or sent) first.
+        val measuredRate = measuredImuRateHz()
+        val nominalRate = imu.nominalRateHz
         val info = RecordingInfo(
             device = RecordingInfo.Device(
                 model = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}",
@@ -286,12 +295,14 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 timestampRefersTo = RecordingInfo.TimestampRefersTo.START_OF_EXPOSURE,
                 device = c.deviceParameters(),
             ),
-            imu = if (withImu) RecordingInfo.Imu(rateHz = imu.nominalRateHz?.let { Math.round(it * 10) / 10.0 }, biasCorrected = !imu.raw) else null,
+            imu = if (withImu) RecordingInfo.Imu(rateHz = (measuredRate ?: nominalRate)?.let { Math.round(it * 10) / 10.0 }, biasCorrected = !imu.raw) else null,
             extra = mapOf(
                 "recorder" to mapOf(
                     "camera_size" to listOf(c.size.width, c.size.height),
                     "camera_clock" to cameraClock.name.lowercase(),
                     "imu_sensor" to imu.description(),
+                    "imu_nominal_rate_hz" to nominalRate?.let { Math.round(it * 10) / 10.0 },
+                    "imu_rate" to if (measuredRate != null) "measured" else "nominal",
                     "exposure_cap_s" to ch.vamr.recorder.capture.Exposure.MAX_EXPOSURE_NS / 1e9,
                     "manual_exposure" to (c.hasManualSensor && ch.vamr.recorder.capture.Overrides.manualExposure),
                     "stabilisation" to if (c.hasOis && !c.canDisableOis) "on" else "off",
@@ -302,13 +313,25 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         thumbnail.set(null)
         recentRate = RecentRate()
         try {
-            recorder = Recorder(storage.dir(id), info, withImu, withGps, RECORDER) { error ->
+            val r = Recorder(storage.dir(id), info, withImu, withGps, RECORDER) { error ->
                 Log.e(TAG, "writing failed", error)
                 main.post {
                     if (state.value.recording != null) {
                         dispatch(if (storage.availableBytes() < RESERVE_BYTES + 2 * dataRate()) Event.StorageFull else Event.WriteFailed)
                     }
                 }
+            }
+            synchronized(imuHistory) {
+                // The IMU from just before the start: frames arrive later than IMU samples taken at
+                // the same time, so the first frames are older than the first live sample. Only if
+                // the IMU is delivering now: after a stall, old samples would make the frames during
+                // it look covered. Both when the newest sample arrived and its own timestamp (boot
+                // time, as Android requires) must be recent.
+                val delivering = android.os.SystemClock.elapsedRealtime() - imuArrivedMs <= ImuHistory.MAX_GAP_NS / 1_000_000
+                val newest = imuHistory.newestNs
+                val recent = newest != null && android.os.SystemClock.elapsedRealtimeNanos() - newest in 0..ImuHistory.MAX_GAP_NS
+                if (delivering && recent) imuHistory.since(newest!! - ImuHistory.PREROLL_NS).forEach(r::imu)
+                recorder = r
             }
         } catch (e: Exception) {
             Log.e(TAG, "can't start recording", e)
@@ -376,8 +399,23 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private fun applySensors() {
         if (!started) return
         val s = state.value
-        if (s.settings.imu) imu.start() else imu.stop()
+        if (s.settings.imu) imu.start() else stopImu()
         if (s.settings.gps && locationAccess() == LocationAccess.GRANTED) gps.start() else gps.stop()
+    }
+
+    /** Stops the IMU and forgets its samples: a recording mustn't start with old ones. */
+    private fun stopImu() {
+        imu.stop()
+        synchronized(imuHistory) { imuHistory.clear() }
+    }
+
+    /**
+     * The rate the IMU delivers, measured over its recent samples; null while they're too few, or
+     * if none arrived lately.
+     */
+    private fun measuredImuRateHz(): Double? {
+        if (android.os.SystemClock.elapsedRealtime() - imuArrivedMs > 500) return null
+        return synchronized(imuHistory) { imuHistory.rateHz() }
     }
 
     fun refreshPermissions() {
@@ -428,7 +466,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             ),
             imu = Measurements.Imu(
                 available = imu.available,
-                rateHz = if (imuRateHz > 0) imuRateHz else imu.nominalRateHz?.toInt() ?: 0,
+                rateHz = (measuredImuRateHz() ?: imu.nominalRateHz)?.let { Math.round(it).toInt() } ?: 0,
                 onCameraClock = cameraClock != CameraClock.NOT_COMPARABLE,
             ),
             gps = Measurements.Gps(fix?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble(), 1),

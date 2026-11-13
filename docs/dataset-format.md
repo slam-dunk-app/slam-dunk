@@ -124,7 +124,7 @@ Leave the whole section out if there's no IMU data.
 
 | Field | Meaning |
 |---|---|
-| `rate_hz` | Nominal sampling rate. |
+| `rate_hz` | Sampling rate, in Hz. Measured where the recorder can (the Android app measures it before the recording starts), since the delivered rate can differ from the sensor's nominal one by a few percent. |
 | `bias_corrected` | `true` if the platform already subtracted its own bias estimate (Android `TYPE_GYROSCOPE`), `false` for raw values (Android `TYPE_GYROSCOPE_UNCALIBRATED`). Raw values are preferable: the platform's bias estimate can change suddenly, which VIO sees as a jump. |
 | `calibration` | IMU noise from a calibration (e.g. an Allan variance): `accel_noise_density` (m/s²/√Hz), `accel_random_walk` (m/s³/√Hz), `gyro_noise_density` (rad/s/√Hz), `gyro_random_walk` (rad/s²/√Hz). Phones don't report these. |
 

@@ -91,8 +91,28 @@ with `HIGH_SAMPLING_RATE_SENSORS` for more than 200 Hz), without batching.
 The uncalibrated sensors where they exist (`imu.bias_corrected: false`): the
 platform's bias estimate can jump, which odometry sees as a jump in rotation.
 The two sensors deliver separately; each gyroscope sample is paired with the
-accelerometer interpolated linearly to its timestamp. The Pixel 9a delivers
-about 463 Hz.
+accelerometer interpolated linearly to its timestamp.
+
+The IMU runs whenever the app is open with the IMU on, and the app keeps its
+last 1024 samples (about 2 s). Two things come from them:
+
+- **The rate:** `imu.rate_hz` is the rate over those samples when the
+  recording starts, not the sensor's nominal rate. They differ: the Pixel 9a's
+  gyroscope says 480 Hz and delivers 463 Hz, steadily (over half a second,
+  within 0.02 % of the rate over a minute). Measuring it before the start
+  means `recording.yaml` can be written, or sent, first. With fewer than 250
+  samples (the IMU was just turned on) it falls back to the nominal rate;
+  `extra.recorder.imu_rate` says which (`measured` or `nominal`), and
+  `extra.recorder.imu_nominal_rate_hz` has the nominal one.
+- **The start:** a recording is given the IMU samples from the half second
+  before it. A frame reaches the app about 100 ms after its timestamp (the
+  start of its exposure), an IMU sample within a few ms, so the first frames a
+  recording gets were taken before the first IMU sample it would otherwise get.
+  The writer keeps only the samples from 50 ms before the first image on
+  (beyond any plausible camera–IMU time offset), so the recording doesn't get
+  longer (if no image comes within 2 s, it keeps all of the IMU). If the IMU
+  was turned on too recently to cover the first frames, those are dropped and
+  counted (`extra.dropped.frames_before_imu`), as before.
 
 A phone without a gyroscope or accelerometer records the camera only and
 says so.
@@ -114,7 +134,8 @@ recommends; turned off in settings, it isn't.
   order across all sources. GPS fixes arriving later than that are still
   written, out of order.
 - Images before the first IMU sample and after the last one are dropped, so
-  the IMU covers every image. At stop, the app waits (up to half a second)
+  the IMU covers every image (none at the start, thanks to the IMU samples
+  from before it; see IMU). At stop, the app waits (up to half a second)
   for the IMU to pass the last frame.
 - The bag is MCAP with zstd-compressed chunks of about 4 MB, written as they
   fill. `recording.yaml` is written first, `bag/metadata.yaml` last: a
