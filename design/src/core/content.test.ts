@@ -10,12 +10,13 @@ import {
   recordingsSummary,
   rows,
 } from "./content.ts";
+import type { AppState } from "./state.ts";
 import { scenarios, state } from "./test-support.ts";
 
 describe("status rows", () => {
   it("show healthy sensors with their measured numbers", () => {
     expect(rows(state()).map((r) => [r.name, r.word, r.detail])).toEqual([
-      ["Camera", "Healthy", "720p · 30 fps · focus locked"],
+      ["Camera", "Healthy", "Ultra-wide · 720p · 30 fps · focus locked"],
       ["IMU", "Healthy", "200 Hz · synced with camera"],
       ["GPS", "Healthy", "±4 m · once a second"],
       ["Storage", "≈ 14 min left", "23.0 GB free"],
@@ -38,7 +39,10 @@ describe("status rows", () => {
     const s = state();
     const unsynced = {
       ...s,
-      measurements: { ...s.measurements, imu: { rateHz: 200, onCameraClock: false } },
+      measurements: {
+        ...s.measurements,
+        imu: { available: true, rateHz: 200, onCameraClock: false },
+      },
     };
     expect(rows(unsynced)[1]).toMatchObject({
       state: "warning",
@@ -51,6 +55,37 @@ describe("status rows", () => {
       detail: "Recording camera only.",
       action: null,
     });
+  });
+});
+
+describe("platform limits", () => {
+  const measured = (m: Partial<AppState["measurements"]>): AppState => {
+    const s = state();
+    return { ...s, measurements: { ...s.measurements, ...m } };
+  };
+
+  it("warn when the lens keeps its stabilisation on", () => {
+    const s = measured({ camera: { ...state().measurements.camera, stabilisationOff: false } });
+    expect(rows(s)[0]).toMatchObject({ state: "warning", word: "Stabilised" });
+    expect(issues(s)[0]).toMatchObject({ id: "camera", level: "warning", action: null });
+  });
+
+  it("record camera only on a phone without motion sensors", () => {
+    const s = measured({ imu: { available: false, rateHz: 0, onCameraClock: false } });
+    expect(rows(s)[1]).toMatchObject({ state: "warning", word: "Missing", detail: "Camera only" });
+    expect(issues(s).map((i) => i.title)).toEqual(["No motion sensors"]);
+  });
+
+  it("tell location turned off apart from no permission", () => {
+    const s = state({ location: "off" });
+    expect(rows(s)[2]).toMatchObject({ state: "warning", word: "Location off" });
+    expect(issues(s)[0]).toMatchObject({ id: "gps", action: "Turn on" });
+  });
+
+  it("show GPS as searching until the first fix", () => {
+    const s = measured({ gps: { accuracyM: null, intervalS: 1 } });
+    expect(rows(s)[2]).toMatchObject({ state: "info", word: "Searching", detail: "No fix yet" });
+    expect(issues(s)).toEqual([]);
   });
 });
 

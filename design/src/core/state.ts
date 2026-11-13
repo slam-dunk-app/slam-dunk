@@ -13,6 +13,8 @@ export type PageId = "status" | "recordings" | "settings";
 export type DropId = PageId | "shutter";
 export type CameraAccess = "granted" | "denied" | "busy";
 export type Access = "granted" | "denied";
+/** Location also has a system-wide switch, separate from the app's permission. */
+export type LocationAccess = Access | "off";
 export type Sensor = "camera" | "imu" | "gps";
 export type Level = "warning" | "error";
 
@@ -20,7 +22,7 @@ export interface Permissions {
   readonly camera: CameraAccess;
   /** Motion sensors (IMU). */
   readonly motion: Access;
-  readonly location: Access;
+  readonly location: LocationAccess;
 }
 
 /** What the user turned on. The camera is always recorded. */
@@ -50,13 +52,27 @@ export interface Recording {
 
 /** What the sensors deliver, as measured. The status page shows these. */
 export interface Measurements {
-  readonly camera: { readonly height: number; readonly fps: number; readonly focusLocked: boolean };
+  readonly camera: {
+    /** Which lens records: "Ultra-wide" where the phone lets apps use it, else "Main". */
+    readonly lens: string;
+    readonly height: number;
+    readonly fps: number;
+    readonly focusLocked: boolean;
+    /** False if the phone can't turn the lens's optical stabilisation off. */
+    readonly stabilisationOff: boolean;
+  };
   /**
    * `onCameraClock`: the IMU's timestamps are on the camera's clock, or the recorder can convert
    * them onto it. If not, the dataset format allows no IMU data, so the recording is camera only.
    */
-  readonly imu: { readonly rateHz: number; readonly onCameraClock: boolean };
-  readonly gps: { readonly accuracyM: number; readonly intervalS: number };
+  readonly imu: {
+    /** The phone has a gyroscope and an accelerometer. */
+    readonly available: boolean;
+    readonly rateHz: number;
+    readonly onCameraClock: boolean;
+  };
+  /** `accuracyM` is null until the first fix. */
+  readonly gps: { readonly accuracyM: number | null; readonly intervalS: number };
   readonly freeBytes: number;
   /** Bytes written per second of recording. */
   readonly dataRate: number;
@@ -114,6 +130,10 @@ export type AppEvent =
   /** Something outside the app changed: permissions in system settings, the camera got busy. */
   | { readonly type: "permissionsChanged"; readonly permissions: Partial<Permissions> }
   | { readonly type: "storageFull" }
+  /** The user left the app (home, another app, screen off): a recording stops. */
+  | { readonly type: "appClosed" }
+  /** Writing the recording failed for another reason than a full storage. */
+  | { readonly type: "writeFailed" }
   /** Time passed. */
   | { readonly type: "tick" };
 
@@ -230,6 +250,12 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       if (!s.recording) return { ...s, measurements: { ...s.measurements, freeBytes: 0 } };
       return stopRecording(s, ctx, "Recording stopped: storage full.", true);
     }
+
+    case "appClosed":
+      return stopRecording(s, ctx, "Recording stopped: app closed.");
+
+    case "writeFailed":
+      return stopRecording(s, ctx, "Recording stopped: can't write to storage.");
 
     case "tick": {
       let next = s.recording ? recordingTick(s, ctx) : s;

@@ -9,6 +9,7 @@ import type {
   Access,
   AppState,
   CameraAccess,
+  LocationAccess,
   Measurements,
   PageId,
   Permissions,
@@ -21,7 +22,7 @@ export interface StateSpec {
   readonly feed?: string;
   readonly camera?: CameraAccess;
   readonly motion?: Access;
-  readonly location?: Access;
+  readonly location?: LocationAccess;
   readonly imu?: boolean;
   readonly gps?: boolean;
   /** False for an IMU whose timestamps can't be put on the camera's clock. Default true. */

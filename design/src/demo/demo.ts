@@ -5,7 +5,7 @@
  */
 
 import type { Insets, Viewport } from "../core/layout.ts";
-import type { Access, AppState, CameraAccess } from "../core/state.ts";
+import type { Access, AppState, CameraAccess, LocationAccess } from "../core/state.ts";
 import { initialState } from "../scenarios/index.ts";
 import { App } from "../render/app.ts";
 import { DisplayClock } from "../render/clock.ts";
@@ -168,9 +168,13 @@ const panel = h(
       [
         ["granted", "Allowed"],
         ["denied", "Denied"],
+        ["off", "Off"],
       ],
       (v) => {
-        app.dispatch({ type: "permissionsChanged", permissions: { location: v as Access } });
+        app.dispatch({
+          type: "permissionsChanged",
+          permissions: { location: v as LocationAccess },
+        });
       },
     ),
     segmented(

@@ -9,8 +9,14 @@
   "now": "2026-11-12T15:00:00+01:00",
   "fixtures": {
     "measurements": {
-      "camera": { "height": 720, "fps": 30, "focusLocked": true },
-      "imu": { "rateHz": 200, "onCameraClock": true },
+      "camera": {
+        "lens": "Ultra-wide",
+        "height": 720,
+        "fps": 30,
+        "focusLocked": true,
+        "stabilisationOff": true
+      },
+      "imu": { "available": true, "rateHz": 200, "onCameraClock": true },
       "gps": { "accuracyM": 4, "intervalS": 1 },
       "freeBytes": 23000000000,
       "dataRate": 27666667

@@ -105,11 +105,13 @@ There are three kinds:
    the camera message: an icon, a title, one sentence and one action. A full
    storage gets an error card instead, since the feed still works.
 2. **Will record, but worse** (motion sensors or location not allowed while
-   turned on, IMU timestamps that can't be put on the camera's clock, less
-   than two minutes of storage left). The status dot turns amber and a
+   turned on, location turned off system-wide, no motion sensors at all, IMU
+   timestamps that can't be put on the camera's clock, a lens whose
+   stabilisation can't be turned off, less than two minutes of storage left). The status dot turns amber and a
    **warning card** announces the problem once. It goes away after
    `motion.card.autoDismiss`, or earlier when dismissed.
-3. **Fails during recording** (storage full, camera lost). The recording stops
+3. **Fails during recording** (storage full, camera lost, writing failed,
+   the user left the app). The recording stops
    cleanly and keeps everything recorded so far. An **error card** says what
    happened and how much was saved, e.g. "Recording stopped: storage full.
    42 s saved." It stays until dismissed.
@@ -204,6 +206,13 @@ IMU and GPS, each on or off, with a footnote that the camera is always
 recorded. Nothing else: one fixed, good default for resolution, frame rate and
 lens means fewer setup assumptions than options would.
 
+The default: the widest back camera the app can use (the ultra-wide where
+there is one, otherwise the main camera), at the sensor's aspect ratio with
+about 720 rows, 30 fps, focus fixed at infinity, stabilisation off, and an
+exposure time of at most 10 ms (brighter images come from a higher ISO, not a
+longer exposure, which would blur them when the phone moves). The status page
+names the lens, so a recording made with the main camera doesn't go unnoticed.
+
 ### Recordings
 
 - A header with the number and total size of the recordings, and **Show
@@ -214,38 +223,46 @@ lens means fewer setup assumptions than options would.
   size.
 - **Tap a row** to show Share and Delete below it; tap it again to hide them.
   Only one row is open at a time.
+- **Share** sends the recording as one zip file holding its dataset folder.
+  The zip doesn't compress (the bag inside is compressed already), so making
+  it is quick; it needs as much free space as the recording while it's shared.
 - No replay: frames are stored raw, not as a video. No health badges.
 - Empty: "No recordings yet."
 
 Where files go, per platform:
 
-- **Android:** a shared folder, not app-private storage, so Show folder can
-  open it in the file manager.
+- **Android:** a shared folder, `Documents/VAMR Recorder`, not app-private
+  storage, so Show folder can open it in the file manager and a computer sees
+  it over USB. (On Android 10, which doesn't let apps write there without a
+  storage permission, the app's own folder under `Android/data` instead.)
 - **iOS:** the app's documents with file sharing on, so the Files app shows
   them.
 - **Web:** files leave the browser only as downloads; Show folder and Share
-  become Download.
+  become Download, of the same zip.
 
 ## Text
 
 All text, as the mock uses it (`src/core/content.ts`).
 
-| Where                       | Text                                                                                                                                                             |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status drop label           | Status: all fine / Status: recording degraded / Status: cannot record                                                                                            |
-| Camera message, denied      | **Camera access needed** · Allow camera access to record. · _Grant access_                                                                                       |
-| Camera message, in use      | **Camera in use** · Another app is using the camera. · _Retry_                                                                                                   |
-| Pinned: camera denied       | **Camera access needed** · Needed to record. · _Grant access_                                                                                                    |
-| Pinned: camera in use       | **Camera in use** · Another app is using it. · _Retry_                                                                                                           |
-| Pinned / card: motion       | **Motion sensors not allowed** · Recording camera only. · _Allow_ — card: "Motion sensors not allowed – recording camera only"                                   |
-| Pinned / card: location     | **Location not allowed** · Recording without GPS. · _Allow_ — card: "Location not allowed – recording without GPS"                                               |
-| Pinned / card: IMU clock    | **IMU clock doesn't match camera** · Recording camera only. — card: "IMU clock doesn't match camera – recording camera only"                                     |
-| Pinned / card: storage low  | **Storage almost full** · About N min of recording left. — card: "N min of storage left"                                                                         |
-| Pinned / card: storage full | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                     |
-| Error cards                 | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved.                                                                         |
-| Status rows                 | Healthy · No access · In use · Can't sync · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · ≈ N min left · N GB free |
-| Settings                    | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / The camera is always recorded.                                                         |
-| Recordings                  | N recordings · N GB / Show folder / Share / Delete / No recordings yet.                                                                                          |
+| Where                        | Text                                                                                                                                                                                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status drop label            | Status: all fine / Status: recording degraded / Status: cannot record                                                                                                                                                           |
+| Camera message, denied       | **Camera access needed** · Allow camera access to record. · _Grant access_                                                                                                                                                      |
+| Camera message, in use       | **Camera in use** · Another app is using the camera. · _Retry_                                                                                                                                                                  |
+| Pinned: camera denied        | **Camera access needed** · Needed to record. · _Grant access_                                                                                                                                                                   |
+| Pinned: camera in use        | **Camera in use** · Another app is using it. · _Retry_                                                                                                                                                                          |
+| Pinned / card: motion        | **Motion sensors not allowed** · Recording camera only. · _Allow_ — card: "Motion sensors not allowed – recording camera only"                                                                                                  |
+| Pinned / card: location      | **Location not allowed** · Recording without GPS. · _Allow_ — card: "Location not allowed – recording without GPS"                                                                                                              |
+| Pinned / card: no IMU        | **No motion sensors** · Recording camera only. — card: "No motion sensors – recording camera only"                                                                                                                              |
+| Pinned / card: location off  | **Location is off** · Recording without GPS. · _Turn on_ — card: "Location is off – recording without GPS"                                                                                                                      |
+| Pinned / card: stabilisation | **Stabilisation stays on** · This lens can't turn it off; images may wobble. — card: "Stabilisation stays on – images may wobble"                                                                                               |
+| Pinned / card: IMU clock     | **IMU clock doesn't match camera** · Recording camera only. — card: "IMU clock doesn't match camera – recording camera only"                                                                                                    |
+| Pinned / card: storage low   | **Storage almost full** · About N min of recording left. — card: "N min of storage left"                                                                                                                                        |
+| Pinned / card: storage full  | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                                                                                    |
+| Error cards                  | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved.                                    |
+| Status rows                  | Healthy · Stabilised · No access · In use · Missing · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · No fix yet · ≈ N min left · N GB free |
+| Settings                     | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / The camera is always recorded.                                                                                                                        |
+| Recordings                   | N recordings · N GB / Show folder / Share / Delete / No recordings yet.                                                                                                                                                         |
 
 Sizes use decimal units (MB, GB), as phones show storage. Times are local and
 24-hour.
@@ -271,3 +288,5 @@ Sizes use decimal units (MB, GB), as phones show storage. Times are local and
 - **Laptop connection indicator,** once upload and streaming exist.
 - **Haptics.**
 - **Delete** happens at once, without confirmation or undo.
+- **Choosing the lens, resolution and frame rate** in settings. Until then,
+  the fixed default above.

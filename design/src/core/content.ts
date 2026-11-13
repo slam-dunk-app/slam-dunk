@@ -72,7 +72,26 @@ export function issues(s: AppState): Issue[] {
       card: null,
     });
   }
-  if (on.imu && p.motion === "denied") {
+  if (!m.camera.stabilisationOff) {
+    list.push({
+      id: "camera",
+      level: "warning",
+      title: "Stabilisation stays on",
+      detail: "This lens can't turn it off; images may wobble.",
+      action: null,
+      card: "Stabilisation stays on – images may wobble",
+    });
+  }
+  if (on.imu && !m.imu.available) {
+    list.push({
+      id: "imu",
+      level: "warning",
+      title: "No motion sensors",
+      detail: "Recording camera only.",
+      action: null,
+      card: "No motion sensors – recording camera only",
+    });
+  } else if (on.imu && p.motion === "denied") {
     list.push({
       id: "imu",
       level: "warning",
@@ -91,7 +110,16 @@ export function issues(s: AppState): Issue[] {
       card: "IMU clock doesn't match camera – recording camera only",
     });
   }
-  if (on.gps && p.location === "denied") {
+  if (on.gps && p.location === "off") {
+    list.push({
+      id: "gps",
+      level: "warning",
+      title: "Location is off",
+      detail: "Recording without GPS.",
+      action: "Turn on",
+      card: "Location is off – recording without GPS",
+    });
+  } else if (on.gps && p.location === "denied") {
     list.push({
       id: "gps",
       level: "warning",
@@ -145,9 +173,10 @@ export function rows(s: AppState): Row[] {
           id: "camera",
           icon: "camera",
           name: "Camera",
-          state: "healthy",
-          word: "Healthy",
-          detail: `${m.camera.height}p · ${m.camera.fps} fps · focus ${m.camera.focusLocked ? "locked" : "free"}`,
+          ...(m.camera.stabilisationOff
+            ? { state: "healthy" as const, word: "Healthy" }
+            : { state: "warning" as const, word: "Stabilised" }),
+          detail: `${m.camera.lens} · ${m.camera.height}p · ${m.camera.fps} fps · focus ${m.camera.focusLocked ? "locked" : "free"}`,
         }
       : {
           id: "camera",
@@ -160,52 +189,79 @@ export function rows(s: AppState): Row[] {
 
   const imu: Row = !on.imu
     ? off("imu", "imu", "IMU")
-    : p.motion === "denied"
+    : !m.imu.available
       ? {
           id: "imu",
           icon: "imu",
           name: "IMU",
           state: "warning",
-          word: "No access",
+          word: "Missing",
           detail: "Camera only",
         }
-      : m.imu.onCameraClock
+      : p.motion === "denied"
         ? {
             id: "imu",
             icon: "imu",
             name: "IMU",
-            state: "healthy",
-            word: "Healthy",
-            detail: `${m.imu.rateHz} Hz · synced with camera`,
-          }
-        : {
-            id: "imu",
-            icon: "imu",
-            name: "IMU",
             state: "warning",
-            word: "Can't sync",
+            word: "No access",
             detail: "Camera only",
-          };
+          }
+        : m.imu.onCameraClock
+          ? {
+              id: "imu",
+              icon: "imu",
+              name: "IMU",
+              state: "healthy",
+              word: "Healthy",
+              detail: `${m.imu.rateHz} Hz · synced with camera`,
+            }
+          : {
+              id: "imu",
+              icon: "imu",
+              name: "IMU",
+              state: "warning",
+              word: "Can't sync",
+              detail: "Camera only",
+            };
 
   const gps: Row = !on.gps
     ? off("gps", "gps", "GPS")
-    : p.location === "denied"
+    : p.location === "off"
       ? {
           id: "gps",
           icon: "gps",
           name: "GPS",
           state: "warning",
-          word: "No access",
+          word: "Location off",
           detail: "No position",
         }
-      : {
-          id: "gps",
-          icon: "gps",
-          name: "GPS",
-          state: "healthy",
-          word: "Healthy",
-          detail: `±${m.gps.accuracyM} m · ${every(m.gps.intervalS)}`,
-        };
+      : p.location === "denied"
+        ? {
+            id: "gps",
+            icon: "gps",
+            name: "GPS",
+            state: "warning",
+            word: "No access",
+            detail: "No position",
+          }
+        : m.gps.accuracyM === null
+          ? {
+              id: "gps",
+              icon: "gps",
+              name: "GPS",
+              state: "info",
+              word: "Searching",
+              detail: "No fix yet",
+            }
+          : {
+              id: "gps",
+              icon: "gps",
+              name: "GPS",
+              state: "healthy",
+              word: "Healthy",
+              detail: `±${Math.round(m.gps.accuracyM)} m · ${every(m.gps.intervalS)}`,
+            };
 
   const secondsLeft = m.freeBytes / m.dataRate;
   const storage: Row = {
