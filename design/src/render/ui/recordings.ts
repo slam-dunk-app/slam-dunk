@@ -113,7 +113,7 @@ export class RecordingsView {
     for (const r of s.recordings) {
       let row = this.#rows.get(r.id);
       if (!row || row.leaving) {
-        // New: it grows into its place.
+        // New, or back after an undo: it grows into its place.
         row?.el.remove();
         row = this.#row(r, false);
         this.#rows.set(r.id, row);
@@ -335,8 +335,9 @@ export class RecordingsView {
       const settledIn = row.present.target === 1 && Math.abs(row.present.value - 1) < 0.001;
       row.el.style.height = settledIn ? "" : `${row.inner.offsetHeight * present}px`;
       row.el.style.opacity = String(present);
-      // A leaving row fades and shrinks a little (as a card goes) while it closes its gap.
-      const shrink = row.leaving ? T.motion.card.scale + (1 - T.motion.card.scale) * present : 1;
+      // A leaving row fades and shrinks a little (as a card goes) while it closes its gap; one
+      // that comes back (an undo) does the reverse.
+      const shrink = T.motion.card.scale + (1 - T.motion.card.scale) * present;
       row.el.style.transform = reduced ? "" : `scale(${shrink})`;
       if (row.leaving && present <= 0.001 && Math.abs(row.present.velocity) < 0.01) {
         row.el.remove();

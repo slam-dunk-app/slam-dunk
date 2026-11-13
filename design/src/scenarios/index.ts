@@ -44,6 +44,7 @@ export type TapTarget =
   | "share"
   | "delete"
   | "folder"
+  | "undo"
   | `fix:${"camera" | "imu" | "gps"}`
   | `toggle:${"imu" | "gps"}`
   | `select:${number}`;
@@ -148,6 +149,7 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
           },
     page: spec.page ? { id: spec.page, phase: "open", since: now - SETTLE, selected } : null,
     card: null,
+    deleted: null,
     nextId: 1,
   };
 }
@@ -186,4 +188,4 @@ export function validateScenarios(s: Scenarios): Scenarios {
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|delete|folder|fix:(camera|imu|gps)|toggle:(imu|gps)|select:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|delete|folder|undo|fix:(camera|imu|gps)|toggle:(imu|gps)|select:\d+)$/;

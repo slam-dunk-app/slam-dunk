@@ -272,6 +272,9 @@ export const T = {
       dampingRatio: num("motion.spring.pop.dampingRatio"),
     },
     pressScale: num("motion.press.scale"),
+    recordings: {
+      undoWindow: ms("motion.recordings.undoWindow"),
+    },
   },
   gesture: {
     deleteThreshold: num("gesture.deleteThreshold"),

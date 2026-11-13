@@ -526,6 +526,11 @@
   background: var(--color-error);
 }
 
+/* The undo card sits at the bottom, not under the status drop. */
+.undo-card {
+  top: auto;
+}
+
 .recording-trash {
   display: inline-flex;
   flex-shrink: 0;

@@ -16,7 +16,7 @@ object TestSupport {
         now = now,
         wall = scenarios.nowMs + now.toLong(),
         thumbnail = "scene:bright:0.5:0.5:2.4",
-        timing = Timing(Tokens.motion.page.closeDuration, Tokens.motion.card.autoDismiss),
+        timing = Timing(Tokens.motion.page.closeDuration, Tokens.motion.card.autoDismiss, Tokens.motion.recordings.undoWindow),
         newRecordingId = "r${now.toLong()}",
         simulateStorage = true,
     )

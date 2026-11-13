@@ -137,8 +137,9 @@ private fun RecordingList(
     actions: PageActions,
     reducedMotion: Boolean,
 ) {
-    // Rows there when the page opened are simply there; later ones grow in.
-    val initial = remember { list.map { it.id }.toSet() }
+    // Rows there when the page opened are simply there; later ones (an undo) grow in. A row that
+    // has left for good loses its place here, so if it comes back it grows in too.
+    val initial = remember { list.map { it.id }.toMutableSet() }
     val visible = remember { mutableMapOf<String, MutableTransitionState<Boolean>>() }
     // What's drawn: the list, plus rows still closing the gap they left. Updated after
     // composition, so it lags the list by a frame, which can't be seen.
@@ -178,13 +179,22 @@ private fun RecordingList(
                     snapshotFlow { v.isIdle && !v.currentState }.first { it }
                     shown.removeAll { it.id == r.id }
                     visible.remove(r.id)
+                    initial.remove(r.id)
                 }
             }
             val divider = above
             if (inList) above = true
             AnimatedVisibility(
                 visibleState = v,
-                enter = if (reducedMotion) fadeIn() else expandVertically(rowSpring(false), expandFrom = Alignment.Top) + fadeIn(),
+                // A row that comes back (an undo) mirrors one that goes: it opens its gap, fades in
+                // and grows from a little smaller.
+                enter = if (reducedMotion) {
+                    fadeIn(tween(Tokens.motion.card.fadeIn))
+                } else {
+                    expandVertically(rowSpring(false), expandFrom = Alignment.Top) +
+                        fadeIn(tween(Tokens.motion.card.fadeIn)) +
+                        scaleIn(tween(Tokens.motion.card.fadeIn), Tokens.motion.card.scale.toFloat())
+                },
                 // A leaving row fades and shrinks a little (as a card goes) while it closes its gap.
                 exit = if (reducedMotion) {
                     fadeOut(tween(Tokens.motion.card.fadeOut))
@@ -196,7 +206,7 @@ private fun RecordingList(
             ) {
                 Column {
                     if (divider) Box(Modifier.fillMaxWidth().height(Tokens.size.divider.dp).background(Tokens.color.divider.color))
-                    RecordingRow(r, r.id == selected, wallNow, thumbnail, actions, reducedMotion)
+                    RecordingRow(r, r.id in present, r.id == selected, wallNow, thumbnail, actions, reducedMotion)
                 }
             }
         } }
@@ -212,6 +222,7 @@ private fun RecordingList(
 @Composable
 private fun RecordingRow(
     r: Recording,
+    inList: Boolean,
     open: Boolean,
     wallNow: Long,
     thumbnail: @Composable (String?) -> ImageBitmap?,
@@ -278,6 +289,16 @@ private fun RecordingRow(
         if (leaving) return
         leaving = true
         actions.delete(r.id)
+    }
+
+    // Back after an undo while it was still leaving: it forgets the swipe and grows back in
+    // place, as a row deleted with the button does, rather than sliding back from the left.
+    LaunchedEffect(inList) {
+        if (inList && leaving) {
+            leaving = false
+            settle?.cancel()
+            offset = 0f
+        }
     }
 
     val outset = Tokens.space.row.highlightOutset.toFloat()
@@ -406,6 +427,43 @@ private fun RecordingRow(
                     SecondaryButton(Icon.FOLDER, Text.FOLDER, Tokens.color.text.primary.color, Modifier.weight(1f)) { actions.showFolder(r.id) }
                     SecondaryButton(Icon.DELETE, Text.DELETE, Tokens.color.text.danger.color, Modifier.weight(1f)) { delete() }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * "Recording deleted · Undo" at the bottom of the recordings page while a deletion can still be
+ * undone. Looks like the warning card and slides in from below.
+ */
+@Composable
+fun UndoCard(show: Boolean, bottom: Double, side: Double, reducedMotion: Boolean, onUndo: () -> Unit) {
+    val card = Tokens.motion.card
+    val density = LocalDensity.current.density
+    val offset = (-card.offset * density).toInt()
+    Box(Modifier.fillMaxSize().padding(start = side.dp, end = side.dp, bottom = bottom.dp), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            show,
+            enter = fadeIn(tween(card.fadeIn)) + if (reducedMotion) EnterTransition.None else
+                slideInVertically(tween(card.moveIn)) { offset } + scaleIn(tween(card.moveIn), card.scale.toFloat()),
+            exit = fadeOut(tween(card.fadeOut)) + if (reducedMotion) ExitTransition.None else
+                slideOutVertically(tween(card.moveOut)) { offset },
+        ) {
+            val c = Tokens.space.card
+            val radius = Tokens.radius.card.dp
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Tokens.size.cardMinHeight.dp)
+                    .tokenShadow(Tokens.shadow.card, radius, Tokens.color.surface.card.color)
+                    .background(Tokens.color.surface.card.color, RoundedCornerShape(radius))
+                    .padding(start = c.paddingStart.dp, end = c.paddingEnd.dp, top = c.paddingVertical.dp, bottom = c.paddingVertical.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(c.gap.dp),
+            ) {
+                BasicText(Text.RECORDING_DELETED, Modifier.weight(1f), style = Tokens.typography.card.style())
+                PrimaryButton(Text.UNDO, onClick = onUndo)
             }
         }
     }

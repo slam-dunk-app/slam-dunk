@@ -98,6 +98,7 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
             "toggle" -> dispatch(Event.ToggleSetting(Setting.valueOf(arg!!.uppercase())))
             "select" -> s.recordings.getOrNull(arg!!.toInt())?.let { dispatch(Event.SelectRecording(it.id)) }
             "delete" -> s.page?.selected?.let { dispatch(Event.DeleteRecording(it)) }
+            "undo" -> dispatch(Event.UndoDelete)
             else -> {} // share, folder: nothing to show in a scenario
         }
     }

@@ -19,4 +19,5 @@ export const stageTokens = (): StageTokens => ({
 export const timing = (): Timing => ({
   closeDuration: T.motion.pageClose,
   cardAutoDismiss: T.motion.card.autoDismiss,
+  undoWindow: T.motion.recordings.undoWindow,
 });

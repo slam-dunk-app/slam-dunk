@@ -15,7 +15,11 @@ export const context = (now: number): Context => ({
   now,
   wall: Date.parse(scenarios.now) + now,
   thumbnail: { feed: "bright", x: 0.5, y: 0.5, zoom: 2.4 },
-  timing: { closeDuration: T.motion.pageClose, cardAutoDismiss: T.motion.card.autoDismiss },
+  timing: {
+    closeDuration: T.motion.pageClose,
+    cardAutoDismiss: T.motion.card.autoDismiss,
+    undoWindow: T.motion.recordings.undoWindow,
+  },
 });
 
 /** Runs events at the given times (ms), each followed by a tick. */

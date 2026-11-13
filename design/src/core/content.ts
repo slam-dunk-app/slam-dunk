@@ -316,6 +316,8 @@ export const TEXT = {
   share: "Share",
   folder: "Folder",
   delete: "Delete",
+  recordingDeleted: "Recording deleted",
+  undo: "Undo",
   noRecordings: "No recordings yet.",
   dismiss: "Dismiss",
   close: "Close",

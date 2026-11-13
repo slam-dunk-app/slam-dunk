@@ -5,10 +5,11 @@
 import { describe, expect, it } from "vitest";
 import { T } from "../tokens/index.ts";
 import { overall } from "./content.ts";
-import { handlesBack, pageOpen, update } from "./state.ts";
+import { forgotten, handlesBack, pageOpen, update } from "./state.ts";
 import { context, run, state } from "./test-support.ts";
 
 const CLOSE = T.motion.pageClose;
+const UNDO = T.motion.recordings.undoWindow;
 const tap = (drop: "status" | "recordings" | "settings") => ({ type: "tapDrop", drop }) as const;
 
 describe("pages", () => {
@@ -137,9 +138,11 @@ describe("recording", () => {
     const used = before.measurements.freeBytes - s.measurements.freeBytes;
     expect(used).toBe(s.recordings[0]?.sizeBytes);
     const id = s.recordings[0]?.id ?? "";
-    expect(run(s, [[61_000, { type: "deleteRecording", id }]]).measurements.freeBytes).toBe(
-      before.measurements.freeBytes,
-    );
+    const deleted = run(s, [
+      [61_000, { type: "deleteRecording", id }],
+      [61_000 + UNDO, { type: "tick" }],
+    ]);
+    expect(deleted.measurements.freeBytes).toBe(before.measurements.freeBytes);
   });
 });
 
@@ -193,7 +196,10 @@ describe("storage", () => {
     ]);
     expect(s.measurements.freeBytes).toBe(0);
     const r = s.recordings[0];
-    s = run(s, [[21_000, { type: "deleteRecording", id: r?.id ?? "" }]]);
+    s = run(s, [
+      [21_000, { type: "deleteRecording", id: r?.id ?? "" }],
+      [21_000 + UNDO, { type: "tick" }],
+    ]);
     expect(s.measurements.freeBytes).toBe(r?.sizeBytes);
     expect(s.measurements.freeBytes).toBeLessThanOrEqual(before.measurements.freeBytes);
   });
@@ -246,6 +252,62 @@ describe("recordings page", () => {
     expect(update(other, { type: "selectRecording", id: b?.id ?? "" }, ctx).page?.selected).toBe(
       null,
     );
+  });
+
+  it("hides a deleted recording at once and forgets it after the undo window", () => {
+    let s = state({ page: "recordings" });
+    const [a] = s.recordings;
+    const free = s.measurements.freeBytes;
+    s = run(s, [
+      [0, { type: "selectRecording", id: a?.id ?? "" }],
+      [100, { type: "deleteRecording", id: a?.id ?? "" }],
+    ]);
+    expect(s.recordings.map((r) => r.id)).not.toContain(a?.id);
+    expect(s.deleted?.recording.id).toBe(a?.id);
+    expect(s.page?.selected).toBeNull();
+    expect(s.measurements.freeBytes).toBe(free);
+    const later = run(s, [[100 + UNDO - 1, { type: "tick" }]]);
+    expect(later.deleted).not.toBeNull();
+    const gone = run(later, [[100 + UNDO, { type: "tick" }]]);
+    expect(gone.deleted).toBeNull();
+    expect(gone.measurements.freeBytes).toBe(free + (a?.sizeBytes ?? 0));
+    expect(forgotten(later, gone)).toBe(a?.id);
+  });
+
+  it("puts an undone recording back where it was", () => {
+    const before = state({ page: "recordings" });
+    const middle = before.recordings[1];
+    const s = run(before, [
+      [0, { type: "deleteRecording", id: middle?.id ?? "" }],
+      [1000, { type: "undoDelete" }],
+    ]);
+    expect(s.recordings).toEqual(before.recordings);
+    expect(s.deleted).toBeNull();
+    expect(
+      forgotten(run(before, [[0, { type: "deleteRecording", id: middle?.id ?? "" }]]), s),
+    ).toBeNull();
+  });
+
+  it("forgets the previous deletion when another recording is deleted", () => {
+    const [a, b] = state().recordings;
+    const one = run(state({ page: "recordings" }), [
+      [0, { type: "deleteRecording", id: a?.id ?? "" }],
+    ]);
+    const two = run(one, [[1000, { type: "deleteRecording", id: b?.id ?? "" }]]);
+    expect(two.deleted?.recording.id).toBe(b?.id);
+    expect(forgotten(one, two)).toBe(a?.id);
+    expect(run(two, [[2000, { type: "undoDelete" }]]).recordings.map((r) => r.id)).toContain(b?.id);
+  });
+
+  it("forgets a deletion when the page closes", () => {
+    const [a] = state().recordings;
+    const one = run(state({ page: "recordings" }), [
+      [0, { type: "deleteRecording", id: a?.id ?? "" }],
+    ]);
+    const closed = run(one, [[1000, { type: "back" }]]);
+    expect(closed.deleted).toBeNull();
+    expect(forgotten(one, closed)).toBe(a?.id);
+    expect(run(closed, [[1100, { type: "undoDelete" }]])).toBe(closed);
   });
 });
 

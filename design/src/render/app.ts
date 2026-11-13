@@ -261,6 +261,9 @@ export class App {
       case "folder":
         this.#o.onSystemAction?.("folder", arg || undefined);
         break;
+      case "undo":
+        this.dispatch({ type: "undoDelete" });
+        break;
     }
   }
 

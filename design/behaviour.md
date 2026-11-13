@@ -257,6 +257,18 @@ names the lens, so a recording made with the main camera doesn't go unnoticed.
   - A deleted row, swiped or not, fades and shrinks a little (the card's
     `motion.card.fadeOut` and `motion.card.scale`) while the rows below close
     its gap on `motion.spring.row`.
+- **Undo.** A deleted recording isn't gone yet: a card at the bottom of the
+  page says "Recording deleted" with **Undo** for
+  `motion.recordings.undoWindow`. Undo puts the row back where it was, the
+  reverse of how a deleted row goes: it opens its gap, fades in and grows from
+  a little smaller, whether it was swiped away or deleted with the button. The
+  files are removed when the time is up, when another recording is deleted,
+  or when the page closes. Until then they wait somewhere hidden, so a
+  deletion holds even if the app is killed: it's finished on the next start.
+  The card looks like the warning card (`color.surface.card`, `radius.card`),
+  sits `space.card.side` from the sides and `space.edge.bottom` above the
+  bottom of the safe area, and slides in from below (the card motion,
+  mirrored).
 - No replay: frames are stored raw, not as a video. No health badges.
 - Empty: "No recordings yet."
 
@@ -293,7 +305,7 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Error cards                  | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved.                                    |
 | Status rows                  | Healthy · Stabilised · No access · In use · Missing · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · No fix yet · ≈ N min left · N GB free |
 | Settings                     | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / The camera is always recorded.                                                                                                                        |
-| Recordings                   | N recordings · N GB / Show folder / Share / Folder / Delete / No recordings yet.                                                                                                                                                |
+| Recordings                   | N recordings · N GB / Show folder / Share / Folder / Delete / No recordings yet. / Recording deleted · _Undo_                                                                                                                   |
 
 Sizes use decimal units (MB, GB), as phones show storage. Times are local and
 24-hour.
@@ -320,6 +332,5 @@ Sizes use decimal units (MB, GB), as phones show storage. Times are local and
   the scene has enough texture for SLAM.
 - **Laptop connection indicator,** once upload and streaming exist.
 - **Haptics**, apart from the tick when a swipe would delete.
-- **Delete** happens at once, without confirmation or undo.
 - **Choosing the lens, resolution and frame rate** in settings. Until then,
   the fixed default above.

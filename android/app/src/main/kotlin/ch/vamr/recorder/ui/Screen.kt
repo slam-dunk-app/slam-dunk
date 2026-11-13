@@ -282,6 +282,7 @@ private fun DropView(id: DropId, s: AppState, stage: Stage, frame: () -> Double,
         id == DropId.STATUS -> Text.status.getValue(level)
         else -> Text.pageTitle.getValue(page)
     }
+    val interaction = remember { MutableInteractionSource() }
     Box(
         Modifier
             .at {
@@ -290,14 +291,21 @@ private fun DropView(id: DropId, s: AppState, stage: Stage, frame: () -> Double,
                 Offset((b.x - size / 2).toFloat(), (b.y - size / 2).toFloat())
             }
             .size(size.dp)
-            .clickable(
-                enabled = reachable,
-                role = Role.Button,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {
-                if (iconOpacity(stage.drop(id), size) >= TAPPABLE) host.dispatch(Event.TapDrop(page))
-            }
+            // A drop that can't be reached takes no touches at all: a disabled clickable would
+            // still block the page underneath (the undo card sits where the settings drop rests).
+            .then(
+                if (!reachable) {
+                    Modifier
+                } else {
+                    Modifier.clickable(
+                        role = Role.Button,
+                        interactionSource = interaction,
+                        indication = null,
+                    ) {
+                        if (iconOpacity(stage.drop(id), size) >= TAPPABLE) host.dispatch(Event.TapDrop(page))
+                    }
+                },
+            )
             .semantics {
                 contentDescription = label
                 if (!reachable) hideFromAccessibility()
@@ -310,6 +318,7 @@ private fun ShutterView(s: AppState, stage: Stage, frame: () -> Double, host: Sc
     val canRecord = s.canRecord()
     val recording = s.recording
     val density = LocalDensity.current
+    val shutterInteraction = remember { MutableInteractionSource() }
     Box(
         Modifier
             .layout { measurable, _ ->
@@ -325,12 +334,19 @@ private fun ShutterView(s: AppState, stage: Stage, frame: () -> Double, host: Sc
                 val b = stage.drop(DropId.SHUTTER)
                 Offset((b.x - b.w / 2).toFloat(), (b.y - b.h / 2).toFloat())
             }
-            .clickable(
-                enabled = canRecord && !s.pageOpen(),
-                role = Role.Button,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { host.dispatch(Event.TapShutter) }
+            // Same as the other drops: no touches at all while a page is open.
+            .then(
+                if (s.pageOpen()) {
+                    Modifier
+                } else {
+                    Modifier.clickable(
+                        enabled = canRecord,
+                        role = Role.Button,
+                        interactionSource = shutterInteraction,
+                        indication = null,
+                    ) { host.dispatch(Event.TapShutter) }
+                },
+            )
             .semantics {
                 contentDescription = if (recording != null) Text.STOP_RECORDING else Text.START_RECORDING
                 if (!canRecord) disabled()
@@ -411,6 +427,14 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
                 titleFocus = motion.titleFocus,
                 reducedMotion = host.reducedMotion(),
             )
+        }
+        if (page.id == PageId.RECORDINGS) {
+            UndoCard(
+                show = open && s.deleted != null,
+                bottom = v.safe.bottom + Tokens.space.edge.bottom,
+                side = Tokens.space.card.side,
+                reducedMotion = host.reducedMotion(),
+            ) { host.dispatch(Event.UndoDelete) }
         }
     }
     LaunchedEffect(page.id, page.since) {

@@ -56,12 +56,15 @@ export class Screen {
   readonly #card: HTMLElement;
   readonly #cardBadge: HTMLElement;
   readonly #cardText: HTMLElement;
+  readonly #undo: HTMLElement;
   #recordings: RecordingsView | null = null;
 
   readonly #pageOpacity = new Animated(0);
   readonly #messageOpacity = new Animated(1);
   readonly #cardOpacity = new Animated(0);
   readonly #cardMove = new Animated(0);
+  readonly #undoOpacity = new Animated(0);
+  readonly #undoMove = new Animated(0);
   readonly #switches = new Map<string, SwitchMotion>();
 
   #shownPage: PageId | null = null;
@@ -84,6 +87,13 @@ export class Screen {
       h("button", { type: "button", "data-action": "fix:camera" }),
     );
     this.#pageScroll = h("div", { class: "page-scroll" });
+    this.#undo = h(
+      "div",
+      { class: "card undo-card", role: "status", "aria-live": "polite" },
+      h("span", { class: "card-text" }, TEXT.recordingDeleted),
+      h("button", { type: "button", class: "action", "data-action": "undo" }, TEXT.undo),
+    );
+    this.#undo.inert = true;
     this.#page = h(
       "section",
       {
@@ -94,6 +104,7 @@ export class Screen {
         hidden: true,
       },
       this.#pageScroll,
+      this.#undo,
     );
 
     const drop = (id: DropId, label: string) =>
@@ -166,6 +177,9 @@ export class Screen {
     this.#card.style.top = `${status.y + status.h / 2 + T.space.card.belowStatus}px`;
     this.#card.style.left = `${v.safe.left + T.space.card.side}px`;
     this.#card.style.right = `${v.safe.right + T.space.card.side}px`;
+    this.#undo.style.bottom = `${v.safe.bottom + T.space.edge.bottom}px`;
+    this.#undo.style.left = `${v.safe.left + T.space.card.side}px`;
+    this.#undo.style.right = `${v.safe.right + T.space.card.side}px`;
     const s = this.#pageScroll.style;
     s.paddingTop = `${close.y + close.h / 2 + T.space.page.belowClose}px`;
     s.paddingBottom = `${v.safe.bottom + T.space.page.bottom}px`;
@@ -251,6 +265,8 @@ export class Screen {
         this.#page.hidden = true;
         this.#pageScroll.replaceChildren();
         this.#recordings = null;
+        this.#undoOpacity.jump(0);
+        this.#undoMove.jump(0);
         this.#shownPage = null;
         this.#pageKey = "";
       }
@@ -262,6 +278,7 @@ export class Screen {
       // Content goes at once; the backdrop and the drops take their time.
       this.#pageOpacity.jump(0);
       this.#page.inert = true;
+      this.#renderUndo(s, now);
       if (previous?.page?.phase === "open") this.#drops[page.id].focus({ preventScroll: true });
       return;
     }
@@ -285,6 +302,7 @@ export class Screen {
     this.#page.inert = false;
     this.#shownPage = page.id;
     this.#recordings?.update(s, now, this.#reducedMotion);
+    this.#renderUndo(s, now);
 
     this.#renderSwitches(s, now);
     if (opening) {
@@ -292,6 +310,19 @@ export class Screen {
       this.#pageOpacity.set(1, now, T.motion.pageContentIn);
       this.#page.querySelector<HTMLElement>(`#${PAGE_TITLE_ID}`)?.focus({ preventScroll: true });
     }
+  }
+
+  /** "Recording deleted · Undo" while a deletion can be undone: the card, from below. */
+  #renderUndo(s: AppState, now: number): void {
+    const show = s.deleted !== null && s.page?.id === "recordings" && pageOpen(s);
+    if (show && this.#undoOpacity.target === 0) {
+      this.#undoOpacity.set(1, now, T.motion.card.fadeIn);
+      this.#undoMove.set(1, now, this.#move(T.motion.card.moveIn));
+    } else if (!show && this.#undoOpacity.target === 1) {
+      this.#undoOpacity.set(0, now, T.motion.card.fadeOut);
+      this.#undoMove.set(0, now, this.#move(T.motion.card.moveOut));
+    }
+    this.#undo.inert = !show;
   }
 
   #renderSwitches(s: AppState, now: number): void {
@@ -410,6 +441,13 @@ export class Screen {
     this.#message.style.opacity = String(this.#messageOpacity.value(now));
     this.#pageScroll.style.opacity = String(this.#pageOpacity.value(now));
     this.#recordings?.frame(now);
+    const undo = this.#undoOpacity.value(now);
+    const undoMove = this.#undoMove.value(now);
+    const c = T.motion.card;
+    this.#undo.style.opacity = String(undo);
+    this.#undo.style.visibility = undo > 0 ? "visible" : "hidden";
+    // The warning card's motion, mirrored: from below.
+    this.#undo.style.transform = `translateY(${-c.offset * (1 - undoMove)}px) scale(${c.scale + (1 - c.scale) * undoMove})`;
 
     const cardOpacity = this.#cardOpacity.value(now);
     const move = this.#cardMove.value(now);

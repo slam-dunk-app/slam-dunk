@@ -28,6 +28,7 @@ import ch.vamr.core.Measurements
 import ch.vamr.core.Permissions
 import ch.vamr.core.Settings as AppSettings
 import ch.vamr.core.Timing
+import ch.vamr.core.forgotten
 import ch.vamr.core.tokens.Tokens
 import ch.vamr.core.update
 import ch.vamr.dataset.RecordingInfo
@@ -119,6 +120,19 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val r = after.recording
         if (before.recording == null && r != null) startRecording(r.id)
         if (before.recording != null && r == null) stopRecording(before.recording!!.id)
+        // Deleting moves the folder to the trash; undo moves it back; forgetting removes it.
+        val was = before.deleted?.recording?.id
+        val now = after.deleted?.recording?.id
+        if (now != null && now != was) io.execute { if (!storage.trash(now)) Log.w(TAG, "couldn't move $now to the trash") }
+        if (was != null && now != was && after.recordings.any { it.id == was }) {
+            io.execute { if (!storage.restore(was)) Log.w(TAG, "couldn't bring $was back") }
+        }
+        forgotten(before, after)?.let { id ->
+            io.execute {
+                storage.purge(id)
+                refreshRecordings()
+            }
+        }
         if (before.settings != after.settings) {
             prefs.edit { putBoolean(KEY_IMU, after.settings.imu).putBoolean(KEY_GPS, after.settings.gps) }
             applySensors()
@@ -133,8 +147,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         refreshPermissions()
         applySensors()
         openCamera()
+        val undoable = state.value.deleted?.recording?.id
         io.execute {
             storage.removeOldShareCopies()
+            storage.emptyTrash(keep = undoable)
             val repaired = storage.recoverUnfinished(skip = recorder?.dir?.name)
             if (repaired.isNotEmpty()) Log.i(TAG, "repaired $repaired")
             refreshRecordings()
@@ -326,14 +342,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
     // Recordings page
 
-    /** The row goes at once (it animates out); the files go in the background. */
-    fun delete(id: String) {
-        dispatch(Event.DeleteRecording(id))
-        io.execute {
-            storage.delete(id)
-            refreshRecordings()
-        }
-    }
+    /** Moves the recording to the trash; its files go once it can't be undone (see [effects]). */
+    fun delete(id: String) = dispatch(Event.DeleteRecording(id))
+
+    fun undoDelete() = dispatch(Event.UndoDelete)
 
     fun share(id: String, launch: (android.content.Intent) -> Unit) = launch(storage.shareIntent(id))
 
@@ -417,6 +429,6 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         /** Space left for the system: a recording stops before the storage is completely full. */
         const val RESERVE_BYTES = 300_000_000L
 
-        val TIMING = Timing(Tokens.motion.page.closeDuration, Tokens.motion.card.autoDismiss)
+        val TIMING = Timing(Tokens.motion.page.closeDuration, Tokens.motion.card.autoDismiss, Tokens.motion.recordings.undoWindow)
     }
 }

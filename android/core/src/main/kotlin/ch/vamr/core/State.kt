@@ -121,6 +121,9 @@ data class ActiveRecording(
     val startFree: Long,
 )
 
+/** A recording deleted a moment ago, which can still be brought back. */
+data class Deleted(val recording: Recording, val at: Double)
+
 data class AppState(
     val permissions: Permissions = Permissions(),
     val settings: Settings = Settings(),
@@ -129,6 +132,11 @@ data class AppState(
     val recording: ActiveRecording? = null,
     val page: Page? = null,
     val card: Card? = null,
+    /**
+     * Deleting hides a recording first; its files go once this is cleared without an undo (on the
+     * next delete, after motion.recordings.undoWindow, or when the page closes). See [forgotten].
+     */
+    val deleted: Deleted? = null,
     val nextId: Int = 1,
 )
 
@@ -149,6 +157,9 @@ sealed interface Event {
     data class SelectRecording(val id: String) : Event
 
     data class DeleteRecording(val id: String) : Event
+
+    /** Bring back the recording deleted last, while its undo card is up. */
+    data object UndoDelete : Event
 
     data object DismissCard : Event
 
@@ -177,7 +188,7 @@ sealed interface Event {
     data object Tick : Event
 }
 
-data class Timing(val closeDuration: Double, val cardAutoDismiss: Double)
+data class Timing(val closeDuration: Double, val cardAutoDismiss: Double, val undoWindow: Double)
 
 data class Context(
     /** Monotonic time in ms. */
@@ -265,12 +276,18 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         if (gone == null) {
             s
         } else {
-            s.copy(
+            forget(s).copy(
                 recordings = s.recordings.filter { it.id != e.id },
-                measurements = s.measurements.copy(freeBytes = s.measurements.freeBytes + gone.sizeBytes),
                 page = s.page?.copy(selected = null),
+                deleted = Deleted(gone, ctx.now),
             )
         }
+    }
+
+    Event.UndoDelete -> {
+        val back = s.deleted?.recording
+        // Newest first, as always: it goes back where it was.
+        if (back == null) s else s.copy(recordings = (s.recordings + back).sortedByDescending { it.startedAt }, deleted = null)
     }
 
     Event.DismissCard -> if (s.card != null) s.copy(card = null) else s
@@ -305,8 +322,10 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
 
     is Event.RecordingsChanged -> {
         val page = s.page
-        val selected = page?.selected?.takeIf { id -> e.recordings.any { it.id == id } }
-        if (e.recordings == s.recordings) s else s.copy(recordings = e.recordings, page = page?.copy(selected = selected))
+        // A deleted recording stays hidden while it can still come back.
+        val recordings = e.recordings.filter { it.id != s.deleted?.recording?.id }
+        val selected = page?.selected?.takeIf { id -> recordings.any { it.id == id } }
+        if (recordings == s.recordings) s else s.copy(recordings = recordings, page = page?.copy(selected = selected))
     }
 
     Event.Tick -> {
@@ -319,12 +338,30 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         if (card != null && !card.sticky && ctx.now - card.shownAt >= ctx.timing.cardAutoDismiss) {
             next = next.copy(card = null)
         }
+        val deleted = s.deleted
+        if (deleted != null && ctx.now - deleted.at >= ctx.timing.undoWindow) next = forget(next)
         next
     }
 }
 
 private fun close(s: AppState, ctx: Context): AppState =
-    s.page?.let { s.copy(page = it.copy(phase = Page.Phase.CLOSING, since = ctx.now)) } ?: s
+    s.page?.let { forget(s).copy(page = it.copy(phase = Page.Phase.CLOSING, since = ctx.now)) } ?: s
+
+/** The deleted recording can't come back any more: its files go and its space is free. */
+private fun forget(s: AppState): AppState {
+    val gone = s.deleted ?: return s
+    return s.copy(deleted = null, measurements = s.measurements.copy(freeBytes = s.measurements.freeBytes + gone.recording.sizeBytes))
+}
+
+/**
+ * The recording whose files go now: it was deleted, and has neither come back nor can any more.
+ * The app deletes its files when this is not null.
+ */
+fun forgotten(before: AppState, after: AppState): String? {
+    val gone = before.deleted?.recording?.id ?: return null
+    if (after.deleted?.recording?.id == gone) return null
+    return if (after.recordings.any { it.id == gone }) null else gone
+}
 
 /** The longest the recording can run before it fills the storage, in ms. */
 private fun capacityMs(r: ActiveRecording, m: Measurements): Double = r.startFree / m.dataRate * 1000

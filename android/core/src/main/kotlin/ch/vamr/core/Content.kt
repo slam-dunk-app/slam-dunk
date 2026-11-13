@@ -168,6 +168,8 @@ object Text {
     const val SHARE = "Share"
     const val FOLDER = "Folder"
     const val DELETE = "Delete"
+    const val RECORDING_DELETED = "Recording deleted"
+    const val UNDO = "Undo"
     const val NO_RECORDINGS = "No recordings yet."
     const val DISMISS = "Dismiss"
     const val CLOSE = "Close"

@@ -84,9 +84,28 @@ class Storage(private val context: Context) {
         return repaired
     }
 
-    fun delete(id: String): Boolean {
+    /**
+     * Deleted recordings wait in a hidden folder while they can be brought back, so a deletion
+     * holds even if the app is killed before its undo runs out (behaviour.md, Recordings: Undo).
+     */
+    private val trash = File(root, ".trash")
+
+    /** Deletes a recording, for now: [restore] brings it back, [purge] removes it. */
+    fun trash(id: String): Boolean {
+        trash.mkdirs()
+        return File(root, id).renameTo(File(trash, id))
+    }
+
+    fun restore(id: String): Boolean = File(trash, id).renameTo(File(root, id))
+
+    fun purge(id: String) {
         thumbnailFile(id).delete()
-        return File(root, id).deleteRecursively()
+        File(trash, id).deleteRecursively()
+    }
+
+    /** Removes what an earlier run deleted but couldn't purge, except [keep] (still undoable). */
+    fun emptyTrash(keep: String?) {
+        trash.listFiles()?.filter { it.name != keep }?.forEach { purge(it.name) }
     }
 
     /** Bytes free where recordings go. */

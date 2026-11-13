@@ -15,6 +15,8 @@ import kotlin.test.assertTrue
 
 /** The behaviour rules as scenarios: ported from design/src/core/state.test.ts. */
 class StateTest {
+    private val UNDO = Tokens.motion.recordings.undoWindow
+
     private val close = Tokens.motion.page.closeDuration
 
     private fun tap(p: PageId) = Event.TapDrop(p)
@@ -142,7 +144,8 @@ class StateTest {
         val used = before.measurements.freeBytes - s.measurements.freeBytes
         assertEquals(s.recordings[0].sizeBytes, used)
         val id = s.recordings[0].id
-        assertEquals(before.measurements.freeBytes, run(s, 61_000 to Event.DeleteRecording(id)).measurements.freeBytes)
+        val deleted = run(s, 61_000 to Event.DeleteRecording(id), 61_000 + UNDO to Event.Tick)
+        assertEquals(before.measurements.freeBytes, deleted.measurements.freeBytes)
     }
 
     // Storage
@@ -189,7 +192,7 @@ class StateTest {
         var s = run(before, 0 to Event.TapShutter, 20_000 to Event.StorageFull)
         assertEquals(0, s.measurements.freeBytes)
         val r = s.recordings[0]
-        s = run(s, 21_000 to Event.DeleteRecording(r.id))
+        s = run(s, 21_000 to Event.DeleteRecording(r.id), 21_000 + UNDO to Event.Tick)
         assertEquals(r.sizeBytes, s.measurements.freeBytes)
         assertTrue(s.measurements.freeBytes <= before.measurements.freeBytes)
     }
@@ -245,6 +248,66 @@ class StateTest {
         val other = update(one, Event.SelectRecording(b.id), ctx)
         assertEquals(b.id, other.page?.selected)
         assertNull(update(other, Event.SelectRecording(b.id), ctx).page?.selected)
+    }
+
+    @Test
+    fun `hides a deleted recording at once and forgets it after the undo window`() {
+        var s = state(spec(page = PageId.RECORDINGS))
+        val a = s.recordings[0]
+        val free = s.measurements.freeBytes
+        s = run(s, 0 to Event.SelectRecording(a.id), 100 to Event.DeleteRecording(a.id))
+        assertTrue(s.recordings.none { it.id == a.id })
+        assertEquals(a.id, s.deleted?.recording?.id)
+        assertNull(s.page?.selected)
+        assertEquals(free, s.measurements.freeBytes)
+        val later = run(s, 100 + UNDO - 1 to Event.Tick)
+        assertNotNull(later.deleted)
+        val gone = run(later, 100 + UNDO to Event.Tick)
+        assertNull(gone.deleted)
+        assertEquals(free + a.sizeBytes, gone.measurements.freeBytes)
+        assertEquals(a.id, forgotten(later, gone))
+    }
+
+    @Test
+    fun `puts an undone recording back where it was`() {
+        val before = state(spec(page = PageId.RECORDINGS))
+        val middle = before.recordings[1]
+        val deleted = run(before, 0 to Event.DeleteRecording(middle.id))
+        val s = run(deleted, 1000 to Event.UndoDelete)
+        assertEquals(before.recordings, s.recordings)
+        assertNull(s.deleted)
+        assertNull(forgotten(deleted, s))
+    }
+
+    @Test
+    fun `forgets the previous deletion when another recording is deleted`() {
+        val start = state(spec(page = PageId.RECORDINGS))
+        val (a, b) = start.recordings
+        val one = run(start, 0 to Event.DeleteRecording(a.id))
+        val two = run(one, 1000 to Event.DeleteRecording(b.id))
+        assertEquals(b.id, two.deleted?.recording?.id)
+        assertEquals(a.id, forgotten(one, two))
+        assertTrue(run(two, 2000 to Event.UndoDelete).recordings.any { it.id == b.id })
+    }
+
+    @Test
+    fun `forgets a deletion when the page closes`() {
+        val start = state(spec(page = PageId.RECORDINGS))
+        val a = start.recordings[0]
+        val one = run(start, 0 to Event.DeleteRecording(a.id))
+        val closed = run(one, 1000 to Event.Back)
+        assertNull(closed.deleted)
+        assertEquals(a.id, forgotten(one, closed))
+        assertEquals(closed, run(closed, 1100 to Event.UndoDelete))
+    }
+
+    @Test
+    fun `keeps a deleted recording hidden when the disk still lists it`() {
+        val start = state(spec(page = PageId.RECORDINGS))
+        val a = start.recordings[0]
+        val one = run(start, 0 to Event.DeleteRecording(a.id))
+        val listed = run(one, 10 to Event.RecordingsChanged(start.recordings))
+        assertTrue(listed.recordings.none { it.id == a.id })
     }
 
     // Storage full

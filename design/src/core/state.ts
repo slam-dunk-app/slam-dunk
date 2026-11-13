@@ -104,6 +104,12 @@ export interface ActiveRecording {
   readonly startFree: number;
 }
 
+/** A recording deleted a moment ago, which can still be brought back. */
+export interface Deleted {
+  readonly recording: Recording;
+  readonly at: number;
+}
+
 export interface AppState {
   readonly permissions: Permissions;
   readonly settings: Settings;
@@ -112,6 +118,11 @@ export interface AppState {
   readonly recording: ActiveRecording | null;
   readonly page: Page | null;
   readonly card: Card | null;
+  /**
+   * Deleting hides a recording first; its files go once this is cleared without an undo (on
+   * the next delete, after motion.recordings.undoWindow, or when the page closes).
+   */
+  readonly deleted: Deleted | null;
   readonly nextId: number;
 }
 
@@ -126,6 +137,8 @@ export type AppEvent =
   | { readonly type: "toggleSetting"; readonly setting: keyof Settings }
   | { readonly type: "selectRecording"; readonly id: string }
   | { readonly type: "deleteRecording"; readonly id: string }
+  /** Bring back the recording deleted last, while its undo card is up. */
+  | { readonly type: "undoDelete" }
   | { readonly type: "dismissCard" }
   /** Something outside the app changed: permissions in system settings, the camera got busy. */
   | { readonly type: "permissionsChanged"; readonly permissions: Partial<Permissions> }
@@ -150,6 +163,7 @@ export interface Context {
 export interface Timing {
   readonly closeDuration: number;
   readonly cardAutoDismiss: number;
+  readonly undoWindow: number;
 }
 
 export const pageOpen = (s: AppState): boolean => s.page?.phase === "open";
@@ -228,11 +242,19 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       const gone = s.recordings.find((r) => r.id === e.id);
       if (!gone) return s;
       return {
-        ...s,
+        ...forget(s),
         recordings: s.recordings.filter((r) => r.id !== e.id),
-        measurements: { ...s.measurements, freeBytes: s.measurements.freeBytes + gone.sizeBytes },
         page: s.page && { ...s.page, selected: null },
+        deleted: { recording: gone, at: ctx.now },
       };
+    }
+
+    case "undoDelete": {
+      if (!s.deleted) return s;
+      const back = s.deleted.recording;
+      // Newest first, as always: it goes back where it was.
+      const recordings = [...s.recordings, back].sort((a, b) => b.startedAt - a.startedAt);
+      return { ...s, recordings, deleted: null };
     }
 
     case "dismissCard":
@@ -265,13 +287,31 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       if (s.card && !s.card.sticky && ctx.now - s.card.shownAt >= ctx.timing.cardAutoDismiss) {
         next = { ...next, card: null };
       }
+      if (s.deleted && ctx.now - s.deleted.at >= ctx.timing.undoWindow) next = forget(next);
       return next;
     }
   }
 }
 
 function close(s: AppState, ctx: Context): AppState {
-  return s.page ? { ...s, page: { ...s.page, phase: "closing", since: ctx.now } } : s;
+  return s.page ? { ...forget(s), page: { ...s.page, phase: "closing", since: ctx.now } } : s;
+}
+
+/** The deleted recording can't come back any more: its files go and its space is free. */
+function forget(s: AppState): AppState {
+  if (!s.deleted) return s;
+  const freeBytes = s.measurements.freeBytes + s.deleted.recording.sizeBytes;
+  return { ...s, deleted: null, measurements: { ...s.measurements, freeBytes } };
+}
+
+/**
+ * The recording whose files go now: it was deleted, and has neither come back nor can any more.
+ * The apps delete its files when this is not null.
+ */
+export function forgotten(before: AppState, after: AppState): string | null {
+  const gone = before.deleted?.recording.id;
+  if (gone === undefined || after.deleted?.recording.id === gone) return null;
+  return after.recordings.some((r) => r.id === gone) ? null : gone;
 }
 
 /** The longest the recording can run before it fills the storage, in ms. */

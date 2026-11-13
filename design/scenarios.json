@@ -119,6 +119,13 @@
       "state": { "page": "recordings", "selected": 0 }
     },
     {
+      "name": "recordings-deleted",
+      "description": "A recording deleted: its gap closed, Undo at the bottom.",
+      "state": { "page": "recordings", "selected": 1 },
+      "actions": [{ "at": 100, "event": "tap", "target": "delete" }],
+      "at": 1600
+    },
+    {
       "name": "recordings-empty",
       "description": "Recordings page with nothing recorded yet.",
       "state": { "page": "recordings", "recordings": "none" }
@@ -178,13 +185,14 @@
     },
     {
       "name": "select-recording",
-      "description": "Tapping a recording shows its actions; Delete removes it.",
+      "description": "Tapping a recording shows its actions; Delete removes it; Undo brings it back.",
       "state": { "page": "recordings" },
       "actions": [
         { "at": 600, "event": "tap", "target": "select:1" },
-        { "at": 1800, "event": "tap", "target": "delete" }
+        { "at": 1800, "event": "tap", "target": "delete" },
+        { "at": 3200, "event": "tap", "target": "undo" }
       ],
-      "duration": 3000
+      "duration": 4600
     }
   ]
 }
