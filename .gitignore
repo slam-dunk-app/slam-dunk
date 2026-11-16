@@ -7,3 +7,6 @@ __pycache__/
 # Nix / direnv
 .direnv/
 result
+
+# Downloaded or converted sample datasets
+datasets/

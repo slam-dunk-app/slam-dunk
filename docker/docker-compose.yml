@@ -1,0 +1,22 @@
+services:
+  vamr_backend:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: vamr-ros2-backend:humble
+    container_name: vamr_backend
+    ports:
+      - "8765:8765"
+    volumes:
+      - "${VAMR_DATASET_DIR:-../datasets}:/datasets:ro"
+    environment:
+      - DATASET_PATH=${DATASET_PATH:-/datasets/sample}
+      - PLAYBACK_RATE=${PLAYBACK_RATE:-1.0}
+      - LOOP_DATASET=${LOOP_DATASET:-false}
+    command: >
+      bash -c "
+        ros2 launch vamr_openvins demo.launch.py
+          dataset_dir:=${DATASET_PATH:-/datasets/sample}
+          rate:=${PLAYBACK_RATE:-1.0}
+          loop:=${LOOP_DATASET:-false}
+      "
