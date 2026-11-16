@@ -109,20 +109,32 @@ data class Calibration(
     val createdAt: Long,
     /** Its reprojection error, in pixels. */
     val errorPx: Double,
+    /** It also says how the camera sits to the IMU. */
+    val withImu: Boolean = false,
 )
 
 /** What the camera sees of the calibration board. */
 enum class BoardSight { NONE, MOVING, SEEN }
 
 /**
- * A calibration in progress: views of the board are collected, then, once [computing], the
- * values are worked out from them.
+ * A calibration in progress, in three stages: still views of the board are collected; then, if
+ * the IMU can be used, the phone is moved about for a while, from [movingSince]; then, once
+ * [computing], the values are worked out.
  */
 data class Calibrating(
     val startedAt: Double,
     val views: Int = 0,
     val sight: BoardSight = BoardSight.NONE,
+    val movingSince: Double? = null,
     val computing: Boolean = false,
+)
+
+/** How the camera sits to the IMU, as a calibration found it. */
+data class ImuResult(
+    /** The offset between the camera's clock and the IMU's, in ms. */
+    val timeOffsetMs: Double,
+    /** False if the motion told the rotation but not the distance. */
+    val distanceMeasured: Boolean,
 )
 
 /** A calibration worked out and waiting to be named and saved. */
@@ -130,6 +142,10 @@ data class CalibrationResult(
     val errorPx: Double,
     /** The error of the phone's own values on the same views, if it reports any. */
     val ownErrorPx: Double?,
+    /** Null if it wasn't looked for (no usable IMU), or wasn't found ([moved]). */
+    val imu: ImuResult? = null,
+    /** The phone was moved about to find how the camera sits to the IMU. */
+    val moved: Boolean = false,
 )
 
 data class Card(
@@ -301,6 +317,13 @@ const val CALIBRATION_VIEWS = 30
 /** Ended by hand, a calibration is worked out from at least this many views; with fewer it is dropped. */
 const val CALIBRATION_MIN_VIEWS = 15
 
+/** How long the phone is moved about for the camera–IMU calibration, in ms. */
+const val CALIBRATION_MOTION_MS = 20_000.0
+
+/** The IMU's samples can be set against the camera's frames: it is on, there, allowed, and on the camera's clock. */
+fun AppState.imuUsable(): Boolean =
+    settings.imu && measurements.imu.available && permissions.motion == Access.GRANTED && measurements.imu.onCameraClock
+
 fun update(s: AppState, e: Event, ctx: Context): AppState {
     val next = apply(s, e, ctx)
     return if (next === s) s else announce(s, next, ctx)
@@ -330,7 +353,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
 
     Event.TapShutter -> when {
         s.pageOpen() -> s
-        s.calibrating != null -> finishCalibrating(s, s.calibrating)
+        s.calibrating != null -> nextStage(s, s.calibrating, ctx)
         !s.canRecord() -> s
         s.recording != null -> stopRecording(s, ctx, null)
         else -> s.copy(
@@ -403,11 +426,14 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
 
     is Event.CalibrationProgress -> {
         val c = s.calibrating
-        if (c == null || c.computing) {
-            s
-        } else {
-            val next = c.copy(views = e.views, sight = e.sight)
-            if (e.views >= CALIBRATION_VIEWS) finishCalibrating(s, next) else s.copy(calibrating = next)
+        when {
+            c == null || c.computing -> s
+            // While the phone is moved about no views are taken any more.
+            c.movingSince != null -> s.copy(calibrating = c.copy(sight = e.sight))
+            else -> {
+                val next = c.copy(views = e.views, sight = e.sight)
+                if (e.views >= CALIBRATION_VIEWS) nextStage(s, next, ctx) else s.copy(calibrating = next)
+            }
         }
     }
 
@@ -485,6 +511,10 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         }
         val deleted = s.deleted
         if (deleted != null && ctx.now - deleted.at >= ctx.timing.undoWindow) next = forget(next)
+        val calibrating = s.calibrating
+        if (calibrating?.movingSince != null && ctx.now - calibrating.movingSince >= CALIBRATION_MOTION_MS) {
+            next = nextStage(next, calibrating, ctx)
+        }
         next
     }
 }
@@ -496,11 +526,16 @@ private fun close(s: AppState, ctx: Context): AppState =
 /** A calibration that is given up: its views are dropped. */
 private fun stopCalibrating(s: AppState): AppState = if (s.calibrating == null) s else s.copy(calibrating = null)
 
-/** Collecting views ends: with enough of them the values are worked out, with too few it was for nothing. */
-private fun finishCalibrating(s: AppState, c: Calibrating): AppState = when {
+/**
+ * A stage of the calibration [c] ends, by itself or by the record button. After the views, with
+ * enough of them, the phone is moved about if the IMU can be used; then the values are worked
+ * out. With too few views it was for nothing.
+ */
+private fun nextStage(s: AppState, c: Calibrating, ctx: Context): AppState = when {
     c.computing -> s
-    c.views >= CALIBRATION_MIN_VIEWS -> s.copy(calibrating = c.copy(computing = true))
-    else -> s.copy(calibrating = null)
+    c.views < CALIBRATION_MIN_VIEWS -> s.copy(calibrating = null)
+    c.movingSince == null && s.imuUsable() -> s.copy(calibrating = c.copy(movingSince = ctx.now, sight = BoardSight.NONE))
+    else -> s.copy(calibrating = c.copy(computing = true))
 }
 
 /** The saved calibrations changed: one that is gone can't stay chosen, nor be asked about. */

@@ -96,6 +96,7 @@ export interface Scenarios {
       /** ISO 8601 with offset. */
       readonly createdAt: string;
       readonly errorPx: number;
+      readonly withImu: boolean;
     }[];
   };
   readonly stills: readonly Still[];
@@ -150,6 +151,7 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
       name: c.name,
       createdAt: Date.parse(c.createdAt),
       errorPx: c.errorPx,
+      withImu: c.withImu,
     })),
     calibrating: null,
     calibrationResult: null,

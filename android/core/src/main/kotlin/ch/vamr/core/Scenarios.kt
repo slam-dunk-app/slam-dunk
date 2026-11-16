@@ -91,7 +91,7 @@ class Scenarios(text: String) {
         }
         calibrations = f.getValue("calibrations").jsonArray.mapIndexed { index, it ->
             val o = it.jsonObject
-            Calibration("c$index", o.str("name"), OffsetDateTime.parse(o.str("createdAt")).toInstant().toEpochMilli(), o.num("errorPx"))
+            Calibration("c$index", o.str("name"), OffsetDateTime.parse(o.str("createdAt")).toInstant().toEpochMilli(), o.num("errorPx"), o.bool("withImu"))
         }
         stills = root.getValue("stills").jsonArray.map { scenario(it.jsonObject, video = false) }
         videos = root.getValue("videos").jsonArray.map { scenario(it.jsonObject, video = true) }

@@ -7,6 +7,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonArray
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
@@ -32,13 +34,20 @@ data class SavedCalibration(
     val camera: String,
     val width: Int,
     val height: Int,
-    /** Intrinsics and distortion, as they go into recording.yaml's camera.calibration. */
+    /**
+     * What goes into recording.yaml's camera.calibration: intrinsics and distortion and, if the
+     * calibration found them, how the camera sits to the IMU and the offset between their clocks.
+     */
     val parameters: CameraParameters,
     val errorPx: Double,
     /** The number of views it was computed from. */
     val views: Int,
     /** The error of the phone's own values on the same views, if it reports any. */
     val deviceErrorPx: Double? = null,
+    /** With the IMU: whether the distance between it and the camera was measured (if not, it is zero). */
+    val imuDistanceMeasured: Boolean? = null,
+    /** With the IMU: how far the camera's and the gyroscope's turning rates stayed apart, in rad/s. */
+    val gyroResidual: Double? = null,
 ) {
     /** Whether the values hold for this camera of this phone model at this image size. */
     fun fits(device: String, camera: String, width: Int, height: Int): Boolean =
@@ -65,6 +74,10 @@ data class SavedCalibration(
             put("error_px", errorPx)
             put("views", views)
             deviceErrorPx?.let { put("device_error_px", it) }
+            parameters.tImuCamera?.let { rows -> putJsonArray("T_imu_camera") { rows.forEach { row -> addJsonArray { row.forEach { add(it) } } } } }
+            parameters.timeOffsetS?.let { put("time_offset_s", it) }
+            imuDistanceMeasured?.let { put("imu_distance_measured", it) }
+            gyroResidual?.let { put("gyro_residual", it) }
         },
     )
 
@@ -87,10 +100,17 @@ data class SavedCalibration(
                 camera = o.text("camera"),
                 width = size[0],
                 height = size[1],
-                parameters = CameraParameters(o.numbers("intrinsics"), Distortion(model, distortion.numbers("values"))),
+                parameters = CameraParameters(
+                    o.numbers("intrinsics"),
+                    Distortion(model, distortion.numbers("values")),
+                    o["T_imu_camera"]?.jsonArray?.map { row -> row.jsonArray.map { it.jsonPrimitive.double } },
+                    o["time_offset_s"]?.jsonPrimitive?.double,
+                ),
                 errorPx = o.getValue("error_px").jsonPrimitive.double,
                 views = o.getValue("views").jsonPrimitive.int,
                 deviceErrorPx = o["device_error_px"]?.jsonPrimitive?.double,
+                imuDistanceMeasured = o["imu_distance_measured"]?.jsonPrimitive?.boolean,
+                gyroResidual = o["gyro_residual"]?.jsonPrimitive?.double,
             )
         }.getOrNull()
 

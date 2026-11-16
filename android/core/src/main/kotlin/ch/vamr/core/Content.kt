@@ -198,7 +198,9 @@ object Text {
     val calibrationSteps = listOf(
         "Print the board and fix it flat on a table or a wall.",
         "Start, then show the board from many sides: near and far, tilted, and in every part of the picture, its edges too.",
-        "Hold still for each view. The app takes $CALIBRATION_VIEWS on its own, then works out the calibration.",
+        "Hold still for each view. The app takes $CALIBRATION_VIEWS on its own.",
+        "Then keep moving for ${(CALIBRATION_MOTION_MS / 1000).toInt()} seconds: turn and shift the phone briskly, the board in view. " +
+            "That tells how the camera sits to the motion sensors.",
     )
     const val PRINT_BOARD = "Print board"
     const val BOARD_PRINT_NAME = "VAMR calibration board"
@@ -209,6 +211,8 @@ object Text {
         BoardSight.MOVING to "Hold still",
         BoardSight.SEEN to "Now another place or angle",
     )
+    const val KEEP_MOVING = "Keep moving: turn and shift the phone"
+    const val KEEP_IN_VIEW = "Keep the board in view"
     const val COMPUTING = "Working it out…"
     const val CALIBRATION_NAME = "Name"
     const val SAVE = "Save"
@@ -225,14 +229,21 @@ object Text {
 /** "0.31 px": a reprojection error. */
 fun formatError(px: Double): String = "%.2f px".format(java.util.Locale.ROOT, px)
 
-/** "Today, 14:32 · 0.31 px": a saved calibration, on the settings page. */
-fun calibrationDetail(c: Calibration, nowMs: Long): String = "${formatWhen(c.createdAt, nowMs)} · ${formatError(c.errorPx)}"
+/** "Today, 14:32 · 0.31 px · with IMU": a saved calibration, on the settings page. */
+fun calibrationDetail(c: Calibration, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+    "${formatWhen(c.createdAt, nowMs, zone)} · ${formatError(c.errorPx)}${if (c.withImu) " · with IMU" else ""}"
 
-/** "12 / 30": the views taken, in place of the timer. */
-fun formatViews(c: Calibrating): String = "${c.views} / $CALIBRATION_VIEWS"
+/** In place of the timer: "12 / 30", the views taken; then "00:14", how long to keep moving. */
+fun calibrationCount(c: Calibrating, now: Double): String =
+    c.movingSince?.let { formatTimer(CALIBRATION_MOTION_MS - (now - it) + 999) } ?: "${c.views} / $CALIBRATION_VIEWS"
 
-/** What to do next while views are collected. */
-fun calibrationHint(c: Calibrating): String = if (c.computing) Text.COMPUTING else Text.boardSight.getValue(c.sight)
+/** What to do next while calibrating. */
+fun calibrationHint(c: Calibrating): String = when {
+    c.computing -> Text.COMPUTING
+    c.movingSince == null -> Text.boardSight.getValue(c.sight)
+    c.sight == BoardSight.NONE -> Text.KEEP_IN_VIEW
+    else -> Text.KEEP_MOVING
+}
 
 /** Below this error a calibration is good; up to [USABLE_ERROR_PX] it will do. */
 const val GOOD_ERROR_PX = 0.5
@@ -246,7 +257,11 @@ fun resultSummary(r: CalibrationResult): Pair<String, List<String>> {
         else -> "Poor calibration – better try again"
     }
     val own = r.ownErrorPx?.let { "The phone's own values: ${formatError(it)}" }
-    return verdict to listOfNotNull("Error: ${formatError(r.errorPx)}", own)
+    val imu = r.imu?.let {
+        val offset = "time offset ${jsRound(it.timeOffsetMs)} ms"
+        if (it.distanceMeasured) "Camera to IMU: rotation, distance, $offset" else "Camera to IMU: rotation, $offset; too little motion for the distance"
+    } ?: "Camera to IMU: not found – too little motion".takeIf { r.moved }
+    return verdict to listOfNotNull("Error: ${formatError(r.errorPx)}", own, imu)
 }
 
 fun recordingsSummary(list: List<Recording>): String {

@@ -65,8 +65,9 @@ the phone reports, converted to the recorded images:
 
 **Calibration.** Not every phone reports intrinsics and distortion (the
 Pixel 9 Pro reports none for its ultra-wide), so the app can measure them
-with a printed board: [calibration.md](calibration.md). The calibration chosen
-on the settings page goes into `camera.calibration`.
+with a printed board, and with them how the camera sits to the IMU:
+[calibration.md](calibration.md). The calibration chosen on the settings page
+goes into `camera.calibration`.
 
 ## Timestamps
 

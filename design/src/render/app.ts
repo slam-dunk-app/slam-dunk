@@ -316,19 +316,31 @@ export class App {
         name: (input?.value ?? "").trim() || CALIBRATION_NAME,
         createdAt,
         errorPx: result.errorPx,
+        withImu: result.imu !== null,
       },
     });
   }
 
   /**
    * The mock has no camera to see a board with: while calibrating, a view comes every
-   * VIEW_EVERY ms, the board moving in between, and the result as soon as the views are in.
+   * VIEW_EVERY ms, the board moving in between; while the phone is moved about the board stays in
+   * view; and the result comes as soon as all that is over.
    */
   #simulateCalibration(now: number): void {
     const c = this.#state.calibrating;
     if (!c) return;
     if (c.computing) {
-      this.dispatch({ type: "calibrationComputed", result: { errorPx: 0.31, ownErrorPx: null } });
+      const imu = c.movingSince === null ? null : { timeOffsetMs: 3, distanceMeasured: true };
+      this.dispatch({
+        type: "calibrationComputed",
+        result: { errorPx: 0.31, ownErrorPx: null, imu, moved: imu !== null },
+      });
+      return;
+    }
+    if (c.movingSince !== null) {
+      if (c.sight === "none") {
+        this.dispatch({ type: "calibrationProgress", views: c.views, sight: "seen" });
+      }
       return;
     }
     const elapsed = now - c.startedAt;

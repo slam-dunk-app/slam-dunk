@@ -63,7 +63,7 @@ describe("calibration", () => {
 
   it("starts from a page with the steps, the board to print and Start", () => {
     const el = render("calibration");
-    expect(el.querySelectorAll(".step")).toHaveLength(3);
+    expect(el.querySelectorAll(".step")).toHaveLength(4);
     expect(actions(el)).toEqual(["print", "start-calibration"]);
   });
 });

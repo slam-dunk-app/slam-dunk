@@ -11,9 +11,9 @@ import ch.vamr.core.AppState
 import ch.vamr.core.DropId
 import ch.vamr.core.Overall
 import ch.vamr.core.Stage
+import ch.vamr.core.calibrationCount
 import ch.vamr.core.drop
 import ch.vamr.core.formatTimer
-import ch.vamr.core.formatViews
 import ch.vamr.core.iconOpacity
 import ch.vamr.core.overall
 import ch.vamr.core.pageOpen
@@ -80,7 +80,7 @@ class Sprites(private val density: Float, private val fontScale: Float) {
                 val dot = Tokens.size.timer.dot
                 val x = left + Tokens.size.timer.inset
                 out += shape(Tokens.color.record, x, shutter.y - dot / 2, dot, dot, dot / 2, timerAlpha * if (dim) Tokens.opacity.blinkDim.toFloat() else 1f)
-                val text = timer(calibrating?.let(::formatViews) ?: formatTimer(elapsed))
+                val text = timer(calibrating?.let { calibrationCount(it, now) } ?: formatTimer(elapsed))
                 val w = text.width / density
                 val h = text.height / density
                 out += Sprite.Image("timer", timerText, { text }, x + dot + Tokens.size.timer.gap - TEXT_MARGIN, shutter.y - h / 2, w.toDouble(), h.toDouble(), timerAlpha)

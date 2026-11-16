@@ -39,7 +39,7 @@ committed, except the launcher icon's PNGs in `app/src/main/res/mipmap-*`
 | Module | What | Mirrors in `design/` |
 |---|---|---|
 | [`core`](core) | The state machine, content (all text), layout, springs, stage, scenarios. Pure Kotlin, no Android. | `src/core`, `src/scenarios` |
-| [`calibration`](calibration) | Calibrates the camera from views of a printed board, with OpenCV: draws and finds the board, picks the views, fits the lens models, reads and writes calibration files ([docs/calibration.md](../docs/calibration.md)). An Android library. | — |
+| [`calibration`](calibration) | Calibrates the camera from views of a printed board, with OpenCV: draws and finds the board, picks the views, fits the lens models, reads and writes calibration files; and, from frames and IMU samples taken while the phone moves, how the camera sits to the IMU ([docs/calibration.md](../docs/calibration.md)). An Android library. | — |
 | [`dataset`](dataset) | Writes datasets without ROS: MCAP (zstd chunks, summary), CDR messages, rosbag2's `metadata.yaml`, `recording.yaml`; sorts samples into time order; repairs unfinished files; zips for sharing. Pure Kotlin. | — |
 | [`app`](app) | Camera, IMU, GPS ([`capture`](app/src/main/kotlin/ch/vamr/recorder/capture)), the recorder and storage ([`recording`](app/src/main/kotlin/ch/vamr/recorder/recording)), the glass renderer and the Compose UI ([`ui`](app/src/main/kotlin/ch/vamr/recorder/ui)), and the [`Controller`](app/src/main/kotlin/ch/vamr/recorder/Controller.kt) that connects them. | `src/render` |
 | [`build-logic`](build-logic) | The Gradle plugin that reads `design/`. | `src/tokens/dtcg.ts` |

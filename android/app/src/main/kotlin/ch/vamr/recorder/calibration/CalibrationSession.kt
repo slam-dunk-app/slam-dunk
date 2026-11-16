@@ -2,8 +2,11 @@ package ch.vamr.recorder.calibration
 
 import ch.vamr.calibration.BoardDetector
 import ch.vamr.calibration.Calibrator
+import ch.vamr.calibration.ImuAlignment
+import ch.vamr.calibration.View
 import ch.vamr.calibration.ViewSelector
 import ch.vamr.core.BoardSight
+import ch.vamr.dataset.ImuSample
 import ch.vamr.dataset.RecordingInfo
 import ch.vamr.recorder.capture.CapturedFrame
 import java.util.concurrent.Executors
@@ -18,9 +21,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 class Coverage(val width: Int, val height: Int, val taken: FloatArray, val seen: FloatArray)
 
 /**
- * One run of calibrating: looks for the board in the camera's frames and collects views of it,
- * then works out the calibration from them. Detection takes longer than a frame lasts, so it
- * runs on a thread of its own and frames that come meanwhile are skipped.
+ * One run of calibrating: looks for the board in the camera's frames and collects still views of
+ * it; then, from [startMoving], keeps every frame that shows the board, and the IMU's samples
+ * with them; then works out the calibration from all that. Detection takes longer than a frame
+ * lasts, so it runs on a thread of its own and frames that come meanwhile are skipped.
  *
  * [onProgress] is called on that thread after every frame looked at.
  */
@@ -29,14 +33,43 @@ class CalibrationSession(
     private val height: Int,
     private val onProgress: (views: Int, sight: BoardSight, coverage: Coverage) -> Unit,
 ) {
-    /** What was worked out: the fit, the number of views behind it, and the error of the phone's own values on them. */
-    class Computed(val fit: Calibrator.Fit, val views: Int, val ownErrorPx: Double?)
+    /**
+     * What was worked out: the camera's [parameters] (with the IMU's, if [imu] was found) and
+     * their error on the [views], the error of the phone's own values on them, and whether the
+     * phone was moved about for the IMU.
+     */
+    class Computed(
+        val parameters: RecordingInfo.CameraParameters,
+        val errorPx: Double,
+        val views: Int,
+        val ownErrorPx: Double?,
+        val imu: ImuAlignment.Fit?,
+        val moved: Boolean,
+    )
+
+    /** A frame taken while the phone moved: the board in it, and when the frame saw it. */
+    private class Moving(val view: View, val timeNs: Long)
 
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "calibration") }
     private val busy = AtomicBoolean()
     private val detector by lazy { BoardDetector() }
     private val selector = ViewSelector(width)
     private var taken = FloatArray(0)
+
+    @Volatile
+    private var moving = false
+    private val movingFrames = ArrayList<Moving>()
+    private val samples = ArrayList<ImuSample>()
+
+    /** The views are in: from now on the phone is moved about. */
+    fun startMoving() {
+        moving = true
+    }
+
+    /** Takes an IMU sample, from any thread. Kept only while the phone is moved about. */
+    fun imu(sample: ImuSample) {
+        if (moving) synchronized(samples) { samples += sample }
+    }
 
     /** Takes over [frame] and releases it. */
     fun frame(frame: CapturedFrame) {
@@ -58,7 +91,11 @@ class CalibrationSession(
 
     private fun look(frame: CapturedFrame) {
         val seen = detector.detect(frame.data, frame.width, frame.height)
-        val sight = when (selector.offer(seen, frame.timeNs)) {
+        val sight = if (moving) {
+            val enough = seen?.takeIf { it.size >= ViewSelector.MIN_CORNERS }
+            if (enough != null) movingFrames += Moving(enough, sawBoardAt(frame, enough))
+            if (enough == null) BoardSight.NONE else BoardSight.SEEN
+        } else when (selector.offer(seen, frame.timeNs)) {
             ViewSelector.Outcome.NO_BOARD -> BoardSight.NONE
             ViewSelector.Outcome.MOVING -> BoardSight.MOVING
             ViewSelector.Outcome.SEEN -> BoardSight.SEEN
@@ -71,14 +108,39 @@ class CalibrationSession(
     }
 
     /**
-     * Ends the run and works out the calibration from its views; [done] gets it, or null if they
-     * allow none, on the run's thread. [own] are the phone's own values, to compare with.
+     * When [frame] saw the board: the middle of its exposure in the rows the board is in. The
+     * sensor reads its rows out one after another, so the lower in the frame, the later.
+     */
+    private fun sawBoardAt(frame: CapturedFrame, view: View): Long {
+        val row = (0 until view.size).sumOf { view.points[2 * it + 1].toDouble() } / view.size
+        val exposure = frame.exposureTimeS.takeIf { it.isFinite() } ?: 0.0
+        val readout = frame.rollingShutterReadoutS.takeIf { it.isFinite() } ?: 0.0
+        return frame.timeNs + ((exposure / 2 + readout * row / frame.height) * 1e9).toLong()
+    }
+
+    /**
+     * Ends the run and works out the calibration; [done] gets it, or null if the views allow
+     * none, on the run's thread. [own] are the phone's own values, to compare with.
      */
     fun compute(own: RecordingInfo.CameraParameters?, done: (Computed?) -> Unit) {
         worker.execute {
             val views = selector.views
             val fit = runCatching { Calibrator.calibrate(views, width, height) }.getOrNull()
-            done(fit?.let { Computed(it, views.size, own?.let { values -> Calibrator.error(views, values) }) })
+            done(
+                fit?.let {
+                    // The camera's path from the board, now that the camera is known, against the IMU.
+                    val poses = movingFrames.mapNotNull { frame -> Calibrator.pose(frame.view, frame.timeNs, it.parameters) }
+                    val imu = ImuAlignment.align(poses, synchronized(samples) { samples.toList() })
+                    Computed(
+                        it.parameters.copy(tImuCamera = imu?.tImuCamera, timeOffsetS = imu?.timeOffsetS),
+                        it.errorPx,
+                        views.size,
+                        own?.let { values -> Calibrator.error(views, values) },
+                        imu,
+                        moving,
+                    )
+                },
+            )
         }
         worker.shutdown()
     }

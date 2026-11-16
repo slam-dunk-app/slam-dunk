@@ -96,20 +96,32 @@ export interface Calibration {
   readonly createdAt: number;
   /** Its reprojection error, in pixels. */
   readonly errorPx: number;
+  /** It also says how the camera sits to the IMU. */
+  readonly withImu: boolean;
 }
 
 /** What the camera sees of the calibration board. */
 export type BoardSight = "none" | "moving" | "seen";
 
 /**
- * A calibration in progress: views of the board are collected, then, once `computing`, the
- * values are worked out from them.
+ * A calibration in progress, in three stages: still views of the board are collected; then, if
+ * the IMU can be used, the phone is moved about for a while, from `movingSince`; then, once
+ * `computing`, the values are worked out.
  */
 export interface Calibrating {
   readonly startedAt: number;
   readonly views: number;
   readonly sight: BoardSight;
+  readonly movingSince: number | null;
   readonly computing: boolean;
+}
+
+/** How the camera sits to the IMU, as a calibration found it. */
+export interface ImuResult {
+  /** The offset between the camera's clock and the IMU's, in ms. */
+  readonly timeOffsetMs: number;
+  /** False if the motion told the rotation but not the distance. */
+  readonly distanceMeasured: boolean;
 }
 
 /** A calibration worked out and waiting to be named and saved. */
@@ -117,6 +129,10 @@ export interface CalibrationResult {
   readonly errorPx: number;
   /** The error of the phone's own values on the same views, if it reports any. */
   readonly ownErrorPx: number | null;
+  /** Null if it wasn't looked for (no usable IMU), or wasn't found (`moved`). */
+  readonly imu: ImuResult | null;
+  /** The phone was moved about to find how the camera sits to the IMU. */
+  readonly moved: boolean;
 }
 
 export interface Card {
@@ -252,6 +268,16 @@ export const CALIBRATION_VIEWS = 30;
 /** Ended by hand, a calibration is worked out from at least this many views; with fewer it is dropped. */
 export const CALIBRATION_MIN_VIEWS = 15;
 
+/** How long the phone is moved about for the camera–IMU calibration, in ms. */
+export const CALIBRATION_MOTION_MS = 20_000;
+
+/** The IMU's samples can be set against the camera's frames: it is on, there, allowed, and on the camera's clock. */
+export const imuUsable = (s: AppState): boolean =>
+  s.settings.imu &&
+  s.measurements.imu.available &&
+  s.permissions.motion === "granted" &&
+  s.measurements.imu.onCameraClock;
+
 /** The drop a page belongs to: it becomes the page's close button. */
 export const pageDrop = (id: PageId): Exclude<DropId, "shutter"> =>
   id === "calibration" ? "settings" : id;
@@ -293,7 +319,7 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
 
     case "tapShutter":
       if (pageOpen(s)) return s;
-      if (s.calibrating) return finishCalibrating(s, s.calibrating);
+      if (s.calibrating) return nextStage(s, s.calibrating, ctx);
       if (!canRecord(s)) return s;
       return s.recording
         ? stopRecording(s, ctx, null)
@@ -370,16 +396,24 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
         s.permissions.camera === "granted"
         ? {
             ...close(s, ctx),
-            calibrating: { startedAt: ctx.now, views: 0, sight: "none", computing: false },
+            calibrating: {
+              startedAt: ctx.now,
+              views: 0,
+              sight: "none",
+              movingSince: null,
+              computing: false,
+            },
           }
         : s;
 
     case "calibrationProgress": {
       if (!s.calibrating || s.calibrating.computing) return s;
+      // While the phone is moved about no views are taken any more.
+      if (s.calibrating.movingSince !== null) {
+        return { ...s, calibrating: { ...s.calibrating, sight: e.sight } };
+      }
       const next: Calibrating = { ...s.calibrating, views: e.views, sight: e.sight };
-      return e.views >= CALIBRATION_VIEWS
-        ? finishCalibrating(s, next)
-        : { ...s, calibrating: next };
+      return e.views >= CALIBRATION_VIEWS ? nextStage(s, next, ctx) : { ...s, calibrating: next };
     }
 
     case "calibrationComputed":
@@ -448,6 +482,10 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
         next = { ...next, card: null };
       }
       if (s.deleted && ctx.now - s.deleted.at >= ctx.timing.undoWindow) next = forget(next);
+      const moving = s.calibrating?.movingSince ?? null;
+      if (s.calibrating && moving !== null && ctx.now - moving >= CALIBRATION_MOTION_MS) {
+        next = nextStage(next, s.calibrating, ctx);
+      }
       return next;
     }
   }
@@ -468,12 +506,17 @@ function close(s: AppState, ctx: Context): AppState {
 const stopCalibrating = (s: AppState): AppState =>
   s.calibrating ? { ...s, calibrating: null } : s;
 
-/** Collecting views ends: with enough of them the values are worked out, with too few it was for nothing. */
-function finishCalibrating(s: AppState, c: Calibrating): AppState {
+/**
+ * A stage of the calibration ends, by itself or by the record button. After the views, with
+ * enough of them, the phone is moved about if the IMU can be used; then the values are worked
+ * out. With too few views it was for nothing.
+ */
+function nextStage(s: AppState, c: Calibrating, ctx: Context): AppState {
   if (c.computing) return s;
-  return c.views >= CALIBRATION_MIN_VIEWS
-    ? { ...s, calibrating: { ...c, computing: true } }
-    : { ...s, calibrating: null };
+  if (c.views < CALIBRATION_MIN_VIEWS) return { ...s, calibrating: null };
+  return c.movingSince === null && imuUsable(s)
+    ? { ...s, calibrating: { ...c, movingSince: ctx.now, sight: "none" } }
+    : { ...s, calibrating: { ...c, computing: true } };
 }
 
 /** The saved calibrations changed: one that is gone can't stay chosen, nor be asked about. */

@@ -4,6 +4,7 @@
  */
 
 import {
+  CALIBRATION_MOTION_MS,
   CALIBRATION_VIEWS,
   chosenCalibration,
   type AppState,
@@ -328,16 +329,22 @@ export function feedMessage(s: AppState): FeedMessage | null {
 /** "0.31 px": a reprojection error. */
 export const formatError = (px: number): string => `${px.toFixed(2)} px`;
 
-/** "Today, 14:32 · 0.31 px": a saved calibration, on the settings page. */
+/** "Today, 14:32 · 0.31 px · with IMU": a saved calibration, on the settings page. */
 export const calibrationDetail = (c: Calibration, now: number): string =>
-  `${formatWhen(c.createdAt, now)} · ${formatError(c.errorPx)}`;
+  `${formatWhen(c.createdAt, now)} · ${formatError(c.errorPx)}${c.withImu ? " · with IMU" : ""}`;
 
-/** "12 / 30": the views taken, in place of the timer. */
-export const formatViews = (c: Calibrating): string => `${c.views} / ${CALIBRATION_VIEWS}`;
+/** In place of the timer: "12 / 30", the views taken; then "00:14", how long to keep moving. */
+export const calibrationCount = (c: Calibrating, now: number): string =>
+  c.movingSince === null
+    ? `${c.views} / ${CALIBRATION_VIEWS}`
+    : formatTimer(CALIBRATION_MOTION_MS - (now - c.movingSince) + 999);
 
-/** What to do next while views are collected. */
-export const calibrationHint = (c: Calibrating): string =>
-  c.computing ? TEXT.computing : TEXT.boardSight[c.sight];
+/** What to do next while calibrating. */
+export function calibrationHint(c: Calibrating): string {
+  if (c.computing) return TEXT.computing;
+  if (c.movingSince === null) return TEXT.boardSight[c.sight];
+  return c.sight === "none" ? TEXT.keepInView : TEXT.keepMoving;
+}
 
 /** Below this error a calibration is good; up to USABLE_ERROR_PX it will do. */
 export const GOOD_ERROR_PX = 0.5;
@@ -353,6 +360,16 @@ export function resultSummary(r: CalibrationResult): { verdict: string; facts: s
         : "Poor calibration – better try again";
   const facts = [`Error: ${formatError(r.errorPx)}`];
   if (r.ownErrorPx !== null) facts.push(`The phone's own values: ${formatError(r.ownErrorPx)}`);
+  if (r.imu) {
+    const offset = `time offset ${Math.round(r.imu.timeOffsetMs)} ms`;
+    facts.push(
+      r.imu.distanceMeasured
+        ? `Camera to IMU: rotation, distance, ${offset}`
+        : `Camera to IMU: rotation, ${offset}; too little motion for the distance`,
+    );
+  } else if (r.moved) {
+    facts.push("Camera to IMU: not found – too little motion");
+  }
   return { verdict, facts };
 }
 
@@ -392,7 +409,8 @@ export const TEXT = {
   calibrationSteps: [
     "Print the board and fix it flat on a table or a wall.",
     "Start, then show the board from many sides: near and far, tilted, and in every part of the picture, its edges too.",
-    `Hold still for each view. The app takes ${CALIBRATION_VIEWS} on its own, then works out the calibration.`,
+    `Hold still for each view. The app takes ${CALIBRATION_VIEWS} on its own.`,
+    `Then keep moving for ${CALIBRATION_MOTION_MS / 1000} seconds: turn and shift the phone briskly, the board in view. That tells how the camera sits to the motion sensors.`,
   ],
   printBoard: "Print board",
   start: "Start",
@@ -402,6 +420,8 @@ export const TEXT = {
     moving: "Hold still",
     seen: "Now another place or angle",
   },
+  keepMoving: "Keep moving: turn and shift the phone",
+  keepInView: "Keep the board in view",
   computing: "Working it out…",
   calibrationName: "Name",
   save: "Save",

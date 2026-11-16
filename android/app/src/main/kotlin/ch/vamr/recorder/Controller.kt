@@ -24,6 +24,7 @@ import ch.vamr.core.AppState
 import ch.vamr.core.Calibration
 import ch.vamr.core.CalibrationResult
 import ch.vamr.core.CameraAccess
+import ch.vamr.core.ImuResult
 import ch.vamr.core.Context as StateContext
 import ch.vamr.core.Event
 import ch.vamr.core.LocationAccess
@@ -101,6 +102,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             imuArrivedMs = android.os.SystemClock.elapsedRealtime()
             recorder?.imu(it)
         }
+        calibrationSession?.imu(it)
     }
     private val locationManager = context.getSystemService(LocationManager::class.java)
     private val gps = Gps(locationManager) { recorder?.gps(it) }
@@ -187,6 +189,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         }
         val calibrating = after.calibrating
         if (before.calibrating == null && calibrating != null) startCalibrating()
+        if (calibrating?.movingSince != null && before.calibrating?.movingSince == null) calibrationSession?.startMoving()
         if (calibrating?.computing == true && before.calibrating?.computing != true) computeCalibration()
         if (before.calibrating != null && calibrating == null) stopCalibrating()
         // A calibration that left the list by a delete: its file goes. (One whose file was gone already left it too.)
@@ -361,7 +364,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                         "created" to Instant.ofEpochMilli(it.createdAt).toString(),
                         "error_px" to it.errorPx,
                         "views" to it.views,
-                    ),
+                        "imu_distance_measured" to it.imuDistanceMeasured,
+                    ).filterValues { v -> v != null },
                 )
             }.orEmpty(),
         )
@@ -463,7 +467,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         session.compute(deviceParameters) { result ->
             main.post {
                 computed = result
-                dispatch(Event.CalibrationComputed(result?.let { CalibrationResult(it.fit.errorPx, it.ownErrorPx) }))
+                dispatch(
+                    Event.CalibrationComputed(
+                        result?.let { r ->
+                            CalibrationResult(r.errorPx, r.ownErrorPx, r.imu?.let { ImuResult(it.timeOffsetS * 1000, it.distanceMeasured) }, r.moved)
+                        },
+                    ),
+                )
             }
         }
     }
@@ -486,10 +496,12 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 camera = c.datasetId,
                 width = c.size.width,
                 height = c.size.height,
-                parameters = result.fit.parameters,
-                errorPx = result.fit.errorPx,
+                parameters = result.parameters,
+                errorPx = result.errorPx,
                 views = result.views,
                 deviceErrorPx = result.ownErrorPx,
+                imuDistanceMeasured = result.imu?.distanceMeasured,
+                gyroResidual = result.imu?.gyroResidual,
             ),
         )
     }
@@ -519,7 +531,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private fun fitsCamera(c: SavedCalibration): Boolean =
         choice?.let { c.fits(deviceModel, it.datasetId, it.size.width, it.size.height) } == true
 
-    private fun listed(id: String, c: SavedCalibration) = Calibration(id, c.name, c.createdAt, c.errorPx)
+    private fun listed(id: String, c: SavedCalibration) = Calibration(id, c.name, c.createdAt, c.errorPx, c.parameters.tImuCamera != null)
 
     private fun refreshCalibrations() {
         val fitting = calibrationFiles.list().filterValues(::fitsCamera)

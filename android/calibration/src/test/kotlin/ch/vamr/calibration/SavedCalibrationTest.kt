@@ -29,6 +29,15 @@ class SavedCalibrationTest {
         assertEquals(saved, SavedCalibration.parse(saved.toJson()))
         val compared = saved.copy(deviceErrorPx = 2.4)
         assertEquals(compared, SavedCalibration.parse(compared.toJson()))
+        val withImu = saved.copy(
+            parameters = saved.parameters.copy(
+                tImuCamera = listOf(listOf(0.0, -1.0, 0.0, 0.012), listOf(-1.0, 0.0, 0.0, -0.034), listOf(0.0, 0.0, -1.0, 0.002), listOf(0.0, 0.0, 0.0, 1.0)),
+                timeOffsetS = 0.0031,
+            ),
+            imuDistanceMeasured = true,
+            gyroResidual = 0.021,
+        )
+        assertEquals(withImu, SavedCalibration.parse(withImu.toJson()))
     }
 
     @Test

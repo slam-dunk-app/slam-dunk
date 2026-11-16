@@ -219,8 +219,9 @@ Below the switches, under the heading **Camera calibration**
 recordings carry ([docs/calibration.md](../docs/calibration.md)):
 
 - **One row for the phone's own values**, then one per saved calibration that
-  fits the camera, newest first, with its name and, below, when it was made
-  and its error ("Today, 12:41 · 0.21 px"). Tapping a row chooses it; the
+  fits the camera, newest first, with its name and, below, when it was made,
+  its error, and whether it knows how the camera sits to the IMU ("Today,
+  12:41 · 0.21 px · with IMU"). Tapping a row chooses it; the
   chosen row has the check mark (`color.status.healthy`). The row of the
   phone's own values is greyed out (`opacity.disabledRow`) and says so if the
   phone reports none; chosen, it then means recordings carry no calibration.
@@ -244,7 +245,7 @@ problem (a warning: the app still records).
 Opened by Calibrate on the settings page. The settings drop stays its
 close button; the content fades over as when a page opens.
 
-**Before:** three numbered steps (`typography.rowTitle`) say what to do, with
+**Before:** four numbered steps (`typography.rowTitle`) say what to do, with
 two glass pills below: **Print board** hands the board to the system's print
 dialog, **Start** closes the page and begins.
 
@@ -252,13 +253,19 @@ dialog, **Start** closes the page and begins.
 two differences:
 
 - **The pill counts views** ("12 / 30") where a recording shows its time. The
-  record button ends the calibration: with at least 15 views it is worked out,
-  with fewer it is dropped. Back gives it up, as does leaving the app or
-  losing the camera. At 30 views it ends by itself.
+  record button ends the views: with at least 15 the calibration goes on, with
+  fewer it is dropped. Back gives it up, as does leaving the app or losing
+  the camera. At 30 views they end by themselves.
+- **Then the phone is moved about** for 20 seconds, if the IMU can be used
+  (it is on, there, allowed, and on the camera's clock): the pill counts the
+  seconds down ("00:14"), and no more views are taken. The record button ends
+  this early; either way the calibration is then worked out. Without a usable
+  IMU it is worked out right after the views.
 - **A hint** (`typography.rowTitle`, centred, `space.edge.top` below the top
   of the safe area) says what to do next: "Point the camera at the board",
-  "Hold still", "Now another place or angle", and "Working it out…" once the
-  views are in. `space.page.rowGap` below it is the **coverage map**: the
+  "Hold still", "Now another place or angle"; while the phone is moved about
+  "Keep moving: turn and shift the phone", or "Keep the board in view" when
+  the camera has lost it; and "Working it out…" at the end. `space.page.rowGap` below it is the **coverage map**: the
   camera's whole image in small (`size.coverageMap.width` wide,
   `color.surface.card`, `radius.thumbnail`), upright, with a dot
   (`size.coverageMap.dot`) for every corner of the board in the views taken
@@ -268,8 +275,9 @@ two differences:
 
 **After:** the calibration page opens again with the result: a headline
 ("Good calibration" below 0.5 px of error, "Usable calibration" below 1 px,
-otherwise "Poor calibration – better try again"), the error, and the error of
-the phone's own values on the same views if it reports any. Below, a text
+otherwise "Poor calibration – better try again"), the error, the error of
+the phone's own values on the same views if it reports any, and, if the phone
+was moved about, what that told about how the camera sits to the IMU. Below, a text
 field with the name, filled in with the phone's model, and two glass pills:
 **Save** lists and chooses the calibration and goes back to the settings
 page; **Discard** (red) closes the page, as the close button and back do. If
@@ -376,8 +384,9 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Status rows                  | Healthy · Stabilised · No access · In use · Missing · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · No fix yet · ≈ N min left · N GB free |
 | Settings                     | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / The camera is always recorded.                                                                                                                        |
 | Settings: calibration        | Camera calibration / Phone's own values · As the phone reports them · This phone reports none / Calibrate / Import / Delete this calibration? Recordings made with it keep their values. · _Delete_ · _Keep_                    |
-| Calibration page             | New calibration / the three steps (see `content.ts`) / Print board / Start / Good calibration · Usable calibration · Poor calibration – better try again / Error: N px / The phone's own values: N px / Name / Save / Discard   |
-| While calibrating            | N / 30 / Point the camera at the board / Hold still / Now another place or angle / Working it out… / label of the record button: Finish calibration                                                                             |
+| Calibration page             | New calibration / the four steps (see `content.ts`) / Print board / Start / Good calibration · Usable calibration · Poor calibration – better try again / Error: N px / The phone's own values: N px / Name / Save / Discard    |
+| Calibration page: IMU        | Camera to IMU: rotation, distance, time offset N ms / Camera to IMU: rotation, time offset N ms; too little motion for the distance / Camera to IMU: not found – too little motion                                              |
+| While calibrating            | N / 30 / 00:14 / Point the camera at the board / Hold still / Now another place or angle / Keep moving: turn and shift the phone / Keep the board in view / Working it out… / label of the record button: Finish calibration    |
 | Pinned / card: calibration   | **Camera not calibrated** · SLAM needs a calibration. Make one in Settings. — card: "Camera not calibrated – see Settings"                                                                                                      |
 | Warning cards                | Calibration failed – try again with more varied views / That file isn't a calibration of this camera                                                                                                                            |
 | Recordings                   | N recordings · N GB / Show folder / Share / Folder / Delete / No recordings yet. / Recording deleted · _Undo_                                                                                                                   |

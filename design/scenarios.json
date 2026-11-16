@@ -23,8 +23,18 @@
       "dataRate": 27666667
     },
     "calibrations": [
-      { "name": "Pixel 9 Pro, desk", "createdAt": "2026-11-12T12:41:00+01:00", "errorPx": 0.21 },
-      { "name": "Pixel 9 Pro", "createdAt": "2026-11-10T17:05:00+01:00", "errorPx": 0.62 }
+      {
+        "name": "Pixel 9 Pro, desk",
+        "createdAt": "2026-11-12T12:41:00+01:00",
+        "errorPx": 0.21,
+        "withImu": true
+      },
+      {
+        "name": "Pixel 9 Pro",
+        "createdAt": "2026-11-10T17:05:00+01:00",
+        "errorPx": 0.62,
+        "withImu": false
+      }
     ],
     "recordings": [
       {
