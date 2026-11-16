@@ -63,6 +63,11 @@ the phone reports, converted to the recorded images:
   The translation only if `LENS_POSE_REFERENCE` is the gyroscope; otherwise
   zero, a few centimetres off, which calibration corrects.
 
+**Calibration.** Not every phone reports intrinsics and distortion (the
+Pixel 9 Pro reports none for its ultra-wide), so the app can measure them
+with a printed board: [calibration.md](calibration.md). The calibration chosen
+on the settings page goes into `camera.calibration`.
+
 ## Timestamps
 
 All timestamps in a dataset are on one clock. On Android that's boot time

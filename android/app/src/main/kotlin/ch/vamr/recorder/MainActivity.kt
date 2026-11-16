@@ -23,9 +23,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.edit
 import androidx.core.graphics.createBitmap
+import androidx.print.PrintHelper
+import ch.vamr.calibration.boardBitmap
 import ch.vamr.core.CameraAccess
 import ch.vamr.core.LocationAccess
 import ch.vamr.core.Sensor
+import ch.vamr.core.Text
 import ch.vamr.core.tokens.Tokens
 import ch.vamr.recorder.ui.RecorderScreen
 import ch.vamr.recorder.ui.ScreenHost
@@ -49,6 +52,13 @@ class MainActivity : ComponentActivity() {
     }
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         controller?.refreshPermissions()
+    }
+
+    /** The file picked to import as a calibration; nothing happens if none was picked. */
+    private val calibrationFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val text = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull()
+        controller?.importCalibration(text)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,12 +87,19 @@ class MainActivity : ComponentActivity() {
             wallNow = { scenario?.wallNow() ?: System.currentTimeMillis() },
             reducedMotion = ::reducedMotion,
             thumbnail = { key -> thumbnail(key) },
+            printBoard = ::printBoard,
+            importCalibration = { calibrationFile.launch(arrayOf("application/json")) },
+            saveCalibration = { name -> controller?.saveCalibration(name) },
+            calibrationName = controller?.defaultCalibrationName.orEmpty(),
+            coverage = { controller?.coverage?.value },
+            cameraRotation = controller?.cameraRotation ?: 0,
         )
         setContent {
             val state by (controller?.state ?: scenario!!.state)
-            // Keep the screen on while recording.
-            LaunchedEffect(state.recording != null) {
-                if (state.recording != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            // Keep the screen on while recording or calibrating.
+            val capturing = state.recording != null || state.calibrating != null
+            LaunchedEffect(capturing) {
+                if (capturing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             TouchTargets { RecorderScreen(state, host) }
@@ -149,6 +166,11 @@ class MainActivity : ComponentActivity() {
         return blocked
     }
 
+    /** The calibration board through the system's print dialog, as large as the paper allows. */
+    private fun printBoard() {
+        PrintHelper(this).apply { scaleMode = PrintHelper.SCALE_MODE_FIT }.printBitmap(Text.BOARD_PRINT_NAME, boardBitmap(BOARD_SQUARE_PX))
+    }
+
     private fun openAppSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
@@ -191,5 +213,10 @@ class MainActivity : ComponentActivity() {
         canvas.scale(scale, scale)
         canvas.drawBitmap(photo, 0f, 0f, paint)
         return out.asImageBitmap()
+    }
+
+    private companion object {
+        /** A square of the printed board in pixels: about 230 per inch on A4 paper. */
+        const val BOARD_SQUARE_PX = 320
     }
 }

@@ -14,13 +14,18 @@
         "height": 720,
         "fps": 30,
         "focusLocked": true,
-        "stabilisationOff": true
+        "stabilisationOff": true,
+        "ownCalibration": true
       },
       "imu": { "available": true, "rateHz": 200, "onCameraClock": true },
       "gps": { "accuracyM": 4, "intervalS": 1 },
       "freeBytes": 23000000000,
       "dataRate": 27666667
     },
+    "calibrations": [
+      { "name": "Pixel 9 Pro, desk", "createdAt": "2026-11-12T12:41:00+01:00", "errorPx": 0.21 },
+      { "name": "Pixel 9 Pro", "createdAt": "2026-11-10T17:05:00+01:00", "errorPx": 0.62 }
+    ],
     "recordings": [
       {
         "startedAt": "2026-11-12T14:32:00+01:00",
@@ -111,6 +116,11 @@
       "name": "settings-gps-off",
       "description": "Settings page with GPS off.",
       "state": { "page": "settings", "gps": false }
+    },
+    {
+      "name": "calibration",
+      "description": "Calibration page, before: what to do, the board to print, Start.",
+      "state": { "page": "calibration" }
     },
     { "name": "recordings", "description": "Recordings page.", "state": { "page": "recordings" } },
     {

@@ -72,7 +72,6 @@ import ch.vamr.core.Stage
 import ch.vamr.core.Text
 import ch.vamr.core.Viewport
 import ch.vamr.core.backdropTarget
-import ch.vamr.core.canRecord
 import ch.vamr.core.closePosition
 import ch.vamr.core.drop
 import ch.vamr.core.feedMessage
@@ -83,8 +82,10 @@ import ch.vamr.core.layout
 import ch.vamr.core.overall
 import ch.vamr.core.pageOpen
 import ch.vamr.core.restingLayout
+import ch.vamr.core.shutterEnabled
 import ch.vamr.core.shutterLook
 import ch.vamr.core.tokens.Tokens
+import ch.vamr.recorder.calibration.Coverage
 import ch.vamr.recorder.ui.gl.GlassRenderer
 import kotlin.math.roundToInt
 
@@ -112,6 +113,15 @@ class ScreenHost(
     val wallNow: () -> Long,
     val reducedMotion: () -> Boolean,
     val thumbnail: @Composable (String?) -> ImageBitmap?,
+    val printBoard: () -> Unit,
+    val importCalibration: () -> Unit,
+    val saveCalibration: (String) -> Unit,
+    /** The name a new calibration gets unless the user gives another. */
+    val calibrationName: String,
+    /** Where the board was seen while calibrating; read in composition. */
+    val coverage: () -> Coverage?,
+    /** How far the camera's images are turned from upright, in degrees clockwise. */
+    val cameraRotation: Int,
 )
 
 /**
@@ -189,6 +199,7 @@ fun RecorderScreen(state: AppState, host: ScreenHost) {
         )
 
         FeedMessageView(state, motion, { frameNow }, viewport, host)
+        state.calibrating?.let { CalibrationOverlay(it, host.coverage(), host.cameraRotation, viewport) }
         PageView(state, motion, { frameNow }, viewport, host)
         for (id in listOf(DropId.STATUS, DropId.RECORDINGS, DropId.SETTINGS)) {
             DropView(id, state, stage, { frameNow }, host)
@@ -220,7 +231,8 @@ private class ScreenMotion {
 
         val page = s.page
         if (page?.phase == Page.Phase.CLOSING) pageOpacity.jump(0.0)
-        if (page?.phase == Page.Phase.OPEN && previous?.page?.phase != Page.Phase.OPEN) {
+        // Also from one open page to another (the settings page to the calibration page and back).
+        if (page?.phase == Page.Phase.OPEN && (previous?.page?.phase != Page.Phase.OPEN || previous.page?.id != page.id)) {
             pageOpacity.jump(0.0)
             pageOpacity.set(1.0, now, Tokens.motion.page.contentIn)
             focusTitle = true
@@ -274,8 +286,8 @@ private fun DropView(id: DropId, s: AppState, stage: Stage, frame: () -> Double,
         DropId.RECORDINGS -> PageId.RECORDINGS
         else -> PageId.SETTINGS
     }
-    // While a page is open only its close button stays reachable; while recording, nothing.
-    val reachable = s.recording == null && (origin == null || isOrigin)
+    // While a page is open only its close button stays reachable; while recording or calibrating, nothing.
+    val reachable = s.recording == null && s.calibrating == null && (origin == null || isOrigin)
     val level = overall(s)
     val label = when {
         isOrigin -> Text.CLOSE
@@ -315,8 +327,7 @@ private fun DropView(id: DropId, s: AppState, stage: Stage, frame: () -> Double,
 
 @Composable
 private fun ShutterView(s: AppState, stage: Stage, frame: () -> Double, host: ScreenHost) {
-    val canRecord = s.canRecord()
-    val recording = s.recording
+    val enabled = s.shutterEnabled()
     val density = LocalDensity.current
     val shutterInteraction = remember { MutableInteractionSource() }
     Box(
@@ -340,7 +351,7 @@ private fun ShutterView(s: AppState, stage: Stage, frame: () -> Double, host: Sc
                     Modifier
                 } else {
                     Modifier.clickable(
-                        enabled = canRecord,
+                        enabled = enabled,
                         role = Role.Button,
                         interactionSource = shutterInteraction,
                         indication = null,
@@ -348,8 +359,12 @@ private fun ShutterView(s: AppState, stage: Stage, frame: () -> Double, host: Sc
                 },
             )
             .semantics {
-                contentDescription = if (recording != null) Text.STOP_RECORDING else Text.START_RECORDING
-                if (!canRecord) disabled()
+                contentDescription = when {
+                    s.calibrating != null -> Text.FINISH_CALIBRATION
+                    s.recording != null -> Text.STOP_RECORDING
+                    else -> Text.START_RECORDING
+                }
+                if (!enabled) disabled()
                 if (s.pageOpen()) hideFromAccessibility()
             },
     )
@@ -396,6 +411,11 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
             share = host.share,
             delete = host.delete,
             showFolder = host.showFolder,
+            send = host.dispatch,
+            printBoard = host.printBoard,
+            importCalibration = host.importCalibration,
+            saveCalibration = host.saveCalibration,
+            calibrationName = host.calibrationName,
         )
     }
     val scroll = rememberScrollState()

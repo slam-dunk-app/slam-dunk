@@ -101,6 +101,10 @@ capped at 10 ms. It runs on Android 10 and later. Build, test and install:
 [`android/README.md`](android/README.md). How it records:
 [`docs/recorder.md`](docs/recorder.md).
 
+The app also calibrates the camera (intrinsics and distortion), on the phone:
+print the board from the app, show it to the camera, and every recording
+carries the result. See [`docs/calibration.md`](docs/calibration.md).
+
 ---
 
 ## 📚 Core References & Useful Links
@@ -108,7 +112,7 @@ capped at 10 ms. It runs on Android 10 and later. Build, test and install:
 - **Course Project Brief**: [project_description.md](project_description.md)
 - **Supervisor's Project Description & FAQ** (living Google Doc, updated as questions come up): [Google Doc](https://docs.google.com/document/d/1UZMFMlPbsW2nUMbi_L9CFvf7PW4Wn4dcIYOyNWpaLNY/edit)
 - **Sensor Logging**: [Mobile AR Sensor Logger](https://github.com/OSUPCVLab/mobile-ar-sensor-logger) (Huai et al., IEEE SENSORS 2019)
-- **Calibration**: [Kalibr](https://github.com/ethz-asl/kalibr) | [Kalibr ROS 2](https://github.com/roboticsmick/kalibr_ros2)
+- **Calibration**: [Kalibr](https://github.com/ethz-asl/kalibr) (ROS 1, in Docker; why not a ROS 2 port: see [PROJECT_PLAN.md](PROJECT_PLAN.md#kalibr-choice-checked-2026-11-12))
 - **SLAM Backends**:
   - [OpenVINS (Documentation & Install)](https://docs.openvins.com/gs-installing.html)
   - [ORB-SLAM3 ROS 2](https://github.com/Mechazo11/ros2_orb_slam3)

@@ -187,9 +187,20 @@ VIO will fail catastrophically without accurate calibration. The pipeline addres
 5. **Temporal Offset ($t_d$)**: Small hardware or buffering delay between image timestamp and IMU clock.
 
 #### Tooling:
-- Use [Kalibr ROS 2](https://github.com/roboticsmick/kalibr_ros2) or standard [Kalibr](https://github.com/ethz-asl/kalibr) via automated Docker script.
+- Use the original [Kalibr](https://github.com/ethz-asl/kalibr) (ROS 1) in its own Docker container, built from the repo's `Dockerfile_ros1_20_04` (Noetic), for both camera and camera-IMU calibration. See *Kalibr choice* below.
+- Our datasets are rosbag2/MCAP. Convert the calibration recording to a ROS 1 bag with [`rosbags`](https://gitlab.com/ternaris/rosbags), the library `vamr_dataset` already uses (`rosbags-convert`, or a `rosbag1.Writer` in our own script). Only the calibration container sees ROS 1; the SLAM side stays on ROS 2.
+- Kalibr's camera-IMU model assumes a global shutter. Record the calibration sequence with slow, smooth motion and good light (short exposure) to keep rolling-shutter error small. Rolling shutter is handled downstream: OpenVINS models it, using the readout time from `recording.yaml`.
+- Kalibr needs IMU noise parameters (`imu.yaml`). Start from typical smartphone values (inflated, as the Kalibr wiki recommends) rather than a multi-hour Allan-variance recording.
 - Pre-generate an AprilGrid PDF target (e.g., $6 \times 6$ AprilTag grid) printable on standard A4 paper.
 - Provide a guided 30-second camera-IMU excitation protocol (pitch, roll, yaw rotations and XYZ translations in front of the target).
+
+#### Kalibr choice (checked 2026-11-12)
+
+| Option | State | Verdict |
+|---|---|---|
+| [ethz-asl/kalibr](https://github.com/ethz-asl/kalibr) | ROS 1 only. Last commit March 2024, but stable and widely used (5.8k stars), with an official Docker setup. Camera, camera-IMU and rolling-shutter calibration. | **Use this.** |
+| [ToyotaResearchInstitute/kalibr](https://github.com/ToyotaResearchInstitute/kalibr) ("Kalibr2") | ROS 2 Jazzy port in C++. Actively maintained, with weekly CI passing, and reads MCAP directly. **Camera-only calibration**: camera-IMU is not ported, and the maintainers say it isn't on their roadmap ([issue #49](https://github.com/ToyotaResearchInstitute/kalibr/issues/49)). | Doesn't cover camera-IMU. Revisit if #49 is resolved. |
+| [roboticsmick/kalibr_ros2](https://github.com/roboticsmick/kalibr_ros2) | Personal fork of Kalibr2 that adds camera-IMU calibration. One author, 8 commits in April 2026 ("debugging", "progress"), no commits since, 6 stars, no CI of its own. Configs and README are specific to one OAK-FFC-3P camera. | Not mature enough to depend on. |
 
 ### 3.5 VIO/SLAM Backends & Benchmark Engine
 
@@ -268,7 +279,7 @@ A lean, outcome-driven progression focused on rapid prototypes over administrati
 - **OpenVINS**: [OpenVINS Official Installation Guide](https://docs.openvins.com/gs-installing.html)
 - **ORB-SLAM3 ROS 2**: [Mechazo11/ros2_orb_slam3](https://github.com/Mechazo11/ros2_orb_slam3)
 - **VINS-Mono ROS 2**: [dongbo19/VINS-MONO-ROS2](https://github.com/dongbo19/VINS-MONO-ROS2)
-- **Kalibr ROS 2**: [roboticsmick/kalibr_ros2](https://github.com/roboticsmick/kalibr_ros2)
+- **Kalibr**: [ethz-asl/kalibr](https://github.com/ethz-asl/kalibr) (ROS 1, run in Docker; see [Kalibr choice](#kalibr-choice-checked-2026-11-12)). ROS 2 ports: [ToyotaResearchInstitute/kalibr](https://github.com/ToyotaResearchInstitute/kalibr) (camera-only), [roboticsmick/kalibr_ros2](https://github.com/roboticsmick/kalibr_ros2) (experimental camera-IMU)
 - **Trajectory Evaluation**: [evo: Python package for the evaluation of odometry and SLAM](https://github.com/MichaelGrupp/evo)
 - **Visualization**: [Foxglove Studio ROS 2 Bridge](https://github.com/foxglove/ros-foxglove-bridge)
 

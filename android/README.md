@@ -39,6 +39,7 @@ committed, except the launcher icon's PNGs in `app/src/main/res/mipmap-*`
 | Module | What | Mirrors in `design/` |
 |---|---|---|
 | [`core`](core) | The state machine, content (all text), layout, springs, stage, scenarios. Pure Kotlin, no Android. | `src/core`, `src/scenarios` |
+| [`calibration`](calibration) | Calibrates the camera from views of a printed board, with OpenCV: draws and finds the board, picks the views, fits the lens models, reads and writes calibration files ([docs/calibration.md](../docs/calibration.md)). An Android library. | — |
 | [`dataset`](dataset) | Writes datasets without ROS: MCAP (zstd chunks, summary), CDR messages, rosbag2's `metadata.yaml`, `recording.yaml`; sorts samples into time order; repairs unfinished files; zips for sharing. Pure Kotlin. | — |
 | [`app`](app) | Camera, IMU, GPS ([`capture`](app/src/main/kotlin/ch/vamr/recorder/capture)), the recorder and storage ([`recording`](app/src/main/kotlin/ch/vamr/recorder/recording)), the glass renderer and the Compose UI ([`ui`](app/src/main/kotlin/ch/vamr/recorder/ui)), and the [`Controller`](app/src/main/kotlin/ch/vamr/recorder/Controller.kt) that connects them. | `src/render` |
 | [`build-logic`](build-logic) | The Gradle plugin that reads `design/`. | `src/tokens/dtcg.ts` |
@@ -65,6 +66,20 @@ message) and holds the drops' touch targets and accessibility labels.
   unfinished files at random points and checks that they're repaired, and
   unpacks the shared zip. These tests need [uv](https://docs.astral.sh/uv/)
   and skip themselves without it.
+
+`./gradlew :calibration:connectedDebugAndroidTest` runs the calibration's tests
+that need OpenCV, on a connected phone or a running emulator: cameras with
+known values must be found again, and the board the app prints must be found
+where a picture shows it.
+
+## Emulator
+
+The app carries OpenCV's native library for phones' processors only (it is
+large). For an emulator on a PC, build with `-Pemulator`:
+
+```sh
+./gradlew installDebug -Pemulator
+```
 
 ## Comparing with the design
 

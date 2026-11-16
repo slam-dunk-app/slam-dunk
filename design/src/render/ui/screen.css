@@ -604,3 +604,117 @@
 .screen .pressable:active {
   scale: var(--press-scale);
 }
+
+/* Calibration: the choice on the settings page, the calibration page, and the hint while views are collected. */
+
+.section {
+  margin: var(--space-page-pins-bottom) 0 var(--space-page-header-gap);
+  font: var(--font-status-word);
+  color: var(--color-text-secondary);
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-page-row-gap);
+  min-height: var(--size-row-min-height);
+}
+
+.choice-button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-page-row-gap);
+  min-width: 0;
+  text-align: start;
+}
+
+.dimmed {
+  opacity: var(--opacity-disabled-row);
+}
+
+.choice-trash {
+  display: grid;
+  place-items: center;
+  width: var(--size-touch-target);
+  height: var(--size-touch-target);
+  color: var(--color-text-secondary);
+}
+
+.question {
+  margin: 0;
+  font: var(--font-detail);
+  color: var(--color-text-secondary);
+}
+
+.page-actions {
+  margin-top: var(--space-page-footnote-top);
+}
+
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  gap: var(--space-page-row-gap);
+  min-height: var(--size-row-min-height);
+  padding: var(--space-page-row-gap) 0;
+  font: var(--font-row-title);
+}
+
+.step .row-icon {
+  flex: none;
+  place-items: start;
+}
+
+.name {
+  display: block;
+  margin-top: var(--space-page-pins-bottom);
+  border-bottom: var(--size-divider) solid var(--color-divider);
+}
+
+.name small {
+  display: block;
+  font: var(--font-detail);
+  color: var(--color-text-tertiary);
+}
+
+.name input {
+  width: 100%;
+  padding: var(--space-page-header-gap) 0;
+  font: var(--font-row-title);
+}
+
+.calibration-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-page-row-gap);
+  font: var(--font-row-title);
+  text-shadow: var(--shadow-text);
+}
+
+.coverage-map {
+  position: relative;
+  width: var(--size-coverage-map-width);
+  aspect-ratio: 3 / 4;
+  border-radius: var(--radius-thumbnail);
+  background: var(--color-card);
+  overflow: hidden;
+}
+
+.coverage-map i {
+  position: absolute;
+  width: var(--size-coverage-map-dot);
+  height: var(--size-coverage-map-dot);
+  margin: calc(var(--size-coverage-map-dot) / -2);
+  border-radius: var(--radius-full);
+  background: var(--color-text);
+}

@@ -60,6 +60,9 @@ class Scenarios(text: String) {
     val nowMs: Long
     val measurements: Measurements
     private val fixtures: List<Pair<JsonObject, Long>>
+
+    /** Saved calibrations of the camera. None is chosen: the phone's own values are. */
+    private val calibrations: List<Calibration>
     val stills: List<Scenario>
     val videos: List<Scenario>
 
@@ -76,7 +79,7 @@ class Scenarios(text: String) {
         val i = m.obj("imu")
         val g = m.obj("gps")
         measurements = Measurements(
-            Measurements.Camera(c.str("lens"), c.num("height").toInt(), c.num("fps").toInt(), c.bool("focusLocked"), c.bool("stabilisationOff")),
+            Measurements.Camera(c.str("lens"), c.num("height").toInt(), c.num("fps").toInt(), c.bool("focusLocked"), c.bool("stabilisationOff"), c.bool("ownCalibration")),
             Measurements.Imu(i.bool("available"), i.num("rateHz").toInt(), i.bool("onCameraClock")),
             Measurements.Gps(g["accuracyM"]?.jsonPrimitive?.let { if (it.isString || it.content == "null") null else it.double }, g.num("intervalS").toInt()),
             m.getValue("freeBytes").jsonPrimitive.long,
@@ -85,6 +88,10 @@ class Scenarios(text: String) {
         fixtures = f.getValue("recordings").jsonArray.map {
             val o = it.jsonObject
             o to OffsetDateTime.parse(o.str("startedAt")).toInstant().toEpochMilli()
+        }
+        calibrations = f.getValue("calibrations").jsonArray.mapIndexed { index, it ->
+            val o = it.jsonObject
+            Calibration("c$index", o.str("name"), OffsetDateTime.parse(o.str("createdAt")).toInstant().toEpochMilli(), o.num("errorPx"))
         }
         stills = root.getValue("stills").jsonArray.map { scenario(it.jsonObject, video = false) }
         videos = root.getValue("videos").jsonArray.map { scenario(it.jsonObject, video = true) }
@@ -116,6 +123,7 @@ class Scenarios(text: String) {
             settings = Settings(spec.imu, spec.gps),
             measurements = m,
             recordings = recordings,
+            calibrations = calibrations,
             recording = spec.recordingFor?.let {
                 ActiveRecording(
                     "scenario", now - it * 1000, nowMs - Math.round(it * 1000),

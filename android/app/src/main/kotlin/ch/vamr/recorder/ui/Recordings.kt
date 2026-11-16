@@ -468,7 +468,7 @@ private fun RecordingRow(
 
 /** One of an open row's three actions: a glass pill that fades and grows in [index] pills after the first. */
 @Composable
-private fun RowScope.ActionPill(
+fun RowScope.ActionPill(
     index: Int,
     icon: Icon,
     label: String,

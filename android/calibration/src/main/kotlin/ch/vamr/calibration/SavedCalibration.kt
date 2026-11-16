@@ -1,0 +1,101 @@
+package ch.vamr.calibration
+
+import ch.vamr.dataset.RecordingInfo.CameraParameters
+import ch.vamr.dataset.RecordingInfo.Distortion
+import java.time.Instant
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+/**
+ * A calibration as it is kept and passed on: one JSON file (docs/calibration.md, "The file").
+ * It names the camera it was made with, because the values hold for that camera at that image
+ * size only.
+ */
+data class SavedCalibration(
+    val name: String,
+    /** When it was made, ms since the epoch. */
+    val createdAt: Long,
+    /** The phone, as recording.yaml's device.model. */
+    val device: String,
+    /** The camera, as recording.yaml's camera.id. */
+    val camera: String,
+    val width: Int,
+    val height: Int,
+    /** Intrinsics and distortion, as they go into recording.yaml's camera.calibration. */
+    val parameters: CameraParameters,
+    val errorPx: Double,
+    /** The number of views it was computed from. */
+    val views: Int,
+    /** The error of the phone's own values on the same views, if it reports any. */
+    val deviceErrorPx: Double? = null,
+) {
+    /** Whether the values hold for this camera of this phone model at this image size. */
+    fun fits(device: String, camera: String, width: Int, height: Int): Boolean =
+        this.device == device && this.camera == camera && this.width == width && this.height == height
+
+    fun toJson(): String = FORMAT.encodeToString(
+        JsonElement.serializer(),
+        buildJsonObject {
+            put("format", FORMAT_NAME)
+            put("format_version", FORMAT_VERSION)
+            put("name", name)
+            put("created", Instant.ofEpochMilli(createdAt).toString())
+            put("device", device)
+            put("camera", camera)
+            putJsonArray("image_size") {
+                add(width)
+                add(height)
+            }
+            putJsonArray("intrinsics") { parameters.intrinsics!!.forEach { add(it) } }
+            putJsonObject("distortion") {
+                put("model", parameters.distortion!!.model.yaml)
+                putJsonArray("values") { parameters.distortion!!.values.forEach { add(it) } }
+            }
+            put("error_px", errorPx)
+            put("views", views)
+            deviceErrorPx?.let { put("device_error_px", it) }
+        },
+    )
+
+    companion object {
+        const val FORMAT_NAME = "vamr-calibration"
+        const val FORMAT_VERSION = 1
+        private val FORMAT = Json { prettyPrint = true }
+
+        /** Reads a calibration file; null if [text] isn't one. */
+        fun parse(text: String): SavedCalibration? = runCatching {
+            val o = Json.parseToJsonElement(text).jsonObject
+            require(o.text("format") == FORMAT_NAME && o.getValue("format_version").jsonPrimitive.int == FORMAT_VERSION)
+            val size = o.getValue("image_size").jsonArray.map { it.jsonPrimitive.int }
+            val distortion = o.getValue("distortion").jsonObject
+            val model = Distortion.Model.entries.first { it.yaml == distortion.text("model") }
+            SavedCalibration(
+                name = o.text("name"),
+                createdAt = Instant.parse(o.text("created")).toEpochMilli(),
+                device = o.text("device"),
+                camera = o.text("camera"),
+                width = size[0],
+                height = size[1],
+                parameters = CameraParameters(o.numbers("intrinsics"), Distortion(model, distortion.numbers("values"))),
+                errorPx = o.getValue("error_px").jsonPrimitive.double,
+                views = o.getValue("views").jsonPrimitive.int,
+                deviceErrorPx = o["device_error_px"]?.jsonPrimitive?.double,
+            )
+        }.getOrNull()
+
+        private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.also { require(it.isString) }.content
+
+        private fun JsonObject.numbers(key: String) = getValue(key).jsonArray.map { it.jsonPrimitive.double }
+    }
+}

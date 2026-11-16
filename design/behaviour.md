@@ -134,8 +134,9 @@ Rules for cards:
 
 ## Pages
 
-There are three pages: **status**, **settings** and **recordings**, opened by
-their drops. They can't be opened while recording.
+There are three pages opened by their drops: **status**, **settings** and
+**recordings**. A fourth, **calibration**, opens from the settings page. None
+can be opened while recording or calibrating.
 
 ### Opening and closing
 
@@ -212,6 +213,67 @@ about 720 rows, 30 fps, focus fixed at infinity, stabilisation off, and an
 exposure time of at most 10 ms (brighter images come from a higher ISO, not a
 longer exposure, which would blur them when the phone moves). The status page
 names the lens, so a recording made with the main camera doesn't go unnoticed.
+
+Below the switches, under the heading **Camera calibration**
+(`typography.statusWord`, `color.text.secondary`), which calibration
+recordings carry ([docs/calibration.md](../docs/calibration.md)):
+
+- **One row for the phone's own values**, then one per saved calibration that
+  fits the camera, newest first, with its name and, below, when it was made
+  and its error ("Today, 12:41 · 0.21 px"). Tapping a row chooses it; the
+  chosen row has the check mark (`color.status.healthy`). The row of the
+  phone's own values is greyed out (`opacity.disabledRow`) and says so if the
+  phone reports none; chosen, it then means recordings carry no calibration.
+- **A saved calibration has a trash** at its right end. It doesn't delete: it
+  opens a question below the row, "Delete this calibration? Recordings made
+  with it keep their values.", with two glass pills, **Delete** (red) and
+  **Keep**. A calibration takes minutes to make again and its file is what is
+  passed on to other phones, so here deleting asks first instead of offering
+  an undo. Deleting the chosen calibration falls back to the phone's own
+  values.
+- **Two glass pills** below the rows: **Calibrate** opens the
+  calibration page; **Import** opens the system's file picker and takes in a
+  calibration file, which is then listed and chosen. A file that isn't a
+  calibration of this camera closes the page for a warning card.
+
+A camera whose phone reports no values, with no calibration chosen, is a
+problem (a warning: the app still records).
+
+### Calibration
+
+Opened by Calibrate on the settings page. The settings drop stays its
+close button; the content fades over as when a page opens.
+
+**Before:** three numbered steps (`typography.rowTitle`) say what to do, with
+two glass pills below: **Print board** hands the board to the system's print
+dialog, **Start** closes the page and begins.
+
+**While views are collected** the main screen looks like a recording, with
+two differences:
+
+- **The pill counts views** ("12 / 30") where a recording shows its time. The
+  record button ends the calibration: with at least 15 views it is worked out,
+  with fewer it is dropped. Back gives it up, as does leaving the app or
+  losing the camera. At 30 views it ends by itself.
+- **A hint** (`typography.rowTitle`, centred, `space.edge.top` below the top
+  of the safe area) says what to do next: "Point the camera at the board",
+  "Hold still", "Now another place or angle", and "Working it out…" once the
+  views are in. `space.page.rowGap` below it is the **coverage map**: the
+  camera's whole image in small (`size.coverageMap.width` wide,
+  `color.surface.card`, `radius.thumbnail`), upright, with a dot
+  (`size.coverageMap.dot`) for every corner of the board in the views taken
+  (`color.text.primary`) and in the current frame (`color.status.healthy`).
+  The feed is cut to fill the screen, so only the map shows which parts of
+  the image the board hasn't been in yet.
+
+**After:** the calibration page opens again with the result: a headline
+("Good calibration" below 0.5 px of error, "Usable calibration" below 1 px,
+otherwise "Poor calibration – better try again"), the error, and the error of
+the phone's own values on the same views if it reports any. Below, a text
+field with the name, filled in with the phone's model, and two glass pills:
+**Save** lists and chooses the calibration and goes back to the settings
+page; **Discard** (red) closes the page, as the close button and back do. If
+the views allow no calibration, a warning card says so instead.
 
 ### Recordings
 
@@ -313,6 +375,11 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Error cards                  | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved.                                    |
 | Status rows                  | Healthy · Stabilised · No access · In use · Missing · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · No fix yet · ≈ N min left · N GB free |
 | Settings                     | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / The camera is always recorded.                                                                                                                        |
+| Settings: calibration        | Camera calibration / Phone's own values · As the phone reports them · This phone reports none / Calibrate / Import / Delete this calibration? Recordings made with it keep their values. · _Delete_ · _Keep_                    |
+| Calibration page             | New calibration / the three steps (see `content.ts`) / Print board / Start / Good calibration · Usable calibration · Poor calibration – better try again / Error: N px / The phone's own values: N px / Name / Save / Discard   |
+| While calibrating            | N / 30 / Point the camera at the board / Hold still / Now another place or angle / Working it out… / label of the record button: Finish calibration                                                                             |
+| Pinned / card: calibration   | **Camera not calibrated** · SLAM needs a calibration. Make one in Settings. — card: "Camera not calibrated – see Settings"                                                                                                      |
+| Warning cards                | Calibration failed – try again with more varied views / That file isn't a calibration of this camera                                                                                                                            |
 | Recordings                   | N recordings · N GB / Show folder / Share / Folder / Delete / No recordings yet. / Recording deleted · _Undo_                                                                                                                   |
 
 Sizes use decimal units (MB, GB), as phones show storage. Times are local and

@@ -47,6 +47,27 @@ describe("settings page", () => {
   });
 });
 
+describe("calibration", () => {
+  it("is chosen on the settings page, with a trash on each saved one and the ways to more", () => {
+    const el = render("settings");
+    const choices = [...el.querySelectorAll('[role="radio"]')];
+    expect(choices.map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(actions(el).filter((a) => a?.startsWith("ask-delete:"))).toEqual([
+      "ask-delete:c0",
+      "ask-delete:c1",
+    ]);
+    expect(actions(el)).toEqual(expect.arrayContaining(["new-calibration", "import"]));
+    // Nothing deletes before the question.
+    expect(actions(el).some((a) => a?.startsWith("delete-calibration:"))).toBe(false);
+  });
+
+  it("starts from a page with the steps, the board to print and Start", () => {
+    const el = render("calibration");
+    expect(el.querySelectorAll(".step")).toHaveLength(3);
+    expect(actions(el)).toEqual(["print", "start-calibration"]);
+  });
+});
+
 describe("recordings page", () => {
   it("lists recordings newest first and shows actions only for the selected one", () => {
     const el = render("recordings", { selected: 1 });

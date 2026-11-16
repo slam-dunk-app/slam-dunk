@@ -3,7 +3,18 @@
  * matches behaviour.md, "Text".
  */
 
-import type { AppState, Level, Measurements, Recording, Sensor } from "./state.ts";
+import {
+  CALIBRATION_VIEWS,
+  chosenCalibration,
+  type AppState,
+  type Calibrating,
+  type Calibration,
+  type CalibrationResult,
+  type Level,
+  type Measurements,
+  type Recording,
+  type Sensor,
+} from "./state.ts";
 
 export type IconName =
   | "alert"
@@ -70,6 +81,16 @@ export function issues(s: AppState): Issue[] {
       detail: "Another app is using it.",
       action: "Retry",
       card: null,
+    });
+  }
+  if (p.camera === "granted" && !m.camera.ownCalibration && !chosenCalibration(s)) {
+    list.push({
+      id: "camera",
+      level: "warning",
+      title: "Camera not calibrated",
+      detail: "SLAM needs a calibration. Make one in Settings.",
+      action: null,
+      card: "Camera not calibrated – see Settings",
     });
   }
   if (!m.camera.stabilisationOff) {
@@ -304,13 +325,49 @@ export function feedMessage(s: AppState): FeedMessage | null {
   }
 }
 
+/** "0.31 px": a reprojection error. */
+export const formatError = (px: number): string => `${px.toFixed(2)} px`;
+
+/** "Today, 14:32 · 0.31 px": a saved calibration, on the settings page. */
+export const calibrationDetail = (c: Calibration, now: number): string =>
+  `${formatWhen(c.createdAt, now)} · ${formatError(c.errorPx)}`;
+
+/** "12 / 30": the views taken, in place of the timer. */
+export const formatViews = (c: Calibrating): string => `${c.views} / ${CALIBRATION_VIEWS}`;
+
+/** What to do next while views are collected. */
+export const calibrationHint = (c: Calibrating): string =>
+  c.computing ? TEXT.computing : TEXT.boardSight[c.sight];
+
+/** Below this error a calibration is good; up to USABLE_ERROR_PX it will do. */
+export const GOOD_ERROR_PX = 0.5;
+export const USABLE_ERROR_PX = 1;
+
+/** A calibration that was worked out, in a headline and what is known about it. */
+export function resultSummary(r: CalibrationResult): { verdict: string; facts: string[] } {
+  const verdict =
+    r.errorPx < GOOD_ERROR_PX
+      ? "Good calibration"
+      : r.errorPx < USABLE_ERROR_PX
+        ? "Usable calibration"
+        : "Poor calibration – better try again";
+  const facts = [`Error: ${formatError(r.errorPx)}`];
+  if (r.ownErrorPx !== null) facts.push(`The phone's own values: ${formatError(r.ownErrorPx)}`);
+  return { verdict, facts };
+}
+
 export const SETTINGS = {
   imu: { name: "IMU", detail: "Gyroscope and accelerometer" },
   gps: { name: "GPS", detail: "Position, about once a second" },
 } as const;
 
 export const TEXT = {
-  pageTitle: { status: "Status", settings: "Settings", recordings: "Recordings" },
+  pageTitle: {
+    status: "Status",
+    settings: "Settings",
+    recordings: "Recordings",
+    calibration: "New calibration",
+  },
   settingsFootnote: "The camera is always recorded.",
   showFolder: "Show folder",
   share: "Share",
@@ -323,6 +380,34 @@ export const TEXT = {
   close: "Close",
   startRecording: "Start recording",
   stopRecording: "Stop recording",
+  calibration: "Camera calibration",
+  ownValues: "Phone's own values",
+  ownValuesDetail: "As the phone reports them",
+  noOwnValues: "This phone reports none",
+  newCalibration: "Calibrate",
+  import: "Import",
+  deleteCalibration: "Delete calibration",
+  deleteCalibrationQuestion: "Delete this calibration? Recordings made with it keep their values.",
+  keep: "Keep",
+  calibrationSteps: [
+    "Print the board and fix it flat on a table or a wall.",
+    "Start, then show the board from many sides: near and far, tilted, and in every part of the picture, its edges too.",
+    `Hold still for each view. The app takes ${CALIBRATION_VIEWS} on its own, then works out the calibration.`,
+  ],
+  printBoard: "Print board",
+  start: "Start",
+  finishCalibration: "Finish calibration",
+  boardSight: {
+    none: "Point the camera at the board",
+    moving: "Hold still",
+    seen: "Now another place or angle",
+  },
+  computing: "Working it out…",
+  calibrationName: "Name",
+  save: "Save",
+  discard: "Discard",
+  calibrationFailed: "Calibration failed – try again with more varied views",
+  importFailed: "That file isn't a calibration of this camera",
   status: {
     ok: "Status: all fine",
     warning: "Status: recording degraded",

@@ -15,6 +15,9 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // OpenCV's native library is large, so the app carries it for phones' processors only;
+        // -Pemulator builds it for an emulator on a PC instead.
+        ndk { abiFilters += if (providers.gradleProperty("emulator").isPresent) listOf("x86_64") else listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     buildFeatures {
@@ -31,10 +34,12 @@ android {
 kotlin { jvmToolchain(21) }
 
 dependencies {
+    implementation(project(":calibration"))
     implementation(project(":core"))
     implementation(project(":dataset"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.print)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

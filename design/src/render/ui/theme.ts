@@ -46,6 +46,8 @@ export function themeProperties(): Record<string, string> {
     "--size-switch-height": px(s.switch.height),
     "--size-switch-outline": px(s.switch.outline),
     "--size-thumbnail": px(s.thumbnail),
+    "--size-coverage-map-width": px(s.coverageMap.width),
+    "--size-coverage-map-dot": px(s.coverageMap.dot),
     "--size-row-min-height": px(s.rowMinHeight),
     "--size-row-icon-column": px(s.rowIconColumn),
     "--size-card-min-height": px(s.cardMinHeight),

@@ -225,9 +225,12 @@ const app = new App({
   onChange: sync,
   onSystemAction: (action) => {
     say(
-      action === "share"
-        ? "Share hands the recording's files to the system share sheet."
-        : "Show folder opens the recordings folder in the system's file manager.",
+      {
+        share: "Share hands the recording's files to the system share sheet.",
+        folder: "Show folder opens the recordings folder in the system's file manager.",
+        print: "Print board hands the calibration board to the system's print dialog.",
+        import: "Import opens the system's file picker for a calibration file.",
+      }[action],
     );
   },
 });

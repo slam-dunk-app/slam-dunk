@@ -55,6 +55,12 @@ fun issues(s: AppState): List<Issue> {
             null, "Stabilisation stays on – images may wobble",
         )
     }
+    if (p.camera == CameraAccess.GRANTED && !m.camera.ownCalibration && s.chosenCalibration() == null) {
+        list += Issue(
+            Sensor.CAMERA, Level.WARNING, "Camera not calibrated", "SLAM needs a calibration. Make one in Settings.",
+            null, "Camera not calibrated – see Settings",
+        )
+    }
     if (on.imu && !m.imu.available) {
         list += Issue(Sensor.IMU, Level.WARNING, "No motion sensors", "Recording camera only.", null, "No motion sensors – recording camera only")
     } else if (on.imu && p.motion == Access.DENIED) {
@@ -162,7 +168,12 @@ object Text {
         Setting.IMU to SettingText("IMU", "Gyroscope and accelerometer"),
         Setting.GPS to SettingText("GPS", "Position, about once a second"),
     )
-    val pageTitle = mapOf(PageId.STATUS to "Status", PageId.SETTINGS to "Settings", PageId.RECORDINGS to "Recordings")
+    val pageTitle = mapOf(
+        PageId.STATUS to "Status",
+        PageId.SETTINGS to "Settings",
+        PageId.RECORDINGS to "Recordings",
+        PageId.CALIBRATION to "New calibration",
+    )
     const val SETTINGS_FOOTNOTE = "The camera is always recorded."
     const val SHOW_FOLDER = "Show folder"
     const val SHARE = "Share"
@@ -175,11 +186,67 @@ object Text {
     const val CLOSE = "Close"
     const val START_RECORDING = "Start recording"
     const val STOP_RECORDING = "Stop recording"
+    const val CALIBRATION = "Camera calibration"
+    const val OWN_VALUES = "Phone's own values"
+    const val OWN_VALUES_DETAIL = "As the phone reports them"
+    const val NO_OWN_VALUES = "This phone reports none"
+    const val NEW_CALIBRATION = "Calibrate"
+    const val IMPORT = "Import"
+    const val DELETE_CALIBRATION = "Delete calibration"
+    const val DELETE_CALIBRATION_QUESTION = "Delete this calibration? Recordings made with it keep their values."
+    const val KEEP = "Keep"
+    val calibrationSteps = listOf(
+        "Print the board and fix it flat on a table or a wall.",
+        "Start, then show the board from many sides: near and far, tilted, and in every part of the picture, its edges too.",
+        "Hold still for each view. The app takes $CALIBRATION_VIEWS on its own, then works out the calibration.",
+    )
+    const val PRINT_BOARD = "Print board"
+    const val BOARD_PRINT_NAME = "VAMR calibration board"
+    const val START = "Start"
+    const val FINISH_CALIBRATION = "Finish calibration"
+    val boardSight = mapOf(
+        BoardSight.NONE to "Point the camera at the board",
+        BoardSight.MOVING to "Hold still",
+        BoardSight.SEEN to "Now another place or angle",
+    )
+    const val COMPUTING = "Working it out…"
+    const val CALIBRATION_NAME = "Name"
+    const val SAVE = "Save"
+    const val DISCARD = "Discard"
+    const val CALIBRATION_FAILED = "Calibration failed – try again with more varied views"
+    const val IMPORT_FAILED = "That file isn't a calibration of this camera"
     val status = mapOf(
         Overall.OK to "Status: all fine",
         Overall.WARNING to "Status: recording degraded",
         Overall.ERROR to "Status: cannot record",
     )
+}
+
+/** "0.31 px": a reprojection error. */
+fun formatError(px: Double): String = "%.2f px".format(java.util.Locale.ROOT, px)
+
+/** "Today, 14:32 · 0.31 px": a saved calibration, on the settings page. */
+fun calibrationDetail(c: Calibration, nowMs: Long): String = "${formatWhen(c.createdAt, nowMs)} · ${formatError(c.errorPx)}"
+
+/** "12 / 30": the views taken, in place of the timer. */
+fun formatViews(c: Calibrating): String = "${c.views} / $CALIBRATION_VIEWS"
+
+/** What to do next while views are collected. */
+fun calibrationHint(c: Calibrating): String = if (c.computing) Text.COMPUTING else Text.boardSight.getValue(c.sight)
+
+/** Below this error a calibration is good; up to [USABLE_ERROR_PX] it will do. */
+const val GOOD_ERROR_PX = 0.5
+const val USABLE_ERROR_PX = 1.0
+
+/** A calibration that was worked out, in a headline and what is known about it. */
+fun resultSummary(r: CalibrationResult): Pair<String, List<String>> {
+    val verdict = when {
+        r.errorPx < GOOD_ERROR_PX -> "Good calibration"
+        r.errorPx < USABLE_ERROR_PX -> "Usable calibration"
+        else -> "Poor calibration – better try again"
+    }
+    val own = r.ownErrorPx?.let { "The phone's own values: ${formatError(it)}" }
+    return verdict to listOfNotNull("Error: ${formatError(r.errorPx)}", own)
 }
 
 fun recordingsSummary(list: List<Recording>): String {

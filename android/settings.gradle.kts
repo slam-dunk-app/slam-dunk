@@ -17,4 +17,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "vamr-recorder"
 
-include(":app", ":core", ":dataset")
+include(":app", ":calibration", ":core", ":dataset")

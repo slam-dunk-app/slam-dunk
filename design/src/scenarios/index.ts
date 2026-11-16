@@ -90,6 +90,13 @@ export interface Scenarios {
   readonly fixtures: {
     readonly measurements: Measurements;
     readonly recordings: readonly RecordingFixture[];
+    /** Saved calibrations of the camera. None is chosen: the phone's own values are. */
+    readonly calibrations: readonly {
+      readonly name: string;
+      /** ISO 8601 with offset. */
+      readonly createdAt: string;
+      readonly errorPx: number;
+    }[];
   };
   readonly stills: readonly Still[];
   readonly videos: readonly Video[];
@@ -135,9 +142,17 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
       motion: spec.motion ?? "granted",
       location: spec.location ?? "granted",
     },
-    settings: { imu: spec.imu ?? true, gps: spec.gps ?? true },
+    settings: { imu: spec.imu ?? true, gps: spec.gps ?? true, calibration: null },
     measurements: m,
     recordings,
+    calibrations: s.fixtures.calibrations.map((c, i) => ({
+      id: `c${i}`,
+      name: c.name,
+      createdAt: Date.parse(c.createdAt),
+      errorPx: c.errorPx,
+    })),
+    calibrating: null,
+    calibrationResult: null,
     recording:
       spec.recordingFor === undefined
         ? null

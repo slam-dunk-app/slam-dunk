@@ -9,6 +9,7 @@ import { layout, type Viewport } from "../core/layout.ts";
 import { Stage } from "../core/stage.ts";
 import {
   handlesBack,
+  pageDrop,
   pageOpen,
   update,
   type AppEvent,
@@ -42,10 +43,19 @@ export interface AppOptions {
   /** Push a browser history entry while a page is open, so the browser's back closes it. */
   readonly history: boolean;
   /** Share and Show folder: the platforms hand these to the system. */
-  readonly onSystemAction?: (action: "share" | "folder", recordingId?: string) => void;
+  readonly onSystemAction?: (
+    action: "share" | "folder" | "print" | "import",
+    recordingId?: string,
+  ) => void;
   /** Called after every change of state. */
   readonly onChange?: (state: AppState) => void;
 }
+
+/** While calibrating, the mock takes a view this often, in ms. */
+const VIEW_EVERY = 500;
+
+/** The name the mock gives a new calibration: a phone's model. */
+const CALIBRATION_NAME = "Pixel 9 Pro";
 
 /** Thumbnail of a recording that stops now: a crop around the middle of the frame. */
 const STOP_THUMBNAIL = { x: 0.5, y: 0.5, zoom: 2.4 } as const;
@@ -72,6 +82,7 @@ export class App {
 
     this.#screen = new Screen({
       wall: () => options.wall(options.clock.now()),
+      calibrationName: CALIBRATION_NAME,
       thumbnail: (t: Thumbnail) => thumbnailElement(options.feeds.get(t.feed), t),
       act: (action) => {
         this.#act(action);
@@ -197,8 +208,8 @@ export class App {
     const root = this.#screen.element;
     const q = (selector: string) => root.querySelector<HTMLElement>(selector);
     if (target === "close") {
-      const origin = this.#state.page?.id;
-      return origin ? q(`[data-action="drop:${origin}"]`) : null;
+      const page = this.#state.page;
+      return page ? q(`[data-action="drop:${pageDrop(page.id)}"]`) : null;
     }
     if (target.startsWith("select:")) {
       const index = Number(target.slice("select:".length));
@@ -264,6 +275,68 @@ export class App {
       case "undo":
         this.dispatch({ type: "undoDelete" });
         break;
+      case "choose":
+        this.dispatch({ type: "chooseCalibration", id: arg || null });
+        break;
+      case "ask-delete":
+        this.dispatch({ type: "askDeleteCalibration", id: arg });
+        break;
+      case "delete-calibration":
+        this.dispatch({ type: "deleteCalibration", id: arg });
+        break;
+      case "new-calibration":
+        this.dispatch({ type: "newCalibration" });
+        break;
+      case "start-calibration":
+        this.dispatch({ type: "startCalibration" });
+        break;
+      case "save-calibration":
+        this.#saveCalibration();
+        break;
+      case "discard":
+        this.dispatch({ type: "back" });
+        break;
+      case "print":
+      case "import":
+        this.#o.onSystemAction?.(kind);
+        break;
+    }
+  }
+
+  /** Save on the calibration page: the platforms write a file, the mock only lists it. */
+  #saveCalibration(): void {
+    const result = this.#state.calibrationResult;
+    if (!result) return;
+    const input = this.#screen.element.querySelector<HTMLInputElement>(".name input");
+    const createdAt = this.#o.wall(this.#o.clock.now());
+    this.dispatch({
+      type: "calibrationSaved",
+      calibration: {
+        id: `c${createdAt}`,
+        name: (input?.value ?? "").trim() || CALIBRATION_NAME,
+        createdAt,
+        errorPx: result.errorPx,
+      },
+    });
+  }
+
+  /**
+   * The mock has no camera to see a board with: while calibrating, a view comes every
+   * VIEW_EVERY ms, the board moving in between, and the result as soon as the views are in.
+   */
+  #simulateCalibration(now: number): void {
+    const c = this.#state.calibrating;
+    if (!c) return;
+    if (c.computing) {
+      this.dispatch({ type: "calibrationComputed", result: { errorPx: 0.31, ownErrorPx: null } });
+      return;
+    }
+    const elapsed = now - c.startedAt;
+    const views = Math.floor(elapsed / VIEW_EVERY);
+    const sight =
+      elapsed < VIEW_EVERY / 2 ? "none" : elapsed % VIEW_EVERY < VIEW_EVERY / 2 ? "seen" : "moving";
+    if (views !== c.views || sight !== c.sight) {
+      this.dispatch({ type: "calibrationProgress", views, sight });
     }
   }
 
@@ -304,6 +377,7 @@ export class App {
     const dt = Math.min(100, Math.max(0, now - this.#last));
     this.#last = now;
     this.dispatch({ type: "tick" });
+    this.#simulateCalibration(now);
 
     const v = this.#o.viewport();
     if (

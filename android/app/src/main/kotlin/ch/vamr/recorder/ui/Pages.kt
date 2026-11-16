@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import ch.vamr.core.AppState
+import ch.vamr.core.Event
 import ch.vamr.core.Issue
 import ch.vamr.core.Level
 import ch.vamr.core.PageId
@@ -66,10 +67,17 @@ class PageActions(
     val delete: (String) -> Unit,
     /** Opens one recording's folder, or with null the folder with all of them. */
     val showFolder: (String?) -> Unit,
+    /** The calibration pages' own events. */
+    val send: (Event) -> Unit,
+    val printBoard: () -> Unit,
+    val importCalibration: () -> Unit,
+    val saveCalibration: (String) -> Unit,
+    /** The name a new calibration gets unless the user gives another. */
+    val calibrationName: String,
 )
 
 /**
- * The three pages on the frosted feed, in large type without boxes; only pinned problems are solid
+ * The pages on the frosted feed, in large type without boxes; only pinned problems are solid
  * cards (design/src/render/ui/pages.ts).
  */
 @Composable
@@ -95,8 +103,12 @@ fun PageContent(
         )
         when (id) {
             PageId.STATUS -> StatusPage(s, actions)
-            PageId.SETTINGS -> SettingsPage(switchOn, { s.settings[it] }, actions)
+            PageId.SETTINGS -> {
+                SettingsPage(switchOn, { s.settings[it] }, actions)
+                CalibrationChoice(s, wallNow, actions, reducedMotion)
+            }
             PageId.RECORDINGS -> RecordingsPage(s, wallNow, thumbnail, actions, reducedMotion)
+            PageId.CALIBRATION -> CalibrationPage(s, actions, reducedMotion)
         }
     }
 }
@@ -116,7 +128,7 @@ private fun StatusPage(s: AppState, actions: PageActions) {
 }
 
 @Composable
-private fun <T> Rows(items: List<T>, content: @Composable (T) -> Unit) {
+fun <T> Rows(items: List<T>, content: @Composable (T) -> Unit) {
     Column {
         items.forEachIndexed { i, item ->
             if (i > 0) Box(Modifier.fillMaxWidth().height(Tokens.size.divider.dp).background(Tokens.color.divider.color))
