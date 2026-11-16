@@ -83,7 +83,7 @@ class ImuAlignmentTest {
     @Test
     fun `finds how the camera sits to the IMU from an exact path`() {
         val path = Path(brisk = 1.0)
-        val fit = assertNotNull(ImuAlignment.align(poses(path), samples(path)))
+        val fit = assertNotNull(ImuAlignment.align(poses(path), samples(path)).fit)
         assertRotationFound(fit, 0.002)
         assertEquals(offsetS, fit.timeOffsetS, 0.0005)
         assertPlaceFound(fit, 0.002)
@@ -95,7 +95,7 @@ class ImuAlignmentTest {
     fun `finds it from brisk motion as real pictures and sensors give it`() {
         val path = Path(brisk = 2.0)
         val noise = Random(1)
-        val fit = assertNotNull(ImuAlignment.align(poses(path, noise), samples(path, noise)))
+        val fit = assertNotNull(ImuAlignment.align(poses(path, noise), samples(path, noise)).fit)
         assertRotationFound(fit, 0.01)
         assertEquals(offsetS, fit.timeOffsetS, 0.002)
         assertPlaceFound(fit, 0.01)
@@ -105,7 +105,7 @@ class ImuAlignmentTest {
     fun `leaves the distance out when the pictures place the camera too roughly to tell it`() {
         val path = Path(brisk = 1.0)
         val noise = Random(2)
-        val fit = assertNotNull(ImuAlignment.align(poses(path, noise, blur = 20.0), samples(path, noise)))
+        val fit = assertNotNull(ImuAlignment.align(poses(path, noise, blur = 20.0), samples(path, noise)).fit)
         assertRotationFound(fit, 0.01)
         assertFalse(fit.distanceMeasured)
         assertNull(fit.squareM)
@@ -120,21 +120,37 @@ class ImuAlignmentTest {
             // Every twentieth frame sees the board flipped over, as a flat board can be misread.
             if (i % 20 == 7) CameraPose(pose.timeNs, multiply(pose.rotation, rotation(doubleArrayOf(0.5, 0.0, 0.0))), pose.position + doubleArrayOf(0.0, 2.0, 0.0)) else pose
         }
-        val fit = assertNotNull(ImuAlignment.align(poses, samples(path, noise)))
+        val fit = assertNotNull(ImuAlignment.align(poses, samples(path, noise)).fit)
         assertRotationFound(fit, 0.01)
         assertEquals(offsetS, fit.timeOffsetS, 0.002)
     }
 
     @Test
-    fun `finds nothing without turning about every axis`() {
+    fun `says so without turning about every axis`() {
         val path = Path(brisk = 1.0, axes = doubleArrayOf(1.0, 0.0, 0.0))
-        assertNull(ImuAlignment.align(poses(path), samples(path)))
+        assertEquals(ImuAlignment.Problem.LITTLE_TURNING, ImuAlignment.align(poses(path), samples(path)).problem)
     }
 
     @Test
-    fun `finds nothing in too few frames`() {
+    fun `takes turning that is mostly about one axis`() {
+        // As a hand moves a phone: swinging it widely one way, tilting and twisting it a little.
+        val path = Path(brisk = 1.0, axes = doubleArrayOf(3.0, 0.3, 0.3))
+        val noise = Random(4)
+        val fit = assertNotNull(ImuAlignment.align(poses(path, noise), samples(path, noise)).fit)
+        assertRotationFound(fit, 0.01)
+    }
+
+    @Test
+    fun `says so with too few frames`() {
         val path = Path(brisk = 1.0)
-        assertNull(ImuAlignment.align(poses(path).take(50), samples(path)))
-        assertNull(ImuAlignment.align(poses(path), emptyList()))
+        assertEquals(ImuAlignment.Problem.FEW_FRAMES, ImuAlignment.align(poses(path).take(50), samples(path)).problem)
+        assertEquals(ImuAlignment.Problem.FEW_FRAMES, ImuAlignment.align(poses(path), emptyList()).problem)
+    }
+
+    @Test
+    fun `says so when the camera and the gyroscope don't agree`() {
+        val path = Path(brisk = 1.0)
+        // The IMU of another motion altogether.
+        assertEquals(ImuAlignment.Problem.NO_MATCH, ImuAlignment.align(poses(path), samples(Path(brisk = 1.37))).problem)
     }
 }

@@ -19,12 +19,14 @@ import android.util.Log
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import ch.vamr.calibration.ImuAlignment
 import ch.vamr.calibration.SavedCalibration
 import ch.vamr.core.AppState
 import ch.vamr.core.Calibration
 import ch.vamr.core.CalibrationResult
 import ch.vamr.core.CalibrationValues
 import ch.vamr.core.CameraAccess
+import ch.vamr.core.ImuProblem
 import ch.vamr.core.ImuValues
 import ch.vamr.core.Context as StateContext
 import ch.vamr.core.Event
@@ -48,6 +50,7 @@ import ch.vamr.recorder.capture.Camera
 import ch.vamr.recorder.capture.CameraChoice
 import ch.vamr.recorder.capture.CameraClock
 import ch.vamr.recorder.capture.CapturedFrame
+import ch.vamr.recorder.capture.Exposure
 import ch.vamr.recorder.capture.Gps
 import ch.vamr.recorder.capture.Imu
 import ch.vamr.recorder.recording.Recorder
@@ -116,7 +119,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** The saved calibrations that fit the camera, by id; main thread only. */
     private var calibrations = emptyMap<String, SavedCalibration>()
 
-    /** The run collecting views for a calibration; the camera's frames go to it instead of a recorder. */
+    /**
+     * The run of a calibration, from Start until its result is saved or dropped; the camera's
+     * frames go to it instead of a recorder.
+     */
     @Volatile
     private var calibrationSession: CalibrationSession? = null
 
@@ -189,10 +195,18 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             applySensors()
         }
         val calibrating = after.calibrating
-        if (before.calibrating == null && calibrating != null) startCalibrating()
-        if (calibrating?.movingSince != null && before.calibrating?.movingSince == null) calibrationSession?.startMoving()
+        if (before.calibrating == null && calibrating != null && calibrating.redoOf == null) startCalibrating()
+        val moving = calibrating?.moving == true
+        if (moving != (before.calibrating?.moving == true)) {
+            if (moving) calibrationSession?.startMoving()
+            // The board must stay sharp while the phone moves.
+            camera?.capExposure(if (moving) MOVING_EXPOSURE_NS else Exposure.MAX_EXPOSURE_NS)
+        }
         if (calibrating?.computing == true && before.calibrating?.computing != true) computeCalibration()
-        if (before.calibrating != null && calibrating == null) stopCalibrating()
+        // Moving again was given up: the result so far is back, and no more frames are looked at.
+        if (calibrating == null && before.calibrating != null) calibrationSession?.pause()
+        // The calibration is over, saved or not: nothing of it is needed any more.
+        if (calibrating == null && after.calibrationResult == null && (before.calibrating != null || before.calibrationResult != null)) endCalibration()
         // A calibration that left the list by a delete: its file goes. (One whose file was gone already left it too.)
         if (before.calibrations != after.calibrations) {
             for (gone in calibrations.keys - after.calibrations.map { it.id }.toSet()) {
@@ -450,6 +464,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
     private fun startCalibrating() {
         val c = choice ?: return
+        calibrationSession?.close()
         lateinit var session: CalibrationSession
         session = CalibrationSession(c.size.width, c.size.height) { views, sight, seen ->
             main.post {
@@ -461,25 +476,43 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         calibrationSession = session
     }
 
-    /** The views are in: no more frames go to the run, and it works out the calibration. */
     private fun computeCalibration() {
         val session = calibrationSession ?: return
-        calibrationSession = null
+        val before = computed.takeIf { state.value.calibrating?.redoOf != null }
         session.compute(deviceParameters) { result ->
             main.post {
-                computed = result
+                if (calibrationSession !== session) return@post
+                // Moving again must not lose what moving the first time found: the better of the two stays.
+                val kept = if (result != null && before != null && before.imu.better(result.imu)) result.with(before) else result
+                computed = kept
                 dispatch(
                     Event.CalibrationComputed(
-                        result?.let { CalibrationResult(it.errorPx, it.ownErrorPx, values(it.parameters, it.views, it.imu?.distanceMeasured, it.imu?.squareM), it.moved) },
+                        kept?.let {
+                            CalibrationResult(
+                                it.errorPx, it.ownErrorPx, values(it.parameters, it.views, it.imu?.distanceMeasured, it.imu?.squareM), it.moved,
+                                it.imuProblem?.let { problem -> ImuProblem.valueOf(problem.name) },
+                            )
+                        },
                     ),
                 )
             }
         }
     }
 
-    private fun stopCalibrating() {
-        calibrationSession?.cancel()
+    /** Whether this fit says more than [other]: it is there at all, or it has the distance too. */
+    private fun ImuAlignment.Fit?.better(other: ImuAlignment.Fit?): Boolean =
+        this != null && (other == null || (distanceMeasured && !other.distanceMeasured))
+
+    /** This result with the IMU's part of [other]. */
+    private fun CalibrationSession.Computed.with(other: CalibrationSession.Computed) = CalibrationSession.Computed(
+        parameters.copy(tImuCamera = other.parameters.tImuCamera, timeOffsetS = other.parameters.timeOffsetS),
+        errorPx, views, ownErrorPx, other.imu, moved, null,
+    )
+
+    private fun endCalibration() {
+        calibrationSession?.close()
         calibrationSession = null
+        computed = null
         coverage.value = null
     }
 
@@ -650,6 +683,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         private const val KEY_IMU = "imu"
         private const val KEY_GPS = "gps"
         private const val KEY_CALIBRATION = "calibration"
+
+        /** The longest exposure while the phone is moved about for a calibration: a third of the usual, for a third of the blur. */
+        private const val MOVING_EXPOSURE_NS = 3_000_000L
         private const val KEY_SIZE_ESTIMATE = "sizeEstimate"
 
         /** Bytes per second, as the app learned them before [SizeEstimate]; removed when seen. */

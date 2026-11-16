@@ -18,6 +18,7 @@ import {
 } from "../../core/content.ts";
 import {
   chosenCalibration,
+  imuUsable,
   type AppState,
   type PageId,
   type Setting,
@@ -310,6 +311,8 @@ function calibration(s: AppState, ctx: PageContext): HTMLElement {
         "data-key": "calibration-name",
       }),
     ),
+    // Only the moving about again, for what it didn't tell about the IMU the first time.
+    result.moved && imuUsable(s) && pills(pill("move-again", "imu", TEXT.moveAgain)),
     pills(
       pill("save-calibration", "check", TEXT.save),
       pill("discard", "close", TEXT.discard, " danger"),

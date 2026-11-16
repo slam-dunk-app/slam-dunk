@@ -308,6 +308,9 @@ export class App {
       case "start-calibration":
         this.dispatch({ type: "startCalibration" });
         break;
+      case "move-again":
+        this.dispatch({ type: "moveAgain" });
+        break;
       case "save-calibration":
         this.#saveCalibration();
         break;
@@ -356,6 +359,7 @@ export class App {
           ownErrorPx: null,
           values: { ...SIMULATED_LENS, views: c.views, imu },
           moved: imu !== null,
+          imuProblem: null,
         },
       });
       return;

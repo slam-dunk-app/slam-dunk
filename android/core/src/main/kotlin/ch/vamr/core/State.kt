@@ -151,7 +151,16 @@ data class Calibrating(
     val sight: BoardSight = BoardSight.NONE,
     val movingSince: Double? = null,
     val computing: Boolean = false,
-)
+    /** Only the moving about is done again: this is the result so far, which comes back if it is given up. */
+    val redoOf: CalibrationResult? = null,
+) {
+    /** The phone is being moved about: the second stage. */
+    val moving: Boolean
+        get() = movingSince != null && !computing
+}
+
+/** Why moving the phone about didn't tell how the camera sits to the IMU. */
+enum class ImuProblem { FEW_FRAMES, LITTLE_TURNING, NO_MATCH }
 
 /** A calibration worked out and waiting to be named and saved. */
 data class CalibrationResult(
@@ -161,6 +170,8 @@ data class CalibrationResult(
     val values: CalibrationValues,
     /** The phone was moved about to find how the camera sits to the IMU. */
     val moved: Boolean = false,
+    /** If that told nothing of the IMU, why. */
+    val imuProblem: ImuProblem? = null,
 )
 
 data class Card(
@@ -254,6 +265,9 @@ sealed interface Event {
     /** "Start" on the calibration page: the page closes and views are collected. */
     data object StartCalibration : Event
 
+    /** "Move again" on a result: only the moving about is done again, with the views as they are. */
+    data object MoveAgain : Event
+
     /** The camera's latest frame: how many views are taken, and what it shows of the board. */
     data class CalibrationProgress(val views: Int, val sight: BoardSight) : Event
 
@@ -327,10 +341,10 @@ fun AppState.handlesBack(): Boolean = pageOpen() || calibrating != null
 fun AppState.chosenCalibration(): Calibration? = calibrations.firstOrNull { it.id == settings.calibration }
 
 /** Views a calibration is worked out from: it ends by itself at [CALIBRATION_VIEWS]. */
-const val CALIBRATION_VIEWS = 20
+const val CALIBRATION_VIEWS = 30
 
 /** Ended by hand, a calibration is worked out from at least this many views; with fewer it is dropped. */
-const val CALIBRATION_MIN_VIEWS = 12
+const val CALIBRATION_MIN_VIEWS = 15
 
 /** How long the phone is moved about for the camera–IMU calibration, in ms. */
 const val CALIBRATION_MOTION_MS = 20_000.0
@@ -364,7 +378,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         else -> s.copy(card = null, page = Page(e.drop, Page.Phase.OPEN, ctx.now, null))
     }
 
-    Event.Back -> if (s.pageOpen()) close(s, ctx) else stopCalibrating(s)
+    Event.Back -> if (s.pageOpen()) close(s, ctx) else stopCalibrating(s, ctx)
 
     Event.TapShutter -> when {
         s.pageOpen() -> s
@@ -439,6 +453,15 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
             s
         }
 
+    Event.MoveAgain -> {
+        val result = s.calibrationResult
+        if (s.pageOpen() && s.page?.id == PageId.CALIBRATION && result != null && result.moved && s.imuUsable()) {
+            close(s, ctx).copy(calibrating = Calibrating(ctx.now, result.values.views, movingSince = ctx.now, redoOf = result))
+        } else {
+            s
+        }
+    }
+
     is Event.CalibrationProgress -> {
         val c = s.calibrating
         when {
@@ -486,7 +509,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         } else if (next.recording != null && !next.canRecord()) {
             stopRecording(next, ctx, "Recording stopped: camera lost.")
         } else if (next.permissions.camera != CameraAccess.GRANTED) {
-            stopCalibrating(next)
+            stopCalibrating(next, ctx)
         } else {
             next
         }
@@ -500,7 +523,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
             stopRecording(s, ctx, "Recording stopped: storage full.", filledByOthers = true)
         }
 
-    Event.AppClosed -> stopCalibrating(stopRecording(s, ctx, "Recording stopped: app closed."))
+    Event.AppClosed -> stopCalibrating(stopRecording(s, ctx, "Recording stopped: app closed."), ctx)
 
     Event.WriteFailed -> stopRecording(s, ctx, "Recording stopped: can't write to storage.")
 
@@ -538,8 +561,15 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
 private fun close(s: AppState, ctx: Context): AppState =
     s.page?.let { forget(s).copy(page = it.copy(phase = Page.Phase.CLOSING, since = ctx.now), calibrationResult = null) } ?: s
 
-/** A calibration that is given up: its views are dropped. */
-private fun stopCalibrating(s: AppState): AppState = if (s.calibrating == null) s else s.copy(calibrating = null)
+/**
+ * A calibration that is given up: its views are dropped. If only the moving about was done again,
+ * the result so far comes back instead.
+ */
+private fun stopCalibrating(s: AppState, ctx: Context): AppState {
+    val c = s.calibrating ?: return s
+    val result = c.redoOf ?: return s.copy(calibrating = null)
+    return s.copy(calibrating = null, calibrationResult = result, card = null, page = Page(PageId.CALIBRATION, Page.Phase.OPEN, ctx.now, null))
+}
 
 /**
  * A stage of the calibration [c] ends, by itself or by the record button. After the views, with

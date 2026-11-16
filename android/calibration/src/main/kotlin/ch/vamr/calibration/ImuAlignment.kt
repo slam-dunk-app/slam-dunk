@@ -45,9 +45,27 @@ object ImuAlignment {
         val squareM: Double?,
     )
 
-    /** Null if the frames and samples don't show how the camera sits to the IMU: too few, or too little turning. */
-    fun align(poses: List<CameraPose>, samples: List<ImuSample>): Fit? {
-        if (samples.size < 2) return null
+    /** Why the frames and samples didn't show how the camera sits to the IMU. */
+    enum class Problem {
+        /** The board was seen in too few frames. */
+        FEW_FRAMES,
+
+        /** The phone turned too little about some axis. */
+        LITTLE_TURNING,
+
+        /** The camera's turning and the gyroscope's don't agree. */
+        NO_MATCH,
+    }
+
+    /** What [align] comes to: a [fit], or the [problem] that stood in its way. */
+    class Outcome private constructor(val fit: Fit?, val problem: Problem?) {
+        constructor(fit: Fit) : this(fit, null)
+
+        constructor(problem: Problem) : this(null, problem)
+    }
+
+    fun align(poses: List<CameraPose>, samples: List<ImuSample>): Outcome {
+        if (samples.size < 2) return Outcome(Problem.FEW_FRAMES)
         val imu = Imu(samples)
         val turns = poses.indices.mapNotNull { i ->
             // Frames a while apart: between neighbours the camera turns too little to tell from how well a frame places it.
@@ -63,30 +81,34 @@ object ImuAlignment {
         val coarse = (-COARSE_STEPS..COARSE_STEPS).map { it * COARSE_STEP_S }.minByOrNull { offset ->
             val differences = turns.mapNotNull { t -> imu.meanRate(t.from + offset, t.to + offset)?.let { norm(t.rate) - norm(it) } }
             if (differences.size < MIN_TURNS) Double.MAX_VALUE else differences.sumOf { it * it } / differences.size
-        } ?: return null
+        }!!
         // ...then from the full fit, every half millisecond around that, and between those by a parabola.
-        val residuals = (-FINE_STEPS..FINE_STEPS).map { rotationFit(turns, imu, coarse + it * FINE_STEP_S)?.rms ?: return null }
+        val residuals = (-FINE_STEPS..FINE_STEPS).map { offset ->
+            rotationFit(turns, imu, coarse + offset * FINE_STEP_S).let { it.fit?.rms ?: return Outcome(it.problem!!) }
+        }
         val best = residuals.indices.minBy { residuals[it] }.coerceIn(1, residuals.size - 2)
         val (before, at, after) = residuals.subList(best - 1, best + 2)
         val curvature = before - 2 * at + after
         val offset = coarse + (best - FINE_STEPS + if (curvature > 0) (before - after) / (2 * curvature) else 0.0) * FINE_STEP_S
 
         val covered = turns.filter { imu.meanRate(it.from + offset, it.to + offset) != null }
-        val first = rotationFit(covered, imu, offset) ?: return null
+        val first = rotationFit(covered, imu, offset).let { it.fit ?: return Outcome(it.problem!!) }
         val limit = OUTLIER * median(first.residuals)
-        val rotation = rotationFit(covered.filterIndexed { i, _ -> first.residuals[i] <= limit }, imu, offset) ?: return null
-        if (rotation.rms > MAX_GYRO_MISS * rotation.turning) return null
+        val rotation = rotationFit(covered.filterIndexed { i, _ -> first.residuals[i] <= limit }, imu, offset).let { it.fit ?: return Outcome(it.problem!!) }
+        if (rotation.rms > MAX_GYRO_MISS * rotation.turning) return Outcome(Problem.NO_MATCH)
 
         val imuFromCamera = transpose(rotation.cameraFromImu)
         val place = imuPlace(poses, imu, offset, rotation)
         val translation = place?.let { transform(imuFromCamera, it.position) * -1.0 } ?: DoubleArray(3)
-        return Fit(
+        return Outcome(
+            Fit(
             tImuCamera = (0 until 3).map { row -> (0 until 3).map { round(imuFromCamera[3 * row + it], 6) } + round(translation[row], 4) } +
                 listOf(listOf(0.0, 0.0, 0.0, 1.0)),
             timeOffsetS = round(offset, 4),
             gyroResidual = round(rotation.rms, 4),
             distanceMeasured = place != null,
             squareM = place?.let { round(it.squareM, 4) },
+            ),
         )
     }
 
@@ -96,14 +118,16 @@ object ImuAlignment {
     /** [rms] of the [residuals], against how much the camera's rate varies at all ([turning]), all in rad/s. */
     private class RotationFit(val cameraFromImu: Matrix, val bias: Vector, val residuals: List<Double>, val rms: Double, val turning: Double)
 
+    private class RotationOutcome(val fit: RotationFit?, val problem: Problem?)
+
     /**
      * The rotation and gyroscope bias that make the gyroscope's rates, [offset] later, the camera's:
-     * rate_camera = R (rate_imu − bias). Null with too few turns, or with too little turning about
-     * some axis to tell the rotation.
+     * rate_camera = R (rate_imu − bias). A problem instead with too few turns, or with too little
+     * turning about some axis to tell the rotation.
      */
-    private fun rotationFit(turns: List<Turn>, imu: Imu, offset: Double): RotationFit? {
+    private fun rotationFit(turns: List<Turn>, imu: Imu, offset: Double): RotationOutcome {
         val pairs = turns.mapNotNull { t -> imu.meanRate(t.from + offset, t.to + offset)?.let { t.rate to it } }
-        if (pairs.size < MIN_TURNS) return null
+        if (pairs.size < MIN_TURNS) return RotationOutcome(null, Problem.FEW_FRAMES)
         val n = pairs.size.toDouble()
         val cameraMean = pairs.fold(DoubleArray(3)) { sum, p -> sum + p.first } * (1 / n)
         val imuMean = pairs.fold(DoubleArray(3)) { sum, p -> sum + p.second } * (1 / n)
@@ -117,14 +141,13 @@ object ImuAlignment {
                 spread[i] += g[i / 3] * g[i % 3] / n
             }
         }
-        // The gyroscope's rates must vary about every axis: 4 det / trace² is a lower bound of their least variance.
-        val trace = spread[0] + spread[4] + spread[8]
-        if (4 * determinant(spread) / (trace * trace) < MIN_RATE * MIN_RATE) return null
-        val r = nearestRotation(cross) ?: return null
+        // The gyroscope's rates must vary about every axis: their least variance is the smallest eigenvalue.
+        if (smallestEigenvalue(spread) < MIN_RATE * MIN_RATE) return RotationOutcome(null, Problem.LITTLE_TURNING)
+        val r = nearestRotation(cross) ?: return RotationOutcome(null, Problem.NO_MATCH)
         val bias = imuMean - transform(transpose(r), cameraMean)
         val residuals = pairs.map { (camera, gyro) -> norm(camera - transform(r, gyro - bias)) }
         val turning = sqrt(pairs.sumOf { (camera, _) -> norm(camera - cameraMean).let { it * it } } / n)
-        return RotationFit(r, bias, residuals, sqrt(residuals.sumOf { it * it } / n), turning)
+        return RotationOutcome(RotationFit(r, bias, residuals, sqrt(residuals.sumOf { it * it } / n), turning), null)
     }
 
     /**
@@ -228,7 +251,7 @@ object ImuAlignment {
     private const val FINE_STEPS = 8
 
     /** Fewer pairs of frames than this tell too little. */
-    private const val MIN_TURNS = 100
+    private const val MIN_TURNS = 60
 
     /** The turning rate must vary by at least this about every axis, in rad/s. */
     private const val MIN_RATE = 0.1

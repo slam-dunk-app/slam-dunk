@@ -29,19 +29,24 @@ values for phones.
    on every corner of the board in the views taken, so the parts of the image
    the board hasn't been in yet stand out.
 3. **Hold still** for each view. The app takes a view by itself when the
-   board is still and somewhere it hasn't been yet, 20 in all. The record
-   button ends earlier (with at least 12 views), and back gives up.
-4. **Then keep moving** for 20 seconds, the board in view: turn the phone
-   about every axis and shift it to and fro, briskly but not so fast that the
-   picture blurs. The pill counts the seconds down; the record button ends
-   earlier. This step is left out if the IMU is off, missing, or not on the
-   camera's clock.
+   board is still and somewhere it hasn't been yet, 30 in all. The record
+   button ends earlier (with at least 15 views), and back gives up.
+4. **Then keep moving** for 20 seconds, the board in view: tilt, swing and
+   twist the phone, and shift it to and fro. Smoothly: the green dots must
+   stay on the board, and if they go, slow down. For these 20 seconds the
+   exposure is at most 3 ms instead of 10, so the board stays sharp. The pill
+   counts the seconds down; the record button ends earlier. This step is left
+   out if the IMU is off, missing, or not on the camera's clock.
 5. **Name and save.** The page shows the accuracy, which is the reprojection
    error: how far the board's corners lie from where the values put them
    (below 0.5 px is good, below 1 px usable), where the phone reports values of its own how
    those do on the same views, and the values that were found (see below).
    If the motion didn't tell the distance to the IMU, or nothing about the
-   IMU at all, it says so; the camera's calibration is good in each case.
+   IMU at all, it says so, and why: the board was seen in too few frames,
+   the phone turned too little about some axis, or the camera's turning and
+   the gyroscope's didn't agree. The camera's calibration is good in each
+   case. **Move again** does the 20 seconds again with the views as they
+   are; what the first time found is kept unless the second finds more.
 
 The values are shown again on the settings page, below the calibration that
 is chosen:
@@ -106,9 +111,10 @@ fits follow, each run twice, the second time without what missed the first
   rates add up to meanwhile, seen in the camera's frame. The shift in time
   that makes the two agree best is the offset between the clocks (searched
   up to 100 ms either way, to a fraction of a millisecond); the rotation and
-  the gyroscope's bias then follow directly. The turning must vary by at
-  least 0.1 rad/s about every axis, and the fit must explain it to within
-  30 %, or nothing is reported.
+  the gyroscope's bias then follow directly. It takes at least 60 pairs of
+  frames, turning that varies by at least 0.1 rad/s about every axis, and a
+  fit that explains the turning to within 30 %; otherwise nothing is
+  reported, with the reason.
 - **Distance**, from accelerating. The accelerometer, summed up twice
   between frames 0.3 s apart, must give the path of a point at a fixed place
   beside the camera: the IMU. The same fit finds gravity's direction, the

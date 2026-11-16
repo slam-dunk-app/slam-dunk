@@ -138,7 +138,12 @@ export interface Calibrating {
   readonly sight: BoardSight;
   readonly movingSince: number | null;
   readonly computing: boolean;
+  /** Only the moving about is done again: this is the result so far, which comes back if it is given up. */
+  readonly redoOf: CalibrationResult | null;
 }
+
+/** Why moving the phone about didn't tell how the camera sits to the IMU. */
+export type ImuProblem = "fewFrames" | "littleTurning" | "noMatch";
 
 /** A calibration worked out and waiting to be named and saved. */
 export interface CalibrationResult {
@@ -148,6 +153,8 @@ export interface CalibrationResult {
   readonly values: CalibrationValues;
   /** The phone was moved about to find how the camera sits to the IMU. */
   readonly moved: boolean;
+  /** If that told nothing of the IMU, why. */
+  readonly imuProblem: ImuProblem | null;
 }
 
 export interface Card {
@@ -227,6 +234,8 @@ export type AppEvent =
   | { readonly type: "newCalibration" }
   /** "Start" on the calibration page: the page closes and views are collected. */
   | { readonly type: "startCalibration" }
+  /** "Move again" on a result: only the moving about is done again, with the views as they are. */
+  | { readonly type: "moveAgain" }
   /** The camera's latest frame: how many views are taken, and what it shows of the board. */
   | { readonly type: "calibrationProgress"; readonly views: number; readonly sight: BoardSight }
   /** The values are worked out; null if the views didn't allow it. */
@@ -278,10 +287,10 @@ export const chosenCalibration = (s: AppState): Calibration | null =>
   s.calibrations.find((c) => c.id === s.settings.calibration) ?? null;
 
 /** Views a calibration is worked out from: it ends by itself at this many. */
-export const CALIBRATION_VIEWS = 20;
+export const CALIBRATION_VIEWS = 30;
 
 /** Ended by hand, a calibration is worked out from at least this many views; with fewer it is dropped. */
-export const CALIBRATION_MIN_VIEWS = 12;
+export const CALIBRATION_MIN_VIEWS = 15;
 
 /** How long the phone is moved about for the camera–IMU calibration, in ms. */
 export const CALIBRATION_MOTION_MS = 20_000;
@@ -330,7 +339,7 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       };
 
     case "back":
-      return pageOpen(s) ? close(s, ctx) : stopCalibrating(s);
+      return pageOpen(s) ? close(s, ctx) : stopCalibrating(s, ctx);
 
     case "tapShutter":
       if (pageOpen(s)) return s;
@@ -417,9 +426,26 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
               sight: "none",
               movingSince: null,
               computing: false,
+              redoOf: null,
             },
           }
         : s;
+
+    case "moveAgain": {
+      const result = s.calibrationResult;
+      if (!pageOpen(s) || s.page?.id !== "calibration" || !result?.moved || !imuUsable(s)) return s;
+      return {
+        ...close(s, ctx),
+        calibrating: {
+          startedAt: ctx.now,
+          views: result.values.views,
+          sight: "none",
+          movingSince: ctx.now,
+          computing: false,
+          redoOf: result,
+        },
+      };
+    }
 
     case "calibrationProgress": {
       if (!s.calibrating || s.calibrating.computing) return s;
@@ -473,7 +499,7 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       if (next.recording && !canRecord(next)) {
         return stopRecording(next, ctx, "Recording stopped: camera lost.");
       }
-      return next.permissions.camera === "granted" ? next : stopCalibrating(next);
+      return next.permissions.camera === "granted" ? next : stopCalibrating(next, ctx);
     }
 
     case "storageFull": {
@@ -483,7 +509,7 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
     }
 
     case "appClosed":
-      return stopCalibrating(stopRecording(s, ctx, "Recording stopped: app closed."));
+      return stopCalibrating(stopRecording(s, ctx, "Recording stopped: app closed."), ctx);
 
     case "writeFailed":
       return stopRecording(s, ctx, "Recording stopped: can't write to storage.");
@@ -517,9 +543,22 @@ function close(s: AppState, ctx: Context): AppState {
     : s;
 }
 
-/** A calibration that is given up: its views are dropped. */
-const stopCalibrating = (s: AppState): AppState =>
-  s.calibrating ? { ...s, calibrating: null } : s;
+/**
+ * A calibration that is given up: its views are dropped. If only the moving about was done again,
+ * the result so far comes back instead.
+ */
+function stopCalibrating(s: AppState, ctx: Context): AppState {
+  if (!s.calibrating) return s;
+  const result = s.calibrating.redoOf;
+  if (!result) return { ...s, calibrating: null };
+  return {
+    ...s,
+    calibrating: null,
+    calibrationResult: result,
+    card: null,
+    page: { id: "calibration", phase: "open", since: ctx.now, selected: null },
+  };
+}
 
 /**
  * A stage of the calibration ends, by itself or by the record button. After the views, with

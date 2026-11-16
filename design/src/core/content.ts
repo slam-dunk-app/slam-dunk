@@ -366,7 +366,7 @@ export function calibrationValues(v: CalibrationValues): string[] {
     `Camera axes along the IMU's: ${axes.join(", ")} (${off.toFixed(1)}° off)`,
     imu.distanceMeasured
       ? `Camera from IMU: ${[0, 1, 2].map((r) => (at(r, 3) * 100).toFixed(1)).join(", ")} cm`
-      : "Camera from IMU: distance not found – move more briskly",
+      : "Camera from IMU: distance not found – shift the phone further, to and fro",
     `Time offset: ${imu.timeOffsetMs.toFixed(1)} ms`,
   );
   if (imu.squareM !== null) lens.push(`Board squares: ${(imu.squareM * 100).toFixed(1)} cm`);
@@ -402,7 +402,7 @@ export function resultSummary(r: CalibrationResult): { verdict: string; facts: s
   if (r.ownErrorPx !== null)
     facts.push(`With the phone's own values: ${formatError(r.ownErrorPx)}`);
   facts.push(...calibrationValues(r.values));
-  if (r.moved && !r.values.imu) facts.push("Camera to IMU: not found – turn the phone more");
+  if (r.imuProblem) facts.push(TEXT.imuProblem[r.imuProblem]);
   return { verdict, facts };
 }
 
@@ -415,7 +415,7 @@ export const calibrationSteps = (): string[] => [
   "Tap Start. Hold the phone about 30 cm from the board.",
   "Hold still until the count goes up. Then move to a new spot.",
   `Repeat ${CALIBRATION_VIEWS} times: near, far, tilted, and with the board at the picture's edges.`,
-  `When the countdown starts, keep moving for ${CALIBRATION_MOTION_MS / 1000} seconds: turn and shift the phone, board in view.`,
+  `When the countdown starts, keep moving for ${CALIBRATION_MOTION_MS / 1000} seconds: tilt, swing, twist and shift the phone. If the dots go, slow down.`,
   "Name the calibration and tap Save.",
 ];
 
@@ -461,7 +461,16 @@ export const TEXT = {
     seen: "Now another place or angle",
   },
   keepMoving: "Keep moving: turn and shift the phone",
-  keepInView: "Keep the board in view",
+  keepInView: "Board lost: slow down, keep it in view",
+  moveAgain: "Move again",
+  imuProblem: {
+    fewFrames:
+      "Camera to IMU: not found. The board was seen in too few frames: move slower and keep it in view.",
+    littleTurning:
+      "Camera to IMU: not found. Turn the phone more, each way: tilt it, swing it and twist it.",
+    noMatch:
+      "Camera to IMU: not found. The camera and the motion sensors didn't agree: move more smoothly.",
+  },
   computing: "Working it out…",
   calibrationName: "Name",
   save: "Save",

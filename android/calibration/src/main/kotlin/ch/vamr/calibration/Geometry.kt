@@ -65,6 +65,17 @@ internal fun inverse(m: Matrix): Matrix {
     )
 }
 
+/** The smallest eigenvalue of the symmetric matrix [m] (by the closed form for 3 × 3). */
+internal fun smallestEigenvalue(m: Matrix): Double {
+    val mean = (m[0] + m[4] + m[8]) / 3
+    val off = m[1] * m[1] + m[2] * m[2] + m[5] * m[5]
+    val spread = sqrt(((m[0] - mean) * (m[0] - mean) + (m[4] - mean) * (m[4] - mean) + (m[8] - mean) * (m[8] - mean) + 2 * off) / 6)
+    if (spread < 1e-300) return mean
+    val scaled = DoubleArray(9) { (m[it] - if (it % 4 == 0) mean else 0.0) / spread }
+    val angle = acos((determinant(scaled) / 2).coerceIn(-1.0, 1.0)) / 3
+    return mean + 2 * spread * cos(angle + 2 * Math.PI / 3)
+}
+
 /**
  * The rotation nearest to [m]: its orthogonal factor, by Newton's iteration for the polar
  * decomposition. Null if [m] is singular or flips space, so that no rotation is near it.

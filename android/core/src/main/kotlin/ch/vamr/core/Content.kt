@@ -200,7 +200,8 @@ object Text {
         "Tap Start. Hold the phone about 30 cm from the board.",
         "Hold still until the count goes up. Then move to a new spot.",
         "Repeat $CALIBRATION_VIEWS times: near, far, tilted, and with the board at the picture's edges.",
-        "When the countdown starts, keep moving for ${(CALIBRATION_MOTION_MS / 1000).toInt()} seconds: turn and shift the phone, board in view.",
+        "When the countdown starts, keep moving for ${(CALIBRATION_MOTION_MS / 1000).toInt()} seconds: tilt, swing, twist and shift the phone. " +
+            "If the dots go, slow down.",
         "Name the calibration and tap Save.",
     )
     const val PRINT_BOARD = "Print board"
@@ -213,7 +214,13 @@ object Text {
         BoardSight.SEEN to "Now another place or angle",
     )
     const val KEEP_MOVING = "Keep moving: turn and shift the phone"
-    const val KEEP_IN_VIEW = "Keep the board in view"
+    const val KEEP_IN_VIEW = "Board lost: slow down, keep it in view"
+    const val MOVE_AGAIN = "Move again"
+    val imuProblem = mapOf(
+        ImuProblem.FEW_FRAMES to "Camera to IMU: not found. The board was seen in too few frames: move slower and keep it in view.",
+        ImuProblem.LITTLE_TURNING to "Camera to IMU: not found. Turn the phone more, each way: tilt it, swing it and twist it.",
+        ImuProblem.NO_MATCH to "Camera to IMU: not found. The camera and the motion sensors didn't agree: move more smoothly.",
+    )
     const val COMPUTING = "Working it out…"
     const val CALIBRATION_NAME = "Name"
     const val SAVE = "Save"
@@ -261,7 +268,7 @@ fun calibrationValues(v: CalibrationValues): List<String> {
         if (imu.distanceMeasured) {
             "Camera from IMU: ${(0 until 3).joinToString(", ") { fixed(imu.transform[it][3] * 100, 1) }} cm"
         } else {
-            "Camera from IMU: distance not found – move more briskly"
+            "Camera from IMU: distance not found – shift the phone further, to and fro"
         },
         "Time offset: ${fixed(imu.timeOffsetMs, 1)} ms",
         imu.squareM?.let { "Board squares: ${fixed(it * 100, 1)} cm" },
@@ -292,7 +299,7 @@ fun resultSummary(r: CalibrationResult): Pair<String, List<String>> {
         else -> "Poor calibration – better try again"
     }
     val own = r.ownErrorPx?.let { "With the phone's own values: ${formatError(it)}" }
-    val noImu = "Camera to IMU: not found – turn the phone more".takeIf { r.moved && r.values.imu == null }
+    val noImu = r.imuProblem?.let(Text.imuProblem::getValue)
     return verdict to listOfNotNull("Accuracy: ${formatError(r.errorPx)} (below $GOOD_ERROR_PX is good)", own) + calibrationValues(r.values) + listOfNotNull(noImu)
 }
 

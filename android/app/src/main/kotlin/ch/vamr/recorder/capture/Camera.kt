@@ -186,6 +186,14 @@ class Camera(
         }
     }
 
+    /**
+     * Limits the exposure time to [maxNs], from any thread: shorter than usual while a calibration
+     * needs sharp frames in motion (see [Exposure.cap]).
+     */
+    fun capExposure(maxNs: Long) {
+        handler.post { if (exposure.cap(maxNs)) repeat() }
+    }
+
     /** (Re)issues the repeating request with the current exposure. */
     private fun repeat() {
         val camera = device ?: return
@@ -402,6 +410,21 @@ class Exposure(characteristics: CameraCharacteristics) {
         if (canManual && exposureRange != null && isoRange != null) manual = split(lastProduct)
     }
 
+    /** The longest exposure time for now; see [cap]. */
+    private var longest = MAX_EXPOSURE_NS
+
+    /**
+     * Sets the longest exposure time, at most [MAX_EXPOSURE_NS]. The image stays as bright, by the
+     * ISO, as far as that goes. Returns true if the exposure changes.
+     */
+    fun cap(maxNs: Long): Boolean {
+        longest = minOf(maxNs, MAX_EXPOSURE_NS)
+        val current = manual ?: return false
+        val next = split(product)
+        manual = next
+        return next.exposureNs != current.exposureNs || next.iso != current.iso
+    }
+
     /** Remembers where exposure ended, for the next session. */
     fun remember() {
         if (manual != null) lastProduct = product
@@ -438,7 +461,7 @@ class Exposure(characteristics: CameraCharacteristics) {
 
     private fun split(target: Double): Manual {
         val minE = exposureRange!!.lower
-        val maxE = minOf(exposureRange.upper, MAX_EXPOSURE_NS)
+        val maxE = minOf(exposureRange.upper, longest)
         val minIso = isoRange!!.lower
         val maxIso = isoRange.upper
         product = target.coerceIn(minE.toDouble() * minIso, maxE.toDouble() * maxIso)
