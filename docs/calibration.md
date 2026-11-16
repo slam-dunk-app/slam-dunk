@@ -50,7 +50,9 @@ values for phones.
    are; what the first time found is kept unless the second finds more.
 
 The values are shown again on the settings page, below the calibration that
-is chosen:
+is chosen. With "Phone's own values" chosen, what the phone itself reports is
+shown there instead, and what it doesn't report is named: a phone may report
+how the camera sits to the IMU and nothing of the lens.
 
 - **The lens:** its model, focal length, optical centre and distortion; the
   number of views it was calibrated with and tested on; and how well it fits

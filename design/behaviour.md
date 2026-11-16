@@ -231,8 +231,12 @@ recordings carry ([docs/calibration.md](../docs/calibration.md)):
   are mounted square to the phone, so anything but a fraction of a degree
   means the calibration is wrong), where the camera is from the IMU, the
   time offset, and how large it found the board's squares. The row of the
-  phone's own values is greyed out (`opacity.disabledRow`) and says so if the
-  phone reports none; chosen, it then means recordings carry no calibration.
+  phone's own values is greyed out (`opacity.disabledRow`) if the phone
+  reports no intrinsics, and says "This phone reports none" or, if it reports
+  other values, "This phone reports no intrinsics"; chosen, it then means
+  recordings carry no calibration. Chosen, it shows below it what the phone
+  reports, in the same small print as a saved calibration, and names what it
+  doesn't ("Intrinsics: not reported").
 - **A saved calibration has a trash** at its right end. It doesn't delete: it
   opens a question below the row, "Delete this calibration? Recordings made
   with it keep their values.", with two glass pills, **Delete** (red) and
@@ -400,7 +404,7 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Error cards                  | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved.                                                                                                                                                                                                                    |
 | Status rows                  | Healthy · Stabilised · No access · In use · Missing · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · No fix yet · ≈ N min left · N GB free                                                                                                                                                                                 |
 | Settings                     | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / The camera is always recorded.                                                                                                                                                                                                                                                                                                        |
-| Settings: calibration        | Camera calibration / Phone's own values · As the phone reports them · This phone reports none / Calibrate / Import / Delete this calibration? Recordings made with it keep their values. · _Delete_ · _Keep_                                                                                                                                                                                                    |
+| Settings: calibration        | Camera calibration / Phone's own values · As the phone reports them · This phone reports none · This phone reports no intrinsics · Intrinsics: not reported · Distortion: not reported · Camera to IMU: not reported / Calibrate / Import / Delete this calibration? Recordings made with it keep their values. · _Delete_ · _Keep_                                                                             |
 | Calibration page             | New calibration / the six steps (see `content.ts`) / Print board / Start / Good calibration · Usable calibration · Poor calibration – better try again / Accuracy: N px on the test views (below 0.5 is good) / With the phone's own values: N px / Camera to IMU: not found. … (three reasons, see `content.ts`) / Move again / Name / Save / Discard                                                          |
 | A calibration's values       | Lens model: standard (radtan) · fisheye (equidistant) / Focal length: N × N px / Optical centre: N, N px / Distortion: N, N, N, N / Views: N to calibrate, N to test / Fit to the views calibrated with: N px / Camera axes along the IMU's: x = -y, y = -x, z = -z (N° off) / Camera from IMU: N, N, N cm · distance not found – shift the phone further, to and fro / Time offset: N ms / Board squares: N cm |
 | While calibrating            | N / 30 / 00:14 / Point the camera at the board / Hold still / Now another place or angle / Keep moving: turn and shift the phone / Board lost: slow down, keep it in view / Working it out… / label of the record button: Finish calibration                                                                                                                                                                    |

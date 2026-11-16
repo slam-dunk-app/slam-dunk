@@ -47,6 +47,8 @@ import ch.vamr.core.calibrationHint
 import ch.vamr.core.calibrationValues
 import ch.vamr.core.chosenCalibration
 import ch.vamr.core.imuUsable
+import ch.vamr.core.ownValues
+import ch.vamr.core.ownValuesDetail
 import ch.vamr.core.resultSummary
 import ch.vamr.core.tokens.Tokens
 import ch.vamr.recorder.calibration.Coverage
@@ -67,9 +69,13 @@ fun CalibrationChoice(s: AppState, wallNow: Long, actions: PageActions, reducedM
     // Null stands for the phone's own values.
     Rows(listOf<Calibration?>(null) + s.calibrations) { c ->
         if (c == null) {
-            val own = s.measurements.camera.ownCalibration
-            Choice(Text.OWN_VALUES, if (own) Text.OWN_VALUES_DETAIL else Text.NO_OWN_VALUES, chosen == null, dimmed = !own, onDelete = null) {
-                actions.send(Event.ChooseCalibration(null))
+            val own = s.measurements.camera.own
+            Column {
+                Choice(Text.OWN_VALUES, ownValuesDetail(own), chosen == null, dimmed = own.intrinsics == null, onDelete = null) {
+                    actions.send(Event.ChooseCalibration(null))
+                }
+                // Chosen, they show what the phone reports, and what it doesn't.
+                if (chosen == null && ownValues(own).isNotEmpty()) Facts(ownValues(own), Modifier.padding(bottom = Tokens.space.page.rowGap.dp))
             }
         } else {
             Column {

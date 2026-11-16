@@ -15,7 +15,16 @@
         "fps": 30,
         "focusLocked": true,
         "stabilisationOff": true,
-        "ownCalibration": true
+        "own": {
+          "intrinsics": [347.5, 347.4, 512, 384.2],
+          "distortion": [0.0137, -0.0239, 0, 0.0007],
+          "transform": [
+            [0, -1, 0, 0],
+            [-1, 0, 0, 0],
+            [0, 0, -1, 0],
+            [0, 0, 0, 1]
+          ]
+        }
       },
       "imu": { "available": true, "rateHz": 200, "onCameraClock": true },
       "gps": { "accuracyM": 4, "intervalS": 1 },

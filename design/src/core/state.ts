@@ -68,8 +68,8 @@ export interface Measurements {
     readonly focusLocked: boolean;
     /** False if the phone can't turn the lens's optical stabilisation off. */
     readonly stabilisationOff: boolean;
-    /** The phone reports intrinsics of its own for this lens. */
-    readonly ownCalibration: boolean;
+    /** What the phone itself reports about this lens. */
+    readonly own: OwnValues;
   };
   /**
    * `onCameraClock`: the IMU's timestamps are on the camera's clock, or the recorder can convert
@@ -86,6 +86,16 @@ export interface Measurements {
   readonly freeBytes: number;
   /** Bytes written per second of recording. */
   readonly dataRate: number;
+}
+
+/** What the phone itself reports about the lens that records; each part null if it reports none. */
+export interface OwnValues {
+  /** fx, fy, cx, cy, in pixels. Without them a recording needs a calibration. */
+  readonly intrinsics: readonly number[] | null;
+  /** In the radtan model. */
+  readonly distortion: readonly number[] | null;
+  /** T_imu_camera, 4 × 4 by rows. */
+  readonly transform: readonly (readonly number[])[] | null;
 }
 
 /** How the camera sits to the IMU, as a calibration found it. */

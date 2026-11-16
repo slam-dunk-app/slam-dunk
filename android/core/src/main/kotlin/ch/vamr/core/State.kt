@@ -85,9 +85,13 @@ data class Measurements(
         val focusLocked: Boolean = true,
         /** False if the phone can't turn the lens's optical stabilisation off. */
         val stabilisationOff: Boolean = true,
-        /** The phone reports intrinsics of its own for this lens. */
-        val ownCalibration: Boolean = true,
-    )
+        /** What the phone itself reports about this lens. */
+        val own: OwnValues = OwnValues(),
+    ) {
+        /** The phone reports intrinsics of its own for this lens: without them a recording needs a calibration. */
+        val ownCalibration: Boolean
+            get() = own.intrinsics != null
+    }
 
     data class Imu(
         val available: Boolean = true,
@@ -99,6 +103,16 @@ data class Measurements(
     /** [accuracyM] is null until the first fix. */
     data class Gps(val accuracyM: Double? = null, val intervalS: Int = 1)
 }
+
+/** What the phone itself reports about the lens that records; each part null if it reports none. */
+data class OwnValues(
+    /** fx, fy, cx, cy, in pixels. */
+    val intrinsics: List<Double>? = null,
+    /** In the radtan model. */
+    val distortion: List<Double>? = null,
+    /** T_imu_camera, 4 × 4 by rows. */
+    val transform: List<List<Double>>? = null,
+)
 
 /** How the camera sits to the IMU, as a calibration found it. */
 data class ImuValues(

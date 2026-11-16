@@ -190,6 +190,7 @@ object Text {
     const val OWN_VALUES = "Phone's own values"
     const val OWN_VALUES_DETAIL = "As the phone reports them"
     const val NO_OWN_VALUES = "This phone reports none"
+    const val NO_OWN_INTRINSICS = "This phone reports no intrinsics"
     const val NEW_CALIBRATION = "Calibrate"
     const val IMPORT = "Import"
     const val DELETE_CALIBRATION = "Delete calibration"
@@ -243,28 +244,36 @@ fun calibrationDetail(c: Calibration, nowMs: Long, zone: ZoneId = ZoneId.systemD
 
 private fun fixed(value: Double, decimals: Int) = "%.${decimals}f".format(java.util.Locale.ROOT, value)
 
+private fun lensLines(intrinsics: List<Double>): List<String> {
+    val (fx, fy, cx, cy) = intrinsics
+    return listOf("Focal length: ${fixed(fx, 1)} × ${fixed(fy, 1)} px", "Optical centre: ${fixed(cx, 1)}, ${fixed(cy, 1)} px")
+}
+
+private fun distortionLine(values: List<Double>) = "Distortion: ${values.joinToString(", ") { fixed(it, 4) }}"
+
 /**
- * What a calibration found, a line each: the lens, then how the camera sits to the IMU. The
- * camera's axes are named by the IMU's they lie along, with how far they are off them: camera
+ * The camera's axes, named by the IMU's they lie along, with how far they are off them: camera
  * and IMU are both mounted square to the phone, so a calibration that isn't nearly square is wrong.
  */
-fun calibrationValues(v: CalibrationValues): List<String> {
-    val (fx, fy, cx, cy) = v.intrinsics
-    val lens = listOf(
-        "Lens model: ${if (v.model == "equidistant") "fisheye (equidistant)" else "standard (radtan)"}",
-        "Focal length: ${fixed(fx, 1)} × ${fixed(fy, 1)} px",
-        "Optical centre: ${fixed(cx, 1)}, ${fixed(cy, 1)} px",
-        "Distortion: ${v.distortion.joinToString(", ") { fixed(it, 4) }}",
-        if (v.testViews > 0) "Views: ${v.views - v.testViews} to calibrate, ${v.testViews} to test" else "Views: ${v.views}",
-    ) + listOfNotNull(v.fitErrorPx?.takeIf { v.testViews > 0 }?.let { "Fit to the views calibrated with: ${formatError(it)}" })
-    val imu = v.imu ?: return lens
+private fun axesLine(transform: List<List<Double>>): String {
     // Column c of the rotation is the camera's axis c in the IMU's frame.
-    val along = (0 until 3).map { c -> (0 until 3).maxBy { r -> kotlin.math.abs(imu.transform[r][c]) } }
-    val axes = (0 until 3).joinToString(", ") { c -> "${"xyz"[c]} = ${if (imu.transform[along[c]][c] < 0) "-" else ""}${"xyz"[along[c]]}" }
-    val square = (0 until 3).sumOf { c -> kotlin.math.abs(imu.transform[along[c]][c]) }
+    val along = (0 until 3).map { c -> (0 until 3).maxBy { r -> kotlin.math.abs(transform[r][c]) } }
+    val axes = (0 until 3).joinToString(", ") { c -> "${"xyz"[c]} = ${if (transform[along[c]][c] < 0) "-" else ""}${"xyz"[along[c]]}" }
+    val square = (0 until 3).sumOf { c -> kotlin.math.abs(transform[along[c]][c]) }
     val off = Math.toDegrees(kotlin.math.acos(((square - 1) / 2).coerceIn(-1.0, 1.0)))
+    return "Camera axes along the IMU's: $axes (${fixed(off, 1)}° off)"
+}
+
+/** What a calibration found, a line each: the lens, then how the camera sits to the IMU. */
+fun calibrationValues(v: CalibrationValues): List<String> {
+    val lens = listOf("Lens model: ${if (v.model == "equidistant") "fisheye (equidistant)" else "standard (radtan)"}") +
+        lensLines(v.intrinsics) +
+        distortionLine(v.distortion) +
+        (if (v.testViews > 0) "Views: ${v.views - v.testViews} to calibrate, ${v.testViews} to test" else "Views: ${v.views}") +
+        listOfNotNull(v.fitErrorPx?.takeIf { v.testViews > 0 }?.let { "Fit to the views calibrated with: ${formatError(it)}" })
+    val imu = v.imu ?: return lens
     return lens + listOfNotNull(
-        "Camera axes along the IMU's: $axes (${fixed(off, 1)}° off)",
+        axesLine(imu.transform),
         if (imu.distanceMeasured) {
             "Camera from IMU: ${(0 until 3).joinToString(", ") { fixed(imu.transform[it][3] * 100, 1) }} cm"
         } else {
@@ -273,6 +282,23 @@ fun calibrationValues(v: CalibrationValues): List<String> {
         "Time offset: ${fixed(imu.timeOffsetMs, 1)} ms",
         imu.squareM?.let { "Board squares: ${fixed(it * 100, 1)} cm" },
     )
+}
+
+/** What the phone itself reports, a line each; what it doesn't report is named too. Nothing if it reports nothing. */
+fun ownValues(o: OwnValues): List<String> =
+    if (o == OwnValues()) {
+        emptyList()
+    } else {
+        (o.intrinsics?.let(::lensLines) ?: listOf("Intrinsics: not reported")) +
+            (o.distortion?.let(::distortionLine) ?: "Distortion: not reported") +
+            (o.transform?.let(::axesLine) ?: "Camera to IMU: not reported")
+    }
+
+/** Below "Phone's own values" on the settings page: whether recordings can do with them. */
+fun ownValuesDetail(o: OwnValues): String = when {
+    o.intrinsics != null -> Text.OWN_VALUES_DETAIL
+    o == OwnValues() -> Text.NO_OWN_VALUES
+    else -> Text.NO_OWN_INTRINSICS
 }
 
 /** In place of the timer: "12 / 30", the views taken; then "00:14", how long to keep moving. */

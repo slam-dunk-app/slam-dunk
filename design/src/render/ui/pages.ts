@@ -8,6 +8,8 @@ import {
   calibrationSteps,
   calibrationValues,
   issues,
+  ownValues,
+  ownValuesDetail,
   resultSummary,
   rows,
   SETTINGS,
@@ -233,13 +235,19 @@ function calibrationChoice(s: AppState, ctx: PageContext): HTMLElement[] {
           icon("delete", T.size.icon.action, T.size.icon.dropStroke),
         ),
     );
-  const own = s.measurements.camera.ownCalibration;
+  const own = s.measurements.camera.own;
   return [
     h("h3", { class: "section" }, TEXT.calibration),
     h(
       "div",
       { class: "rows", role: "radiogroup", "aria-label": TEXT.calibration },
-      choice(null, TEXT.ownValues, own ? TEXT.ownValuesDetail : TEXT.noOwnValues, !own),
+      h(
+        "div",
+        {},
+        choice(null, TEXT.ownValues, ownValuesDetail(own), !own.intrinsics),
+        // Chosen, they show what the phone reports, and what it doesn't.
+        chosen === null && ownValues(own).length > 0 && facts(ownValues(own)),
+      ),
       ...s.calibrations.map((c) =>
         h(
           "div",

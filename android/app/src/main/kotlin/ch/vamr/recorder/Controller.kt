@@ -32,6 +32,7 @@ import ch.vamr.core.Context as StateContext
 import ch.vamr.core.Event
 import ch.vamr.core.LocationAccess
 import ch.vamr.core.Measurements
+import ch.vamr.core.OwnValues
 import ch.vamr.core.Permissions
 import ch.vamr.core.Settings as AppSettings
 import ch.vamr.core.Timing
@@ -670,7 +671,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 fps = CameraChoice.FPS,
                 focusLocked = true,
                 stabilisationOff = c == null || !c.hasOis || c.canDisableOis,
-                ownCalibration = c == null || deviceParameters?.intrinsics != null,
+                own = deviceParameters?.let { OwnValues(it.intrinsics, it.distortion?.values, it.tImuCamera) } ?: OwnValues(),
             ),
             imu = Measurements.Imu(
                 available = imu.available,

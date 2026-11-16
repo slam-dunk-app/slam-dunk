@@ -7,6 +7,8 @@ import {
   calibrationHint,
   calibrationValues,
   issues,
+  ownValues,
+  ownValuesDetail,
   overall,
   resultSummary,
   TEXT,
@@ -27,6 +29,7 @@ import {
   type CalibrationResult,
   type CalibrationValues,
   type ImuValues,
+  type OwnValues,
 } from "./state.ts";
 import { run, state } from "./test-support.ts";
 
@@ -304,6 +307,35 @@ describe("saved calibrations", () => {
   });
 });
 
+const NOTHING: OwnValues = { intrinsics: null, distortion: null, transform: null };
+
+describe("what the phone itself reports", () => {
+  it("is shown, and what it doesn't report is named", () => {
+    const all: OwnValues = {
+      intrinsics: [347.5, 347.4, 512, 384.2],
+      distortion: [0.0137, -0.0239, 0, 0.0007],
+      transform: imu.transform,
+    };
+    expect(ownValuesDetail(all)).toBe("As the phone reports them");
+    expect(ownValues(all)).toEqual([
+      "Focal length: 347.5 × 347.4 px",
+      "Optical centre: 512.0, 384.2 px",
+      "Distortion: 0.0137, -0.0239, 0.0000, 0.0007",
+      "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
+    ]);
+    // A phone that says how the camera sits to the IMU, and nothing of the lens.
+    const turned: OwnValues = { ...NOTHING, transform: imu.transform };
+    expect(ownValuesDetail(turned)).toBe("This phone reports no intrinsics");
+    expect(ownValues(turned)).toEqual([
+      "Intrinsics: not reported",
+      "Distortion: not reported",
+      "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
+    ]);
+    expect(ownValuesDetail(NOTHING)).toBe("This phone reports none");
+    expect(ownValues(NOTHING)).toEqual([]);
+  });
+});
+
 describe("a camera without values of its own", () => {
   const problem = (s: AppState) => issues(s).find((i) => i.title === "Camera not calibrated");
 
@@ -312,7 +344,7 @@ describe("a camera without values of its own", () => {
     const m = state().measurements;
     let s: AppState = {
       ...withCalibrations([desk]),
-      measurements: { ...m, camera: { ...m.camera, ownCalibration: false } },
+      measurements: { ...m, camera: { ...m.camera, own: NOTHING } },
     };
     expect(problem(s)?.level).toBe("warning");
     expect(overall(s)).toBe("warning");

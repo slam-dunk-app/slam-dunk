@@ -38,7 +38,9 @@ class CalibrationTest {
     /** All views are in and the phone is moved about, since 400. */
     private fun moving() = run(collecting(CALIBRATION_VIEWS - 1, state()), 400 to progress(CALIBRATION_VIEWS))
 
-    private fun uncalibrated() = state().let { it.copy(measurements = it.measurements.copy(camera = it.measurements.camera.copy(ownCalibration = false))) }
+    private fun reporting(own: OwnValues) = state().let { it.copy(measurements = it.measurements.copy(camera = it.measurements.camera.copy(own = own))) }
+
+    private fun uncalibrated() = reporting(OwnValues())
 
     @Test
     fun `the calibration page opens from the settings page only`() {
@@ -315,5 +317,27 @@ class CalibrationTest {
     @Test
     fun `a saved calibration says if it knows the IMU`() {
         assertEquals("Today, 14:59 · 0.31 px · with IMU", calibrationDetail(desk.copy(createdAt = TestSupport.scenarios.nowMs - 60_000, values = lens.copy(imu = imu)), TestSupport.scenarios.nowMs, TestSupport.zone))
+    }
+
+    @Test
+    fun `what the phone itself reports is shown, and what it doesn't is named`() {
+        val all = OwnValues(listOf(347.5, 347.4, 512.0, 384.2), listOf(0.0137, -0.0239, 0.0, 0.0007), imu.transform)
+        assertEquals("As the phone reports them", ownValuesDetail(all))
+        assertEquals(
+            listOf(
+                "Focal length: 347.5 × 347.4 px",
+                "Optical centre: 512.0, 384.2 px",
+                "Distortion: 0.0137, -0.0239, 0.0000, 0.0007",
+                "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
+            ),
+            ownValues(all),
+        )
+        // A phone that says how the camera sits to the IMU, and nothing of the lens.
+        val turned = OwnValues(transform = imu.transform)
+        assertEquals("This phone reports no intrinsics", ownValuesDetail(turned))
+        assertEquals(listOf("Intrinsics: not reported", "Distortion: not reported", "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)"), ownValues(turned))
+        assertTrue(issues(reporting(turned)).any { it.title == "Camera not calibrated" }, "without intrinsics a recording needs a calibration")
+        assertEquals("This phone reports none", ownValuesDetail(OwnValues()))
+        assertEquals(emptyList(), ownValues(OwnValues()))
     }
 }

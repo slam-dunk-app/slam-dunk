@@ -2,6 +2,7 @@ package ch.vamr.core
 
 import java.time.OffsetDateTime
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
@@ -82,7 +83,7 @@ class Scenarios(text: String) {
         val i = m.obj("imu")
         val g = m.obj("gps")
         measurements = Measurements(
-            Measurements.Camera(c.str("lens"), c.num("height").toInt(), c.num("fps").toInt(), c.bool("focusLocked"), c.bool("stabilisationOff"), c.bool("ownCalibration")),
+            Measurements.Camera(c.str("lens"), c.num("height").toInt(), c.num("fps").toInt(), c.bool("focusLocked"), c.bool("stabilisationOff"), own(c.obj("own"))),
             Measurements.Imu(i.bool("available"), i.num("rateHz").toInt(), i.bool("onCameraClock")),
             Measurements.Gps(g["accuracyM"]?.jsonPrimitive?.let { if (it.isString || it.content == "null") null else it.double }, g.num("intervalS").toInt()),
             m.getValue("freeBytes").jsonPrimitive.long,
@@ -179,6 +180,11 @@ class Scenarios(text: String) {
         }
         val at = if (video) o.num("duration") else o["at"]?.jsonPrimitive?.double ?: SETTLE
         return Scenario(o.str("name"), o.str("description"), spec, actions, at, video)
+    }
+
+    private fun own(o: JsonObject): OwnValues {
+        fun numbers(key: String) = (o[key] as? JsonArray)?.map { it.jsonPrimitive.double }
+        return OwnValues(numbers("intrinsics"), numbers("distortion"), (o["transform"] as? JsonArray)?.map { row -> row.jsonArray.map { it.jsonPrimitive.double } })
     }
 
     private fun values(o: JsonObject): CalibrationValues {

@@ -61,8 +61,11 @@ describe("calibration", () => {
     expect(actions(el).some((a) => a?.startsWith("delete-calibration:"))).toBe(false);
   });
 
-  it("shows what the chosen calibration found, and only that one's", () => {
-    expect(render("settings").querySelector(".facts")).toBeNull();
+  it("shows what the chosen one found or reports, and only that one's", () => {
+    // Nothing chosen: the phone's own values.
+    const own = render("settings").querySelectorAll(".facts");
+    expect(own).toHaveLength(1);
+    expect(own[0]?.textContent).toContain("Focal length: 347.5 × 347.4 px");
     const facts = render("settings", { calibration: 0 }).querySelectorAll(".facts");
     expect(facts).toHaveLength(1);
     expect(facts[0]?.textContent).toContain("Focal length: 358.2 × 357.9 px");

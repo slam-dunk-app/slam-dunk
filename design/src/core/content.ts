@@ -14,6 +14,7 @@ import {
   type CalibrationValues,
   type Level,
   type Measurements,
+  type OwnValues,
   type Recording,
   type Sensor,
 } from "./state.ts";
@@ -85,7 +86,7 @@ export function issues(s: AppState): Issue[] {
       card: null,
     });
   }
-  if (p.camera === "granted" && !m.camera.ownCalibration && !chosenCalibration(s)) {
+  if (p.camera === "granted" && !m.camera.own.intrinsics && !chosenCalibration(s)) {
     list.push({
       id: "camera",
       level: "warning",
@@ -334,28 +335,23 @@ export const formatError = (px: number): string => `${px.toFixed(2)} px`;
 export const calibrationDetail = (c: Calibration, now: number): string =>
   `${formatWhen(c.createdAt, now)} · ${formatError(c.errorPx)}${c.values.imu ? " · with IMU" : ""}`;
 
-/**
- * What a calibration found, a line each: the lens, then how the camera sits to the IMU. The
- * camera's axes are named by the IMU's they lie along, with how far they are off them: camera
- * and IMU are both mounted square to the phone, so a calibration that isn't nearly square is wrong.
- */
-export function calibrationValues(v: CalibrationValues): string[] {
-  const [fx = 0, fy = 0, cx = 0, cy = 0] = v.intrinsics;
-  const lens = [
-    `Lens model: ${v.model === "equidistant" ? "fisheye (equidistant)" : "standard (radtan)"}`,
+function lensLines(intrinsics: readonly number[]): string[] {
+  const [fx = 0, fy = 0, cx = 0, cy = 0] = intrinsics;
+  return [
     `Focal length: ${fx.toFixed(1)} × ${fy.toFixed(1)} px`,
     `Optical centre: ${cx.toFixed(1)}, ${cy.toFixed(1)} px`,
-    `Distortion: ${v.distortion.map((d) => d.toFixed(4)).join(", ")}`,
-    v.testViews > 0
-      ? `Views: ${v.views - v.testViews} to calibrate, ${v.testViews} to test`
-      : `Views: ${v.views}`,
   ];
-  if (v.testViews > 0 && v.fitErrorPx !== null) {
-    lens.push(`Fit to the views calibrated with: ${formatError(v.fitErrorPx)}`);
-  }
-  const imu = v.imu;
-  if (!imu) return lens;
-  const at = (row: number, column: number) => imu.transform[row]?.[column] ?? 0;
+}
+
+const distortionLine = (values: readonly number[]): string =>
+  `Distortion: ${values.map((d) => d.toFixed(4)).join(", ")}`;
+
+/**
+ * The camera's axes, named by the IMU's they lie along, with how far they are off them: camera
+ * and IMU are both mounted square to the phone, so a calibration that isn't nearly square is wrong.
+ */
+function axesLine(transform: readonly (readonly number[])[]): string {
+  const at = (row: number, column: number) => transform[row]?.[column] ?? 0;
   const xyz = ["x", "y", "z"] as const;
   // Column c of the rotation is the camera's axis c in the IMU's frame.
   const along = xyz.map((_, c) =>
@@ -367,15 +363,52 @@ export function calibrationValues(v: CalibrationValues): string[] {
   });
   const square = along.reduce((sum, r, c) => sum + Math.abs(at(r, c)), 0);
   const off = (Math.acos(Math.min(1, Math.max(-1, (square - 1) / 2))) * 180) / Math.PI;
-  lens.push(
-    `Camera axes along the IMU's: ${axes.join(", ")} (${off.toFixed(1)}° off)`,
+  return `Camera axes along the IMU's: ${axes.join(", ")} (${off.toFixed(1)}° off)`;
+}
+
+/** What a calibration found, a line each: the lens, then how the camera sits to the IMU. */
+export function calibrationValues(v: CalibrationValues): string[] {
+  const lines = [
+    `Lens model: ${v.model === "equidistant" ? "fisheye (equidistant)" : "standard (radtan)"}`,
+    ...lensLines(v.intrinsics),
+    distortionLine(v.distortion),
+    v.testViews > 0
+      ? `Views: ${v.views - v.testViews} to calibrate, ${v.testViews} to test`
+      : `Views: ${v.views}`,
+  ];
+  if (v.testViews > 0 && v.fitErrorPx !== null) {
+    lines.push(`Fit to the views calibrated with: ${formatError(v.fitErrorPx)}`);
+  }
+  const imu = v.imu;
+  if (!imu) return lines;
+  const at = (row: number, column: number) => imu.transform[row]?.[column] ?? 0;
+  lines.push(
+    axesLine(imu.transform),
     imu.distanceMeasured
       ? `Camera from IMU: ${[0, 1, 2].map((r) => (at(r, 3) * 100).toFixed(1)).join(", ")} cm`
       : "Camera from IMU: distance not found – shift the phone further, to and fro",
     `Time offset: ${imu.timeOffsetMs.toFixed(1)} ms`,
   );
-  if (imu.squareM !== null) lens.push(`Board squares: ${(imu.squareM * 100).toFixed(1)} cm`);
-  return lens;
+  if (imu.squareM !== null) lines.push(`Board squares: ${(imu.squareM * 100).toFixed(1)} cm`);
+  return lines;
+}
+
+const reportsNothing = (o: OwnValues): boolean => !o.intrinsics && !o.distortion && !o.transform;
+
+/** What the phone itself reports, a line each; what it doesn't report is named too. Nothing if it reports nothing. */
+export function ownValues(o: OwnValues): string[] {
+  if (reportsNothing(o)) return [];
+  return [
+    ...(o.intrinsics ? lensLines(o.intrinsics) : ["Intrinsics: not reported"]),
+    o.distortion ? distortionLine(o.distortion) : "Distortion: not reported",
+    o.transform ? axesLine(o.transform) : "Camera to IMU: not reported",
+  ];
+}
+
+/** Below "Phone's own values" on the settings page: whether recordings can do with them. */
+export function ownValuesDetail(o: OwnValues): string {
+  if (o.intrinsics) return TEXT.ownValuesDetail;
+  return reportsNothing(o) ? TEXT.noOwnValues : TEXT.noOwnIntrinsics;
 }
 
 /** In place of the timer: "12 / 30", the views taken; then "00:14", how long to keep moving. */
@@ -453,6 +486,7 @@ export const TEXT = {
   ownValues: "Phone's own values",
   ownValuesDetail: "As the phone reports them",
   noOwnValues: "This phone reports none",
+  noOwnIntrinsics: "This phone reports no intrinsics",
   newCalibration: "Calibrate",
   import: "Import",
   deleteCalibration: "Delete calibration",
