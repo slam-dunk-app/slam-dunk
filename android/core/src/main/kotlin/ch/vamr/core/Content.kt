@@ -196,11 +196,12 @@ object Text {
     const val DELETE_CALIBRATION_QUESTION = "Delete this calibration? Recordings made with it keep their values."
     const val KEEP = "Keep"
     val calibrationSteps = listOf(
-        "Print the board and fix it flat on a table or a wall.",
-        "Start, then show the board from many sides: near and far, tilted, and in every part of the picture, its edges too.",
-        "Hold still for each view. The app takes $CALIBRATION_VIEWS on its own.",
-        "Then keep moving for ${(CALIBRATION_MOTION_MS / 1000).toInt()} seconds: turn and shift the phone briskly, the board in view. " +
-            "That tells how the camera sits to the motion sensors.",
+        "Print the board. Tape it flat to a table or a wall.",
+        "Tap Start. Hold the phone about 30 cm from the board.",
+        "Hold still until the count goes up. Then move to a new spot.",
+        "Repeat $CALIBRATION_VIEWS times: near, far, tilted, and with the board at the picture's edges.",
+        "When the countdown starts, keep moving for ${(CALIBRATION_MOTION_MS / 1000).toInt()} seconds: turn and shift the phone, board in view.",
+        "Name the calibration and tap Save.",
     )
     const val PRINT_BOARD = "Print board"
     const val BOARD_PRINT_NAME = "VAMR calibration board"
@@ -231,7 +232,41 @@ fun formatError(px: Double): String = "%.2f px".format(java.util.Locale.ROOT, px
 
 /** "Today, 14:32 · 0.31 px · with IMU": a saved calibration, on the settings page. */
 fun calibrationDetail(c: Calibration, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-    "${formatWhen(c.createdAt, nowMs, zone)} · ${formatError(c.errorPx)}${if (c.withImu) " · with IMU" else ""}"
+    "${formatWhen(c.createdAt, nowMs, zone)} · ${formatError(c.errorPx)}${if (c.values.imu != null) " · with IMU" else ""}"
+
+private fun fixed(value: Double, decimals: Int) = "%.${decimals}f".format(java.util.Locale.ROOT, value)
+
+/**
+ * What a calibration found, a line each: the lens, then how the camera sits to the IMU. The
+ * camera's axes are named by the IMU's they lie along, with how far they are off them: camera
+ * and IMU are both mounted square to the phone, so a calibration that isn't nearly square is wrong.
+ */
+fun calibrationValues(v: CalibrationValues): List<String> {
+    val (fx, fy, cx, cy) = v.intrinsics
+    val lens = listOf(
+        "Lens model: ${if (v.model == "equidistant") "fisheye (equidistant)" else "standard (radtan)"}",
+        "Focal length: ${fixed(fx, 1)} × ${fixed(fy, 1)} px",
+        "Optical centre: ${fixed(cx, 1)}, ${fixed(cy, 1)} px",
+        "Distortion: ${v.distortion.joinToString(", ") { fixed(it, 4) }}",
+        "Views: ${v.views}",
+    )
+    val imu = v.imu ?: return lens
+    // Column c of the rotation is the camera's axis c in the IMU's frame.
+    val along = (0 until 3).map { c -> (0 until 3).maxBy { r -> kotlin.math.abs(imu.transform[r][c]) } }
+    val axes = (0 until 3).joinToString(", ") { c -> "${"xyz"[c]} = ${if (imu.transform[along[c]][c] < 0) "-" else ""}${"xyz"[along[c]]}" }
+    val square = (0 until 3).sumOf { c -> kotlin.math.abs(imu.transform[along[c]][c]) }
+    val off = Math.toDegrees(kotlin.math.acos(((square - 1) / 2).coerceIn(-1.0, 1.0)))
+    return lens + listOfNotNull(
+        "Camera axes along the IMU's: $axes (${fixed(off, 1)}° off)",
+        if (imu.distanceMeasured) {
+            "Camera from IMU: ${(0 until 3).joinToString(", ") { fixed(imu.transform[it][3] * 100, 1) }} cm"
+        } else {
+            "Camera from IMU: distance not found – move more briskly"
+        },
+        "Time offset: ${fixed(imu.timeOffsetMs, 1)} ms",
+        imu.squareM?.let { "Board squares: ${fixed(it * 100, 1)} cm" },
+    )
+}
 
 /** In place of the timer: "12 / 30", the views taken; then "00:14", how long to keep moving. */
 fun calibrationCount(c: Calibrating, now: Double): String =
@@ -256,12 +291,9 @@ fun resultSummary(r: CalibrationResult): Pair<String, List<String>> {
         r.errorPx < USABLE_ERROR_PX -> "Usable calibration"
         else -> "Poor calibration – better try again"
     }
-    val own = r.ownErrorPx?.let { "The phone's own values: ${formatError(it)}" }
-    val imu = r.imu?.let {
-        val offset = "time offset ${jsRound(it.timeOffsetMs)} ms"
-        if (it.distanceMeasured) "Camera to IMU: rotation, distance, $offset" else "Camera to IMU: rotation, $offset; too little motion for the distance"
-    } ?: "Camera to IMU: not found – too little motion".takeIf { r.moved }
-    return verdict to listOfNotNull("Error: ${formatError(r.errorPx)}", own, imu)
+    val own = r.ownErrorPx?.let { "With the phone's own values: ${formatError(it)}" }
+    val noImu = "Camera to IMU: not found – turn the phone more".takeIf { r.moved && r.values.imu == null }
+    return verdict to listOfNotNull("Accuracy: ${formatError(r.errorPx)} (below $GOOD_ERROR_PX is good)", own) + calibrationValues(r.values) + listOfNotNull(noImu)
 }
 
 fun recordingsSummary(list: List<Recording>): String {

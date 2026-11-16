@@ -148,12 +148,11 @@ export class Screen {
     );
     this.#drops.shutter.append(this.#disc, this.#timer);
     this.#hintText = h("b", {});
-    this.#coverage = h("div", { class: "coverage-map", "aria-hidden": "true" });
+    this.#coverage = h("div", { class: "coverage", "aria-hidden": "true", hidden: true });
     this.#hint = h(
       "div",
       { class: "calibration-hint", role: "status", "aria-live": "polite", hidden: true },
       this.#hintText,
-      this.#coverage,
     );
 
     this.#cardBadge = h("span", {});
@@ -180,6 +179,7 @@ export class Screen {
       { class: "screen" },
       this.canvas,
       this.#message,
+      this.#coverage,
       this.#hint,
       this.#page,
       this.#drops.status,
@@ -276,12 +276,14 @@ export class Screen {
   }
 
   /**
-   * While views are collected: what to do next, and the coverage map. The mock has no camera to
-   * see a board with, so each view puts the board's corners somewhere made up.
+   * While calibrating: what to do next, and a dot on every corner of the board in the views
+   * taken, over the feed. The mock has no camera to see a board with, so each view puts the
+   * board's corners somewhere made up.
    */
   #renderCalibrating(s: AppState): void {
     const c = s.calibrating;
     this.#hint.hidden = !c;
+    this.#coverage.hidden = !c;
     if (!c) {
       this.#coverage.replaceChildren();
       return;
@@ -440,6 +442,16 @@ export class Screen {
   }
 
   /** The fallback's feed: placed like the glass would place it, frosted by CSS filters. */
+  /** Where the feed lies on screen: the board's corners are drawn over it. */
+  placeFeed(rect: Rect): void {
+    Object.assign(this.#coverage.style, {
+      left: `${rect.x}px`,
+      top: `${rect.y}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+    });
+  }
+
   fallbackFrame(feed: { url: string; rect: Rect } | null, backdrop: Backdrop): void {
     const img = this.#fallbackFeed;
     if (!img) return;

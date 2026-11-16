@@ -5,6 +5,7 @@ import {
   calibrationCount,
   calibrationDetail,
   calibrationHint,
+  calibrationValues,
   issues,
   overall,
   resultSummary,
@@ -24,18 +25,39 @@ import {
   type BoardSight,
   type Calibration,
   type CalibrationResult,
+  type CalibrationValues,
+  type ImuValues,
 } from "./state.ts";
 import { run, state } from "./test-support.ts";
 
+const lens: CalibrationValues = {
+  model: "equidistant",
+  intrinsics: [358.21, 357.9, 511.62, 383.12],
+  distortion: [0.012, -0.0041, 0.0013, -0.0002],
+  views: 30,
+  imu: null,
+};
+// Nearly an exchange of axes, as a camera and an IMU mounted square to the phone give it: 0.3° off.
+const imu: ImuValues = {
+  transform: [
+    [0.002, -0.99999, -0.004, 0.0118],
+    [-0.99999, -0.002, -0.001, -0.0342],
+    [0.001, 0.004, -0.99999, 0.0021],
+    [0, 0, 0, 1],
+  ],
+  timeOffsetMs: 3.14,
+  distanceMeasured: true,
+  squareM: 0.0351,
+};
 const desk: Calibration = {
   id: "desk",
   name: "Desk",
   createdAt: 1000,
   errorPx: 0.31,
-  withImu: false,
+  values: lens,
 };
 const wall: Calibration = { ...desk, id: "wall", name: "Wall", createdAt: 2000, errorPx: 0.62 };
-const result: CalibrationResult = { errorPx: 0.4, ownErrorPx: null, imu: null, moved: false };
+const result: CalibrationResult = { errorPx: 0.4, ownErrorPx: null, values: lens, moved: false };
 
 /** A phone without an IMU that could be used: the calibration is of the camera alone. */
 const cameraOnly = (): AppState => {
@@ -141,7 +163,7 @@ describe("collecting views", () => {
   });
 
   it("is given up by back, by leaving the app and by losing the camera", () => {
-    const s = collecting(20);
+    const s = collecting(15);
     expect(handlesBack(s)).toBe(true);
     expect(run(s, [[400, { type: "back" }]]).calibrating).toBeNull();
     expect(run(s, [[400, { type: "appClosed" }]]).calibrating).toBeNull();
@@ -165,7 +187,7 @@ describe("collecting views", () => {
 
   it("counts the views in the pill and says what to do", () => {
     const c = collecting(12).calibrating;
-    expect(c && calibrationCount(c, 350)).toBe("12 / 30");
+    expect(c && calibrationCount(c, 350)).toBe("12 / 20");
     expect(c && calibrationHint(c)).toBe("Now another place or angle");
     const moving = run(collecting(12), [[400, progress(12, "moving")]]).calibrating;
     expect(moving && calibrationHint(moving)).toBe("Hold still");
@@ -230,9 +252,8 @@ describe("saved calibrations", () => {
 
   it("say if they know the IMU", () => {
     const now = Date.parse("2026-11-12T15:00:00+01:00");
-    expect(calibrationDetail({ ...desk, createdAt: now - 60_000, withImu: true }, now)).toMatch(
-      / · 0\.31 px · with IMU$/,
-    );
+    const withImu = { ...desk, createdAt: now - 60_000, values: { ...lens, imu } };
+    expect(calibrationDetail(withImu, now)).toMatch(/ · 0\.31 px · with IMU$/);
   });
 
   it("are chosen for recordings, or the phone's own values are", () => {
@@ -290,30 +311,52 @@ describe("a camera without values of its own", () => {
 });
 
 describe("a result", () => {
-  it("is judged by its error", () => {
+  it("is judged by its error and shows what was found", () => {
     expect(resultSummary({ ...result, errorPx: 0.31 })).toEqual({
       verdict: "Good calibration",
-      facts: ["Error: 0.31 px"],
+      facts: ["Accuracy: 0.31 px (below 0.5 is good)", ...calibrationValues(lens)],
     });
     expect(resultSummary({ ...result, errorPx: 0.7 }).verdict).toBe("Usable calibration");
-    expect(resultSummary({ ...result, errorPx: 1.8, ownErrorPx: 2.4 })).toEqual({
-      verdict: "Poor calibration – better try again",
-      facts: ["Error: 1.80 px", "The phone's own values: 2.40 px"],
-    });
+    const poor = resultSummary({ ...result, errorPx: 1.8, ownErrorPx: 2.4 });
+    expect(poor.verdict).toBe("Poor calibration – better try again");
+    expect(poor.facts.slice(0, 2)).toEqual([
+      "Accuracy: 1.80 px (below 0.5 is good)",
+      "With the phone's own values: 2.40 px",
+    ]);
   });
 
-  it("says what was found about the IMU", () => {
-    const imuLine = (r: CalibrationResult) =>
-      resultSummary(r).facts.find((f) => f.startsWith("Camera to IMU"));
-    expect(imuLine(result)).toBeUndefined();
-    expect(imuLine({ ...result, moved: true })).toBe(
-      "Camera to IMU: not found – too little motion",
+  it("says so if moving about told nothing of the IMU", () => {
+    const nothing = "Camera to IMU: not found – turn the phone more";
+    expect(resultSummary(result).facts).not.toContain(nothing);
+    expect(resultSummary({ ...result, moved: true }).facts.at(-1)).toBe(nothing);
+    const found = resultSummary({ ...result, moved: true, values: { ...lens, imu } });
+    expect(found.facts).not.toContain(nothing);
+  });
+});
+
+describe("a calibration's values", () => {
+  it("are shown a line each", () => {
+    expect(calibrationValues(lens)).toEqual([
+      "Lens model: fisheye (equidistant)",
+      "Focal length: 358.2 × 357.9 px",
+      "Optical centre: 511.6, 383.1 px",
+      "Distortion: 0.0120, -0.0041, 0.0013, -0.0002",
+      "Views: 30",
+    ]);
+    expect(calibrationValues({ ...lens, model: "radtan" })[0]).toBe(
+      "Lens model: standard (radtan)",
     );
-    expect(
-      imuLine({ ...result, moved: true, imu: { timeOffsetMs: 3.2, distanceMeasured: true } }),
-    ).toBe("Camera to IMU: rotation, distance, time offset 3 ms");
-    expect(
-      imuLine({ ...result, moved: true, imu: { timeOffsetMs: -12.4, distanceMeasured: false } }),
-    ).toBe("Camera to IMU: rotation, time offset -12 ms; too little motion for the distance");
+    expect(calibrationValues({ ...lens, imu }).slice(5)).toEqual([
+      "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
+      "Camera from IMU: 1.2, -3.4, 0.2 cm",
+      "Time offset: 3.1 ms",
+      "Board squares: 3.5 cm",
+    ]);
+    const noDistance = { ...imu, distanceMeasured: false, squareM: null };
+    expect(calibrationValues({ ...lens, imu: noDistance }).slice(5)).toEqual([
+      "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
+      "Camera from IMU: distance not found – move more briskly",
+      "Time offset: 3.1 ms",
+    ]);
   });
 });

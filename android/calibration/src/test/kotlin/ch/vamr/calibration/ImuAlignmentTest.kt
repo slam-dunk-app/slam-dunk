@@ -87,6 +87,7 @@ class ImuAlignmentTest {
         assertRotationFound(fit, 0.002)
         assertEquals(offsetS, fit.timeOffsetS, 0.0005)
         assertPlaceFound(fit, 0.002)
+        assertEquals(squareM, fit.squareM!!, 0.0005)
         assertEquals(listOf(0.0, 0.0, 0.0, 1.0), fit.tImuCamera[3])
     }
 
@@ -107,6 +108,7 @@ class ImuAlignmentTest {
         val fit = assertNotNull(ImuAlignment.align(poses(path, noise, blur = 20.0), samples(path, noise)))
         assertRotationFound(fit, 0.01)
         assertFalse(fit.distanceMeasured)
+        assertNull(fit.squareM)
         assertEquals(listOf(0.0, 0.0, 0.0), fit.tImuCamera.take(3).map { it[3] })
     }
 

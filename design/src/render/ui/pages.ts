@@ -5,6 +5,8 @@
 
 import {
   calibrationDetail,
+  calibrationSteps,
+  calibrationValues,
   issues,
   resultSummary,
   rows,
@@ -166,6 +168,10 @@ function settings(s: AppState, ctx: PageContext): HTMLElement {
   );
 }
 
+/** Lines of small print: what a calibration found. */
+const facts = (lines: readonly string[]) =>
+  h("div", { class: "facts" }, ...lines.map((line) => h("small", {}, line)));
+
 /** A glass pill with an icon, as the actions of an open recording. */
 const pill = (action: string, name: IconName, label: string, extra = "") =>
   h(
@@ -238,6 +244,8 @@ function calibrationChoice(s: AppState, ctx: PageContext): HTMLElement[] {
           "div",
           {},
           choice(c.id, c.name, calibrationDetail(c, ctx.wall())),
+          // The chosen calibration shows what it found.
+          c.id === chosen && facts(calibrationValues(c.values)),
           s.page?.selected === c.id &&
             h(
               "div",
@@ -271,7 +279,7 @@ function calibration(s: AppState, ctx: PageContext): HTMLElement {
       h(
         "ol",
         { class: "rows steps" },
-        ...TEXT.calibrationSteps.map((step, i) =>
+        ...calibrationSteps().map((step, i) =>
           h(
             "li",
             { class: "step" },
@@ -286,11 +294,12 @@ function calibration(s: AppState, ctx: PageContext): HTMLElement {
       ),
     );
   }
-  const { verdict, facts } = resultSummary(result);
+  const summary = resultSummary(result);
   return h(
     "div",
     {},
-    h("div", { class: "row-text" }, h("b", {}, verdict), ...facts.map((f) => h("small", {}, f))),
+    h("div", { class: "row-text" }, h("b", {}, summary.verdict)),
+    facts(summary.facts),
     h(
       "label",
       { class: "name" },

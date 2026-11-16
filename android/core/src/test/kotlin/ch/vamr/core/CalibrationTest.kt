@@ -10,9 +10,17 @@ import kotlin.test.assertTrue
 
 /** The rules of calibrating (design/behaviour.md, "Calibration"). */
 class CalibrationTest {
-    private val desk = Calibration("2026-11-12_10-00-00", "Desk", 1_000, 0.31)
-    private val wall = Calibration("2026-11-12_11-00-00", "Wall", 2_000, 0.62)
-    private val result = CalibrationResult(0.4, null)
+    private val lens = CalibrationValues("equidistant", listOf(358.21, 357.9, 511.62, 383.12), listOf(0.012, -0.0041, 0.0013, -0.0002), 30)
+    private val imu = ImuValues(
+        // Nearly an exchange of axes, as a camera and an IMU mounted square to the phone give it: 0.3° off.
+        listOf(listOf(0.002, -0.99999, -0.004, 0.0118), listOf(-0.99999, -0.002, -0.001, -0.0342), listOf(0.001, 0.004, -0.99999, 0.0021), listOf(0.0, 0.0, 0.0, 1.0)),
+        timeOffsetMs = 3.14,
+        distanceMeasured = true,
+        squareM = 0.0351,
+    )
+    private val desk = Calibration("2026-11-12_10-00-00", "Desk", 1_000, 0.31, lens)
+    private val wall = Calibration("2026-11-12_11-00-00", "Wall", 2_000, 0.62, lens)
+    private val result = CalibrationResult(0.4, null, lens)
 
     private fun progress(views: Int, sight: BoardSight = BoardSight.SEEN) = Event.CalibrationProgress(views, sight)
 
@@ -76,7 +84,7 @@ class CalibrationTest {
 
     @Test
     fun `back, leaving the app and losing the camera give it up`() {
-        val s = collecting(20)
+        val s = collecting(15)
         assertTrue(s.handlesBack())
         assertNull(run(s, 400 to Event.Back).calibrating)
         assertNull(run(s, 400 to Event.AppClosed).calibrating)
@@ -166,19 +174,48 @@ class CalibrationTest {
     @Test
     fun `while views are collected the pill counts them and a hint says what to do`() {
         val s = collecting(12)
-        assertEquals("12 / 30", calibrationCount(s.calibrating!!, 350.0))
+        assertEquals("12 / 20", calibrationCount(s.calibrating!!, 350.0))
         assertEquals("Now another place or angle", calibrationHint(s.calibrating!!))
         assertEquals("Hold still", calibrationHint(run(s, 400 to progress(12, BoardSight.MOVING)).calibrating!!))
         assertEquals("Working it out…", calibrationHint(run(s, 400 to progress(CALIBRATION_VIEWS)).calibrating!!))
     }
 
     @Test
-    fun `a result is judged by its error`() {
-        assertEquals("Good calibration" to listOf("Error: 0.31 px"), resultSummary(CalibrationResult(0.31, null)))
-        assertEquals("Usable calibration", resultSummary(CalibrationResult(0.7, null)).first)
+    fun `a result is judged by its error and shows what was found`() {
+        val (verdict, facts) = resultSummary(CalibrationResult(0.31, null, lens))
+        assertEquals("Good calibration", verdict)
+        assertEquals(listOf("Accuracy: 0.31 px (below 0.5 is good)") + calibrationValues(lens), facts)
+        assertEquals("Usable calibration", resultSummary(CalibrationResult(0.7, null, lens)).first)
+        val poor = resultSummary(CalibrationResult(1.8, 2.4, lens))
+        assertEquals("Poor calibration – better try again", poor.first)
+        assertEquals(listOf("Accuracy: 1.80 px (below 0.5 is good)", "With the phone's own values: 2.40 px"), poor.second.take(2))
+    }
+
+    @Test
+    fun `a calibration's values are shown a line each`() {
         assertEquals(
-            "Poor calibration – better try again" to listOf("Error: 1.80 px", "The phone's own values: 2.40 px"),
-            resultSummary(CalibrationResult(1.8, 2.4)),
+            listOf(
+                "Lens model: fisheye (equidistant)",
+                "Focal length: 358.2 × 357.9 px",
+                "Optical centre: 511.6, 383.1 px",
+                "Distortion: 0.0120, -0.0041, 0.0013, -0.0002",
+                "Views: 30",
+            ),
+            calibrationValues(lens),
+        )
+        assertEquals("Lens model: standard (radtan)", calibrationValues(lens.copy(model = "radtan")).first())
+        assertEquals(
+            listOf(
+                "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
+                "Camera from IMU: 1.2, -3.4, 0.2 cm",
+                "Time offset: 3.1 ms",
+                "Board squares: 3.5 cm",
+            ),
+            calibrationValues(lens.copy(imu = imu)).drop(5),
+        )
+        assertEquals(
+            listOf("Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)", "Camera from IMU: distance not found – move more briskly", "Time offset: 3.1 ms"),
+            calibrationValues(lens.copy(imu = imu.copy(distanceMeasured = false, squareM = null))).drop(5),
         )
     }
 
@@ -220,22 +257,15 @@ class CalibrationTest {
     }
 
     @Test
-    fun `a result says what was found about the IMU`() {
-        fun imuLine(r: CalibrationResult) = resultSummary(r).second.lastOrNull { it.startsWith("Camera to IMU") }
-        assertNull(imuLine(CalibrationResult(0.3, null)))
-        assertEquals("Camera to IMU: not found – too little motion", imuLine(CalibrationResult(0.3, null, moved = true)))
-        assertEquals(
-            "Camera to IMU: rotation, distance, time offset 3 ms",
-            imuLine(CalibrationResult(0.3, null, ImuResult(3.2, true), moved = true)),
-        )
-        assertEquals(
-            "Camera to IMU: rotation, time offset -12 ms; too little motion for the distance",
-            imuLine(CalibrationResult(0.3, null, ImuResult(-12.4, false), moved = true)),
-        )
+    fun `a result says so if moving about told nothing of the IMU`() {
+        val nothing = "Camera to IMU: not found – turn the phone more"
+        assertFalse(nothing in resultSummary(CalibrationResult(0.3, null, lens)).second)
+        assertEquals(nothing, resultSummary(CalibrationResult(0.3, null, lens, moved = true)).second.last())
+        assertFalse(nothing in resultSummary(CalibrationResult(0.3, null, lens.copy(imu = imu), moved = true)).second)
     }
 
     @Test
     fun `a saved calibration says if it knows the IMU`() {
-        assertEquals("Today, 14:59 · 0.31 px · with IMU", calibrationDetail(desk.copy(createdAt = TestSupport.scenarios.nowMs - 60_000, withImu = true), TestSupport.scenarios.nowMs, TestSupport.zone))
+        assertEquals("Today, 14:59 · 0.31 px · with IMU", calibrationDetail(desk.copy(createdAt = TestSupport.scenarios.nowMs - 60_000, values = lens.copy(imu = imu)), TestSupport.scenarios.nowMs, TestSupport.zone))
     }
 }

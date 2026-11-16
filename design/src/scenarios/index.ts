@@ -8,6 +8,7 @@
 import type {
   Access,
   AppState,
+  CalibrationValues,
   CameraAccess,
   LocationAccess,
   Measurements,
@@ -32,6 +33,8 @@ export interface StateSpec {
   readonly page?: PageId;
   /** Index of the selected recording on the recordings page. */
   readonly selected?: number;
+  /** Index of the chosen calibration; absent for the phone's own values. */
+  readonly calibration?: number;
   readonly recordings?: "fixtures" | "none";
 }
 
@@ -96,7 +99,7 @@ export interface Scenarios {
       /** ISO 8601 with offset. */
       readonly createdAt: string;
       readonly errorPx: number;
-      readonly withImu: boolean;
+      readonly values: CalibrationValues;
     }[];
   };
   readonly stills: readonly Still[];
@@ -143,7 +146,11 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
       motion: spec.motion ?? "granted",
       location: spec.location ?? "granted",
     },
-    settings: { imu: spec.imu ?? true, gps: spec.gps ?? true, calibration: null },
+    settings: {
+      imu: spec.imu ?? true,
+      gps: spec.gps ?? true,
+      calibration: spec.calibration === undefined ? null : `c${spec.calibration}`,
+    },
     measurements: m,
     recordings,
     calibrations: s.fixtures.calibrations.map((c, i) => ({
@@ -151,7 +158,7 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
       name: c.name,
       createdAt: Date.parse(c.createdAt),
       errorPx: c.errorPx,
-      withImu: c.withImu,
+      values: c.values,
     })),
     calibrating: null,
     calibrationResult: null,

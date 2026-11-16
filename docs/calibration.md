@@ -23,24 +23,43 @@ values for phones.
    board that bends gives wrong values.
 2. **Start**, and show the board to the camera from many sides: near and far,
    tilted, and in every part of the picture, the edges too (that is where
-   distortion shows). A hint says what to do next, and a small map of the
-   camera's whole image shows where the board's corners have been seen: the
-   live picture is cut to fill the screen, so only the map shows which parts
-   of the image are still empty.
+   distortion shows). While calibrating the screen shows the camera's whole
+   image, not the cut that otherwise fills the screen, so the board is seen
+   wherever the camera sees it. A hint says what to do next, and a dot stays
+   on every corner of the board in the views taken, so the parts of the image
+   the board hasn't been in yet stand out.
 3. **Hold still** for each view. The app takes a view by itself when the
-   board is still and somewhere it hasn't been yet, 30 in all. The record
-   button ends earlier (with at least 15 views), and back gives up.
+   board is still and somewhere it hasn't been yet, 20 in all. The record
+   button ends earlier (with at least 12 views), and back gives up.
 4. **Then keep moving** for 20 seconds, the board in view: turn the phone
    about every axis and shift it to and fro, briskly but not so fast that the
    picture blurs. The pill counts the seconds down; the record button ends
    earlier. This step is left out if the IMU is off, missing, or not on the
    camera's clock.
-5. **Name and save.** The page shows the reprojection error (below 0.5 px is
-   good, below 1 px usable), where the phone reports values of its own how
-   those do on the same views, and what was found about the IMU: rotation,
-   distance and time offset; or rotation and time offset only, if the motion
-   didn't tell the distance; or nothing, if it didn't tell the rotation
-   either. The camera's calibration is good in each case.
+5. **Name and save.** The page shows the accuracy, which is the reprojection
+   error: how far the board's corners lie from where the values put them
+   (below 0.5 px is good, below 1 px usable), where the phone reports values of its own how
+   those do on the same views, and the values that were found (see below).
+   If the motion didn't tell the distance to the IMU, or nothing about the
+   IMU at all, it says so; the camera's calibration is good in each case.
+
+The values are shown again on the settings page, below the calibration that
+is chosen:
+
+- **The lens:** its model, focal length, optical centre and distortion, and
+  the number of views.
+- **Camera axes along the IMU's**, such as "x = -y, y = -x, z = -z (0.3°
+  off)". Camera and IMU are both mounted square to the phone, so each of the
+  camera's axes must lie along one of the IMU's. More than a fraction of a
+  degree off means the calibration is wrong.
+- **Camera from IMU**, in centimetres: a few, never more than the phone is
+  large.
+- **Time offset**, in milliseconds: a few, or a few tens.
+- **Board squares:** how large the accelerometer says the board's squares
+  are. Measure one with a ruler: if the two agree, the distance can be
+  trusted too, since both come from the same fit.
+
+Calibrating twice should give nearly the same values.
 
 Recordings carry the calibration chosen on the settings page: a saved one, or
 the phone's own values. The newest saved calibration is chosen when it is
@@ -133,7 +152,8 @@ when it was saved:
     "T_imu_camera": [[0.0021, -1.0, -0.0041, 0.0118], [-1.0, -0.002, -0.0008, -0.0342], [0.0008, 0.0041, -1.0, 0.0021], [0, 0, 0, 1]],
     "time_offset_s": 0.0031,
     "imu_distance_measured": true,
-    "gyro_residual": 0.021
+    "gyro_residual": 0.021,
+    "board_square_m": 0.0351
 }
 ```
 
@@ -144,9 +164,10 @@ and `distortion` are as in recording.yaml. `device_error_px`, if present, is
 the error of the phone's own values on the same views. The last four are
 there if the calibration found how the camera sits to the IMU:
 `T_imu_camera` and `time_offset_s` as in recording.yaml,
-`imu_distance_measured` (if false, the transform's translation is zero), and
+`imu_distance_measured` (if false, the transform's translation is zero),
 `gyro_residual`, how far the camera's and the gyroscope's turning rates
-stayed apart (rad/s, RMS).
+stayed apart (rad/s, RMS), and, with a measured distance, `board_square_m`,
+the size of the board's squares that came out of the same fit.
 
 **Import** on the settings page takes such a file from anywhere on the phone:
 one made on another phone of the same model, or one from before a reinstall

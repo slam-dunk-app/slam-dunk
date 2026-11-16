@@ -134,7 +134,7 @@ export const T = {
       knobOn: px("size.switch.knobOn"),
     },
     thumbnail: px("size.thumbnail"),
-    coverageMap: { width: px("size.coverageMap.width"), dot: px("size.coverageMap.dot") },
+    coverageDot: px("size.coverageDot"),
     rowMinHeight: px("size.row.minHeight"),
     rowIconColumn: px("size.row.iconColumn"),
     cardMinHeight: px("size.cardMinHeight"),

@@ -20,6 +20,7 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Draws the camera feed and the liquid glass drops with OpenGL ES 3, using the design's own shaders
@@ -74,6 +75,10 @@ class GlassRenderer(private val assets: AssetManager, private val density: Float
     /** How much larger than the screen the feed is drawn (the mock's photo: 1.08). */
     @Volatile
     var overscan: Float = 1f
+
+    /** Draw the whole feed, as large as fits, instead of filling the screen with it (while calibrating). */
+    @Volatile
+    var wholeFeed: Boolean = false
 
     private var cameraTexture = 0
     private var surfaceTexture: SurfaceTexture? = null
@@ -330,11 +335,11 @@ class GlassRenderer(private val assets: AssetManager, private val density: Float
         cameraSize = width to height
     }
 
-    /** Where the feed lies on screen, scaled to cover it: x, y, width, height in dp. */
+    /** Where the feed lies on screen, scaled to cover it, or with [wholeFeed] to fit it: x, y, width, height in dp. */
     private fun coverRect(w: Float, h: Float): FloatArray {
         val (fw, fh) = feedSize
         if (fw == 0 || fh == 0) return floatArrayOf(0f, 0f, w, h)
-        val scale = max(w / fw, h / fh) * overscan
+        val scale = if (wholeFeed) min(w / fw, h / fh) else max(w / fw, h / fh) * overscan
         val rw = fw * scale
         val rh = fh * scale
         return floatArrayOf((w - rw) / 2, (h - rh) / 2, rw, rh)

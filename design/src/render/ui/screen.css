@@ -690,31 +690,35 @@
 
 .calibration-hint {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: var(--space-page-side);
+  right: var(--space-page-side);
   z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-page-row-gap);
+  text-align: center;
   font: var(--font-row-title);
   text-shadow: var(--shadow-text);
 }
 
-.coverage-map {
-  position: relative;
-  width: var(--size-coverage-map-width);
-  aspect-ratio: 3 / 4;
-  border-radius: var(--radius-thumbnail);
-  background: var(--color-card);
-  overflow: hidden;
+.coverage {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
 }
 
-.coverage-map i {
+.coverage i {
   position: absolute;
-  width: var(--size-coverage-map-dot);
-  height: var(--size-coverage-map-dot);
-  margin: calc(var(--size-coverage-map-dot) / -2);
+  width: var(--size-coverage-dot);
+  height: var(--size-coverage-dot);
+  margin: calc(var(--size-coverage-dot) / -2);
   border-radius: var(--radius-full);
   background: var(--color-text);
+}
+
+.facts {
+  padding-bottom: var(--space-page-row-gap);
+}
+
+.facts small {
+  display: block;
+  font: var(--font-detail);
+  color: var(--color-text-tertiary);
 }

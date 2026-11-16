@@ -34,10 +34,21 @@ export async function loadFeeds(
   return new Map(entries);
 }
 
-/** Where the photo lies on screen at time `now` (ms): covering it, plus the hand's drift. */
-export function feedRect(feed: Feed, v: Viewport, now: number, still: boolean): Rect {
+/**
+ * Where the photo lies on screen at time `now` (ms): covering it, plus the hand's drift. With
+ * `whole` (while calibrating) the whole photo, as large as fits.
+ */
+export function feedRect(
+  feed: Feed,
+  v: Viewport,
+  now: number,
+  still: boolean,
+  whole: boolean,
+): Rect {
   const { naturalWidth: iw, naturalHeight: ih } = feed.image;
-  const scale = Math.max(v.width / iw, v.height / ih) * OVERSCAN;
+  const scale = whole
+    ? Math.min(v.width / iw, v.height / ih)
+    : Math.max(v.width / iw, v.height / ih) * OVERSCAN;
   const width = iw * scale;
   const height = ih * scale;
   const t = now / 1000;

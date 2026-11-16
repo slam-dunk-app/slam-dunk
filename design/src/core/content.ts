@@ -11,6 +11,7 @@ import {
   type Calibrating,
   type Calibration,
   type CalibrationResult,
+  type CalibrationValues,
   type Level,
   type Measurements,
   type Recording,
@@ -331,7 +332,46 @@ export const formatError = (px: number): string => `${px.toFixed(2)} px`;
 
 /** "Today, 14:32 · 0.31 px · with IMU": a saved calibration, on the settings page. */
 export const calibrationDetail = (c: Calibration, now: number): string =>
-  `${formatWhen(c.createdAt, now)} · ${formatError(c.errorPx)}${c.withImu ? " · with IMU" : ""}`;
+  `${formatWhen(c.createdAt, now)} · ${formatError(c.errorPx)}${c.values.imu ? " · with IMU" : ""}`;
+
+/**
+ * What a calibration found, a line each: the lens, then how the camera sits to the IMU. The
+ * camera's axes are named by the IMU's they lie along, with how far they are off them: camera
+ * and IMU are both mounted square to the phone, so a calibration that isn't nearly square is wrong.
+ */
+export function calibrationValues(v: CalibrationValues): string[] {
+  const [fx = 0, fy = 0, cx = 0, cy = 0] = v.intrinsics;
+  const lens = [
+    `Lens model: ${v.model === "equidistant" ? "fisheye (equidistant)" : "standard (radtan)"}`,
+    `Focal length: ${fx.toFixed(1)} × ${fy.toFixed(1)} px`,
+    `Optical centre: ${cx.toFixed(1)}, ${cy.toFixed(1)} px`,
+    `Distortion: ${v.distortion.map((d) => d.toFixed(4)).join(", ")}`,
+    `Views: ${v.views}`,
+  ];
+  const imu = v.imu;
+  if (!imu) return lens;
+  const at = (row: number, column: number) => imu.transform[row]?.[column] ?? 0;
+  const xyz = ["x", "y", "z"] as const;
+  // Column c of the rotation is the camera's axis c in the IMU's frame.
+  const along = xyz.map((_, c) =>
+    [0, 1, 2].reduce((best, r) => (Math.abs(at(r, c)) > Math.abs(at(best, c)) ? r : best), 0),
+  );
+  const axes = xyz.map((name, c) => {
+    const r = along[c] ?? 0;
+    return `${name} = ${at(r, c) < 0 ? "-" : ""}${xyz[r] ?? ""}`;
+  });
+  const square = along.reduce((sum, r, c) => sum + Math.abs(at(r, c)), 0);
+  const off = (Math.acos(Math.min(1, Math.max(-1, (square - 1) / 2))) * 180) / Math.PI;
+  lens.push(
+    `Camera axes along the IMU's: ${axes.join(", ")} (${off.toFixed(1)}° off)`,
+    imu.distanceMeasured
+      ? `Camera from IMU: ${[0, 1, 2].map((r) => (at(r, 3) * 100).toFixed(1)).join(", ")} cm`
+      : "Camera from IMU: distance not found – move more briskly",
+    `Time offset: ${imu.timeOffsetMs.toFixed(1)} ms`,
+  );
+  if (imu.squareM !== null) lens.push(`Board squares: ${(imu.squareM * 100).toFixed(1)} cm`);
+  return lens;
+}
 
 /** In place of the timer: "12 / 30", the views taken; then "00:14", how long to keep moving. */
 export const calibrationCount = (c: Calibrating, now: number): string =>
@@ -358,20 +398,26 @@ export function resultSummary(r: CalibrationResult): { verdict: string; facts: s
       : r.errorPx < USABLE_ERROR_PX
         ? "Usable calibration"
         : "Poor calibration – better try again";
-  const facts = [`Error: ${formatError(r.errorPx)}`];
-  if (r.ownErrorPx !== null) facts.push(`The phone's own values: ${formatError(r.ownErrorPx)}`);
-  if (r.imu) {
-    const offset = `time offset ${Math.round(r.imu.timeOffsetMs)} ms`;
-    facts.push(
-      r.imu.distanceMeasured
-        ? `Camera to IMU: rotation, distance, ${offset}`
-        : `Camera to IMU: rotation, ${offset}; too little motion for the distance`,
-    );
-  } else if (r.moved) {
-    facts.push("Camera to IMU: not found – too little motion");
-  }
+  const facts = [`Accuracy: ${formatError(r.errorPx)} (below ${GOOD_ERROR_PX} is good)`];
+  if (r.ownErrorPx !== null)
+    facts.push(`With the phone's own values: ${formatError(r.ownErrorPx)}`);
+  facts.push(...calibrationValues(r.values));
+  if (r.moved && !r.values.imu) facts.push("Camera to IMU: not found – turn the phone more");
   return { verdict, facts };
 }
+
+/**
+ * What to do, on the calibration page. A function, not part of TEXT, because it names numbers
+ * from state.ts, which itself needs this module first.
+ */
+export const calibrationSteps = (): string[] => [
+  "Print the board. Tape it flat to a table or a wall.",
+  "Tap Start. Hold the phone about 30 cm from the board.",
+  "Hold still until the count goes up. Then move to a new spot.",
+  `Repeat ${CALIBRATION_VIEWS} times: near, far, tilted, and with the board at the picture's edges.`,
+  `When the countdown starts, keep moving for ${CALIBRATION_MOTION_MS / 1000} seconds: turn and shift the phone, board in view.`,
+  "Name the calibration and tap Save.",
+];
 
 export const SETTINGS = {
   imu: { name: "IMU", detail: "Gyroscope and accelerometer" },
@@ -406,12 +452,6 @@ export const TEXT = {
   deleteCalibration: "Delete calibration",
   deleteCalibrationQuestion: "Delete this calibration? Recordings made with it keep their values.",
   keep: "Keep",
-  calibrationSteps: [
-    "Print the board and fix it flat on a table or a wall.",
-    "Start, then show the board from many sides: near and far, tilted, and in every part of the picture, its edges too.",
-    `Hold still for each view. The app takes ${CALIBRATION_VIEWS} on its own.`,
-    `Then keep moving for ${CALIBRATION_MOTION_MS / 1000} seconds: turn and shift the phone briskly, the board in view. That tells how the camera sits to the motion sensors.`,
-  ],
   printBoard: "Print board",
   start: "Start",
   finishCalibration: "Finish calibration",

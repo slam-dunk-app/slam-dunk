@@ -8,13 +8,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
@@ -25,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -36,6 +35,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import ch.vamr.core.AppState
 import ch.vamr.core.Calibrating
 import ch.vamr.core.Calibration
@@ -44,6 +44,7 @@ import ch.vamr.core.Text
 import ch.vamr.core.Viewport
 import ch.vamr.core.calibrationDetail
 import ch.vamr.core.calibrationHint
+import ch.vamr.core.calibrationValues
 import ch.vamr.core.chosenCalibration
 import ch.vamr.core.resultSummary
 import ch.vamr.core.tokens.Tokens
@@ -74,6 +75,8 @@ fun CalibrationChoice(s: AppState, wallNow: Long, actions: PageActions, reducedM
                 Choice(c.name, calibrationDetail(c, wallNow), c == chosen, dimmed = false, onDelete = { actions.send(Event.AskDeleteCalibration(c.id)) }) {
                     actions.send(Event.ChooseCalibration(c.id))
                 }
+                // The chosen calibration shows what it found.
+                if (c == chosen) Facts(calibrationValues(c.values), Modifier.padding(bottom = Tokens.space.page.rowGap.dp))
                 if (s.page?.selected == c.id) {
                     BasicText(Text.DELETE_CALIBRATION_QUESTION, style = Tokens.typography.detail.onFeed(Tokens.color.text.secondary.color))
                     Pills {
@@ -87,6 +90,14 @@ fun CalibrationChoice(s: AppState, wallNow: Long, actions: PageActions, reducedM
     Pills {
         ActionPill(0, Icon.CAMERA, Text.NEW_CALIBRATION, Tokens.color.text.primary.color, reducedMotion) { actions.send(Event.NewCalibration) }
         ActionPill(1, Icon.FOLDER, Text.IMPORT, Tokens.color.text.primary.color, reducedMotion, actions.importCalibration)
+    }
+}
+
+/** Lines of small print: what a calibration found. */
+@Composable
+private fun Facts(lines: List<String>, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        for (line in lines) BasicText(line, style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
     }
 }
 
@@ -157,7 +168,7 @@ fun CalibrationPage(s: AppState, actions: PageActions, reducedMotion: Boolean) {
         val (verdict, facts) = resultSummary(result)
         var name by rememberSaveable { mutableStateOf(actions.calibrationName) }
         BasicText(verdict, style = Tokens.typography.rowTitle.onFeed())
-        for (fact in facts) BasicText(fact, style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
+        Facts(facts)
         BasicText(
             Text.CALIBRATION_NAME,
             Modifier.padding(top = Tokens.space.page.pinsBottom.dp).semantics { hideFromAccessibility() },
@@ -180,37 +191,35 @@ fun CalibrationPage(s: AppState, actions: PageActions, reducedMotion: Boolean) {
 }
 
 /**
- * Over the feed while views are collected: what to do next, and below it the camera's whole image
- * in small, with a dot for each corner of the board in the views taken. The feed itself is cut to
- * fill the screen, so only this shows which parts of the image the board hasn't been in yet.
+ * Over the feed while calibrating, which then shows the camera's whole image: what to do next,
+ * and a dot on every corner of the board in the views taken, so that the parts of the image the
+ * board hasn't been in yet stand out.
  */
 @Composable
 fun CalibrationOverlay(c: Calibrating, coverage: Coverage?, rotation: Int, v: Viewport) {
-    Column(
-        Modifier.fillMaxWidth().padding(top = (v.safe.top + Tokens.space.edge.top).dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Tokens.space.page.rowGap.dp),
-    ) {
-        BasicText(calibrationHint(c), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Tokens.typography.rowTitle.onFeed())
-        if (coverage != null) CoverageMap(coverage, rotation)
+    Box(Modifier.fillMaxSize()) {
+        if (coverage != null) BoardCorners(coverage, rotation)
+        BasicText(
+            calibrationHint(c),
+            Modifier
+                .fillMaxWidth()
+                .padding(top = (v.safe.top + Tokens.space.edge.top).dp, start = Tokens.space.page.side.dp, end = Tokens.space.page.side.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            style = Tokens.typography.rowTitle.onFeed().copy(textAlign = TextAlign.Center),
+        )
     }
 }
 
 @Composable
-private fun CoverageMap(coverage: Coverage, rotation: Int) {
+private fun BoardCorners(coverage: Coverage, rotation: Int) {
     // The image as the screen shows it: upright, so a quarter turn swaps its sides.
     val sideways = rotation % 180 != 0
     val w = if (sideways) coverage.height else coverage.width
     val h = if (sideways) coverage.width else coverage.height
-    val map = Tokens.size.coverageMap
-    Canvas(
-        Modifier
-            .size(map.width.dp, (map.width * h / w).dp)
-            .clip(RoundedCornerShape(Tokens.radius.thumbnail.dp))
-            .background(Tokens.color.surface.card.color)
-            .semantics { hideFromAccessibility() },
-    ) {
-        val scale = size.width / w
+    Canvas(Modifier.fillMaxSize().semantics { hideFromAccessibility() }) {
+        // Where the renderer draws the whole image: as large as fits, in the middle.
+        val scale = minOf(size.width / w, size.height / h)
+        val corner = Offset((size.width - w * scale) / 2, (size.height - h * scale) / 2)
         fun dots(points: FloatArray, color: Color) {
             for (i in points.indices step 2) {
                 val x = points[i]
@@ -221,7 +230,7 @@ private fun CoverageMap(coverage: Coverage, rotation: Int) {
                     270 -> Offset(y, coverage.width - x)
                     else -> Offset(x, y)
                 }
-                drawCircle(color, map.dot.dp.toPx() / 2, upright * scale)
+                drawCircle(color, Tokens.size.coverageDot.dp.toPx() / 2, corner + upright * scale)
             }
         }
         dots(coverage.taken, Tokens.color.text.primary.color)

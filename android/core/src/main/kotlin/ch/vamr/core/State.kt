@@ -100,6 +100,31 @@ data class Measurements(
     data class Gps(val accuracyM: Double? = null, val intervalS: Int = 1)
 }
 
+/** How the camera sits to the IMU, as a calibration found it. */
+data class ImuValues(
+    /** T_imu_camera, 4 × 4 by rows: p_imu = T · p_camera. Its translation is zero unless [distanceMeasured]. */
+    val transform: List<List<Double>>,
+    /** The offset between the camera's clock and the IMU's, in ms. */
+    val timeOffsetMs: Double,
+    /** False if the motion told the rotation but not the distance. */
+    val distanceMeasured: Boolean,
+    /** The size of the board's squares as the accelerometer told it, in metres; with a measured distance. */
+    val squareM: Double? = null,
+)
+
+/** What a calibration found, to show. */
+data class CalibrationValues(
+    /** The lens model: "radtan" or "equidistant". */
+    val model: String,
+    /** fx, fy, cx, cy, in pixels. */
+    val intrinsics: List<Double>,
+    val distortion: List<Double>,
+    /** The number of views it was worked out from. */
+    val views: Int,
+    /** Null if it wasn't looked for (no usable IMU), or wasn't found. */
+    val imu: ImuValues? = null,
+)
+
 /** A saved calibration of the camera that records. */
 data class Calibration(
     /** Its file's name. */
@@ -109,8 +134,7 @@ data class Calibration(
     val createdAt: Long,
     /** Its reprojection error, in pixels. */
     val errorPx: Double,
-    /** It also says how the camera sits to the IMU. */
-    val withImu: Boolean = false,
+    val values: CalibrationValues,
 )
 
 /** What the camera sees of the calibration board. */
@@ -129,21 +153,12 @@ data class Calibrating(
     val computing: Boolean = false,
 )
 
-/** How the camera sits to the IMU, as a calibration found it. */
-data class ImuResult(
-    /** The offset between the camera's clock and the IMU's, in ms. */
-    val timeOffsetMs: Double,
-    /** False if the motion told the rotation but not the distance. */
-    val distanceMeasured: Boolean,
-)
-
 /** A calibration worked out and waiting to be named and saved. */
 data class CalibrationResult(
     val errorPx: Double,
     /** The error of the phone's own values on the same views, if it reports any. */
     val ownErrorPx: Double?,
-    /** Null if it wasn't looked for (no usable IMU), or wasn't found ([moved]). */
-    val imu: ImuResult? = null,
+    val values: CalibrationValues,
     /** The phone was moved about to find how the camera sits to the IMU. */
     val moved: Boolean = false,
 )
@@ -312,10 +327,10 @@ fun AppState.handlesBack(): Boolean = pageOpen() || calibrating != null
 fun AppState.chosenCalibration(): Calibration? = calibrations.firstOrNull { it.id == settings.calibration }
 
 /** Views a calibration is worked out from: it ends by itself at [CALIBRATION_VIEWS]. */
-const val CALIBRATION_VIEWS = 30
+const val CALIBRATION_VIEWS = 20
 
 /** Ended by hand, a calibration is worked out from at least this many views; with fewer it is dropped. */
-const val CALIBRATION_MIN_VIEWS = 15
+const val CALIBRATION_MIN_VIEWS = 12
 
 /** How long the phone is moved about for the camera–IMU calibration, in ms. */
 const val CALIBRATION_MOTION_MS = 20_000.0

@@ -36,6 +36,7 @@ class SavedCalibrationTest {
             ),
             imuDistanceMeasured = true,
             gyroResidual = 0.021,
+            boardSquareM = 0.0351,
         )
         assertEquals(withImu, SavedCalibration.parse(withImu.toJson()))
     }

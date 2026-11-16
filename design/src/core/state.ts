@@ -88,6 +88,31 @@ export interface Measurements {
   readonly dataRate: number;
 }
 
+/** How the camera sits to the IMU, as a calibration found it. */
+export interface ImuValues {
+  /** T_imu_camera, 4 × 4 by rows: p_imu = T · p_camera. Its translation is zero unless `distanceMeasured`. */
+  readonly transform: readonly (readonly number[])[];
+  /** The offset between the camera's clock and the IMU's, in ms. */
+  readonly timeOffsetMs: number;
+  /** False if the motion told the rotation but not the distance. */
+  readonly distanceMeasured: boolean;
+  /** The size of the board's squares as the accelerometer told it, in metres; with a measured distance. */
+  readonly squareM: number | null;
+}
+
+/** What a calibration found, to show. */
+export interface CalibrationValues {
+  /** The lens model: "radtan" or "equidistant". */
+  readonly model: string;
+  /** fx, fy, cx, cy, in pixels. */
+  readonly intrinsics: readonly number[];
+  readonly distortion: readonly number[];
+  /** The number of views it was worked out from. */
+  readonly views: number;
+  /** Null if it wasn't looked for (no usable IMU), or wasn't found. */
+  readonly imu: ImuValues | null;
+}
+
 /** A saved calibration of the camera that records. */
 export interface Calibration {
   readonly id: string;
@@ -96,8 +121,7 @@ export interface Calibration {
   readonly createdAt: number;
   /** Its reprojection error, in pixels. */
   readonly errorPx: number;
-  /** It also says how the camera sits to the IMU. */
-  readonly withImu: boolean;
+  readonly values: CalibrationValues;
 }
 
 /** What the camera sees of the calibration board. */
@@ -116,21 +140,12 @@ export interface Calibrating {
   readonly computing: boolean;
 }
 
-/** How the camera sits to the IMU, as a calibration found it. */
-export interface ImuResult {
-  /** The offset between the camera's clock and the IMU's, in ms. */
-  readonly timeOffsetMs: number;
-  /** False if the motion told the rotation but not the distance. */
-  readonly distanceMeasured: boolean;
-}
-
 /** A calibration worked out and waiting to be named and saved. */
 export interface CalibrationResult {
   readonly errorPx: number;
   /** The error of the phone's own values on the same views, if it reports any. */
   readonly ownErrorPx: number | null;
-  /** Null if it wasn't looked for (no usable IMU), or wasn't found (`moved`). */
-  readonly imu: ImuResult | null;
+  readonly values: CalibrationValues;
   /** The phone was moved about to find how the camera sits to the IMU. */
   readonly moved: boolean;
 }
@@ -263,10 +278,10 @@ export const chosenCalibration = (s: AppState): Calibration | null =>
   s.calibrations.find((c) => c.id === s.settings.calibration) ?? null;
 
 /** Views a calibration is worked out from: it ends by itself at this many. */
-export const CALIBRATION_VIEWS = 30;
+export const CALIBRATION_VIEWS = 20;
 
 /** Ended by hand, a calibration is worked out from at least this many views; with fewer it is dropped. */
-export const CALIBRATION_MIN_VIEWS = 15;
+export const CALIBRATION_MIN_VIEWS = 12;
 
 /** How long the phone is moved about for the camera–IMU calibration, in ms. */
 export const CALIBRATION_MOTION_MS = 20_000;

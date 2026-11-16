@@ -23,8 +23,9 @@ import ch.vamr.calibration.SavedCalibration
 import ch.vamr.core.AppState
 import ch.vamr.core.Calibration
 import ch.vamr.core.CalibrationResult
+import ch.vamr.core.CalibrationValues
 import ch.vamr.core.CameraAccess
-import ch.vamr.core.ImuResult
+import ch.vamr.core.ImuValues
 import ch.vamr.core.Context as StateContext
 import ch.vamr.core.Event
 import ch.vamr.core.LocationAccess
@@ -469,9 +470,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 computed = result
                 dispatch(
                     Event.CalibrationComputed(
-                        result?.let { r ->
-                            CalibrationResult(r.errorPx, r.ownErrorPx, r.imu?.let { ImuResult(it.timeOffsetS * 1000, it.distanceMeasured) }, r.moved)
-                        },
+                        result?.let { CalibrationResult(it.errorPx, it.ownErrorPx, values(it.parameters, it.views, it.imu?.distanceMeasured, it.imu?.squareM), it.moved) },
                     ),
                 )
             }
@@ -502,6 +501,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 deviceErrorPx = result.ownErrorPx,
                 imuDistanceMeasured = result.imu?.distanceMeasured,
                 gyroResidual = result.imu?.gyroResidual,
+                boardSquareM = result.imu?.squareM,
             ),
         )
     }
@@ -531,7 +531,17 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private fun fitsCamera(c: SavedCalibration): Boolean =
         choice?.let { c.fits(deviceModel, it.datasetId, it.size.width, it.size.height) } == true
 
-    private fun listed(id: String, c: SavedCalibration) = Calibration(id, c.name, c.createdAt, c.errorPx, c.parameters.tImuCamera != null)
+    private fun listed(id: String, c: SavedCalibration) =
+        Calibration(id, c.name, c.createdAt, c.errorPx, values(c.parameters, c.views, c.imuDistanceMeasured, c.boardSquareM))
+
+    /** A calibration's values as the pages show them. */
+    private fun values(p: RecordingInfo.CameraParameters, views: Int, distanceMeasured: Boolean?, squareM: Double?) = CalibrationValues(
+        model = p.distortion!!.model.yaml,
+        intrinsics = p.intrinsics!!,
+        distortion = p.distortion!!.values,
+        views = views,
+        imu = p.tImuCamera?.let { ImuValues(it, (p.timeOffsetS ?: 0.0) * 1000, distanceMeasured == true, squareM) },
+    )
 
     private fun refreshCalibrations() {
         val fitting = calibrationFiles.list().filterValues(::fitsCamera)

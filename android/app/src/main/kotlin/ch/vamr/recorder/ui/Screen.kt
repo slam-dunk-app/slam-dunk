@@ -179,6 +179,8 @@ fun RecorderScreen(state: AppState, host: ScreenHost) {
                     )
                     // Without the camera, the dark "no feed" gradient (the design's feed.unavailable).
                     host.renderer.showFeed = s.permissions.camera == ch.vamr.core.CameraAccess.GRANTED
+                    // While calibrating the board must be seen wherever the camera sees it.
+                    host.renderer.wholeFeed = s.calibrating != null
                     host.renderer.requestRender?.invoke()
                     frameNow = now
                 }

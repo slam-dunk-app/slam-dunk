@@ -48,6 +48,8 @@ data class SavedCalibration(
     val imuDistanceMeasured: Boolean? = null,
     /** With the IMU: how far the camera's and the gyroscope's turning rates stayed apart, in rad/s. */
     val gyroResidual: Double? = null,
+    /** With a measured distance: the size of the board's squares as the accelerometer told it, in metres. */
+    val boardSquareM: Double? = null,
 ) {
     /** Whether the values hold for this camera of this phone model at this image size. */
     fun fits(device: String, camera: String, width: Int, height: Int): Boolean =
@@ -78,6 +80,7 @@ data class SavedCalibration(
             parameters.timeOffsetS?.let { put("time_offset_s", it) }
             imuDistanceMeasured?.let { put("imu_distance_measured", it) }
             gyroResidual?.let { put("gyro_residual", it) }
+            boardSquareM?.let { put("board_square_m", it) }
         },
     )
 
@@ -111,6 +114,7 @@ data class SavedCalibration(
                 deviceErrorPx = o["device_error_px"]?.jsonPrimitive?.double,
                 imuDistanceMeasured = o["imu_distance_measured"]?.jsonPrimitive?.boolean,
                 gyroResidual = o["gyro_residual"]?.jsonPrimitive?.double,
+                boardSquareM = o["board_square_m"]?.jsonPrimitive?.double,
             )
         }.getOrNull()
 

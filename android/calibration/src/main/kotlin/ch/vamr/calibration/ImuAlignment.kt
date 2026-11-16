@@ -41,6 +41,8 @@ object ImuAlignment {
         /** How far the camera's and the gyroscope's turning rates stay apart, in rad/s (RMS). */
         val gyroResidual: Double,
         val distanceMeasured: Boolean,
+        /** With a measured distance: the size of the board's squares as the accelerometer told it, in metres. */
+        val squareM: Double?,
     )
 
     /** Null if the frames and samples don't show how the camera sits to the IMU: too few, or too little turning. */
@@ -77,13 +79,14 @@ object ImuAlignment {
 
         val imuFromCamera = transpose(rotation.cameraFromImu)
         val place = imuPlace(poses, imu, offset, rotation)
-        val translation = place?.let { transform(imuFromCamera, it) * -1.0 } ?: DoubleArray(3)
+        val translation = place?.let { transform(imuFromCamera, it.position) * -1.0 } ?: DoubleArray(3)
         return Fit(
             tImuCamera = (0 until 3).map { row -> (0 until 3).map { round(imuFromCamera[3 * row + it], 6) } + round(translation[row], 4) } +
                 listOf(listOf(0.0, 0.0, 0.0, 1.0)),
             timeOffsetS = round(offset, 4),
             gyroResidual = round(rotation.rms, 4),
             distanceMeasured = place != null,
+            squareM = place?.let { round(it.squareM, 4) },
         )
     }
 
@@ -125,8 +128,7 @@ object ImuAlignment {
     }
 
     /**
-     * Where the IMU is, in the camera's frame, in metres; null if the motion doesn't tell to a
-     * centimetre.
+     * Where the IMU is, in the camera's frame; null if the motion doesn't tell to a centimetre.
      *
      * For three frames i, j, k a while apart, the IMU's place P = s·p + R·x (p and R the camera's
      * position and rotation from the board, s the size of a square, x the IMU's place) obeys
@@ -138,7 +140,7 @@ object ImuAlignment {
      * rotation alone (C, B) for the accelerometer's bias b, and gravity g. Without the unknown
      * speed v_i this is linear in the ten unknowns s, x, g and b.
      */
-    private fun imuPlace(poses: List<CameraPose>, imu: Imu, offset: Double, rotation: RotationFit): Vector? {
+    private fun imuPlace(poses: List<CameraPose>, imu: Imu, offset: Double, rotation: RotationFit): Place? {
         val times = poses.map { imu.seconds(it.timeNs) + offset }
         fun after(index: Int): Int? = (index + 1 until poses.size).firstOrNull { times[it] >= times[index] + SPAN_S }?.takeIf { times[it] - times[index] < 2 * SPAN_S }
         val all = poses.indices.mapNotNull { i ->
@@ -185,8 +187,11 @@ object ImuAlignment {
             val variance = solve(normal(equations).first, unit)?.get(axis) ?: return null
             deviation * sqrt(variance) > MAX_PLACE_DEVIATION_M
         }
-        return x.sliceArray(1..3).takeUnless { uncertain }
+        return Place(x.sliceArray(1..3), x[0]).takeUnless { uncertain }
     }
+
+    /** Where the IMU is in the camera's frame, in metres, and the size of the board's squares that came with it. */
+    private class Place(val position: Vector, val squareM: Double)
 
     /** One line of the fit: [coefficients] · x = [value]. */
     private class Equation(val coefficients: DoubleArray, val value: Double) {

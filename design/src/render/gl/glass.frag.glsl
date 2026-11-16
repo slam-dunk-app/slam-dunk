@@ -76,9 +76,11 @@ float drops(vec2 p) {
 }
 
 vec3 sharp(vec2 p) {
-  vec2 uv = clamp((p - uFeedRect.xy) / uFeedRect.zw, 0.001, 0.999);
+  vec2 at = (p - uFeedRect.xy) / uFeedRect.zw;
+  // Beside the image, where it doesn't cover the screen (while calibrating), as without one.
+  float inside = step(0.0, at.x) * step(at.x, 1.0) * step(0.0, at.y) * step(at.y, 1.0);
   vec3 off = mix(uOffTop, uOffBottom, p.y / uSize.y);
-  return mix(off, texture(uFeed, uv).rgb, uFeedOn);
+  return mix(off, texture(uFeed, clamp(at, 0.001, 0.999)).rgb, uFeedOn * inside);
 }
 
 // The blurred images were rendered offscreen, where row 0 is the bottom of the screen.

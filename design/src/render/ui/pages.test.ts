@@ -61,9 +61,17 @@ describe("calibration", () => {
     expect(actions(el).some((a) => a?.startsWith("delete-calibration:"))).toBe(false);
   });
 
+  it("shows what the chosen calibration found, and only that one's", () => {
+    expect(render("settings").querySelector(".facts")).toBeNull();
+    const facts = render("settings", { calibration: 0 }).querySelectorAll(".facts");
+    expect(facts).toHaveLength(1);
+    expect(facts[0]?.textContent).toContain("Focal length: 358.2 × 357.9 px");
+    expect(facts[0]?.textContent).toContain("Board squares: 3.5 cm");
+  });
+
   it("starts from a page with the steps, the board to print and Start", () => {
     const el = render("calibration");
-    expect(el.querySelectorAll(".step")).toHaveLength(4);
+    expect(el.querySelectorAll(".step")).toHaveLength(6);
     expect(actions(el)).toEqual(["print", "start-calibration"]);
   });
 });

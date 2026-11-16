@@ -27,13 +27,35 @@
         "name": "Pixel 9 Pro, desk",
         "createdAt": "2026-11-12T12:41:00+01:00",
         "errorPx": 0.21,
-        "withImu": true
+        "values": {
+          "model": "equidistant",
+          "intrinsics": [358.2, 357.9, 511.6, 383.1],
+          "distortion": [0.012, -0.0041, 0.0013, -0.0002],
+          "views": 30,
+          "imu": {
+            "transform": [
+              [0.002, -0.99999, -0.004, 0.0118],
+              [-0.99999, -0.002, -0.001, -0.0342],
+              [0.001, 0.004, -0.99999, 0.0021],
+              [0, 0, 0, 1]
+            ],
+            "timeOffsetMs": 3.1,
+            "distanceMeasured": true,
+            "squareM": 0.0351
+          }
+        }
       },
       {
         "name": "Pixel 9 Pro",
         "createdAt": "2026-11-10T17:05:00+01:00",
         "errorPx": 0.62,
-        "withImu": false
+        "values": {
+          "model": "equidistant",
+          "intrinsics": [361.4, 360.8, 509.2, 386.5],
+          "distortion": [0.0098, -0.0035, 0.0011, -0.0001],
+          "views": 22,
+          "imu": null
+        }
       }
     ],
     "recordings": [
@@ -126,6 +148,11 @@
       "name": "settings-gps-off",
       "description": "Settings page with GPS off.",
       "state": { "page": "settings", "gps": false }
+    },
+    {
+      "name": "settings-calibration",
+      "description": "Settings page with a saved calibration chosen: it shows what it found.",
+      "state": { "page": "settings", "calibration": 0 }
     },
     {
       "name": "calibration",

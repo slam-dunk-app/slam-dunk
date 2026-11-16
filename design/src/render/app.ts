@@ -54,6 +54,24 @@ export interface AppOptions {
 /** While calibrating, the mock takes a view this often, in ms. */
 const VIEW_EVERY = 500;
 
+/** What the mock's calibrations find: an ultra-wide lens, and an IMU mounted square to it. */
+const SIMULATED_LENS = {
+  model: "equidistant",
+  intrinsics: [358.2, 357.9, 511.6, 383.1],
+  distortion: [0.012, -0.0041, 0.0013, -0.0002],
+} as const;
+const SIMULATED_IMU = {
+  transform: [
+    [0.002, -0.99999, -0.004, 0.0118],
+    [-0.99999, -0.002, -0.001, -0.0342],
+    [0.001, 0.004, -0.99999, 0.0021],
+    [0, 0, 0, 1],
+  ],
+  timeOffsetMs: 3.1,
+  distanceMeasured: true,
+  squareM: 0.0351,
+} as const;
+
 /** The name the mock gives a new calibration: a phone's model. */
 const CALIBRATION_NAME = "Pixel 9 Pro";
 
@@ -316,7 +334,7 @@ export class App {
         name: (input?.value ?? "").trim() || CALIBRATION_NAME,
         createdAt,
         errorPx: result.errorPx,
-        withImu: result.imu !== null,
+        values: result.values,
       },
     });
   }
@@ -330,10 +348,15 @@ export class App {
     const c = this.#state.calibrating;
     if (!c) return;
     if (c.computing) {
-      const imu = c.movingSince === null ? null : { timeOffsetMs: 3, distanceMeasured: true };
+      const imu = c.movingSince === null ? null : SIMULATED_IMU;
       this.dispatch({
         type: "calibrationComputed",
-        result: { errorPx: 0.31, ownErrorPx: null, imu, moved: imu !== null },
+        result: {
+          errorPx: 0.31,
+          ownErrorPx: null,
+          values: { ...SIMULATED_LENS, views: c.views, imu },
+          moved: imu !== null,
+        },
       });
       return;
     }
@@ -430,7 +453,14 @@ export class App {
     const feed = this.#o.feeds.get(this.#feed);
     if (!feed) return;
     const cameraOn = this.#state.permissions.camera === "granted";
-    const rect = feedRect(feed, this.#viewport, now, this.#o.reducedMotion());
+    const rect = feedRect(
+      feed,
+      this.#viewport,
+      now,
+      this.#o.reducedMotion(),
+      this.#state.calibrating !== null,
+    );
+    this.#screen.placeFeed(rect);
     if (!this.#glass) {
       this.#screen.fallbackFrame(cameraOn ? { url: feed.url, rect } : null, this.#stage.backdrop);
       return;
