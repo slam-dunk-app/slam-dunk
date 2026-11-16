@@ -27,7 +27,7 @@ class SavedCalibrationTest {
     @Test
     fun `reads back what it wrote`() {
         assertEquals(saved, SavedCalibration.parse(saved.toJson()))
-        val compared = saved.copy(deviceErrorPx = 2.4)
+        val compared = saved.copy(deviceErrorPx = 2.4, testErrorPx = 0.36, testViews = 5)
         assertEquals(compared, SavedCalibration.parse(compared.toJson()))
         val withImu = saved.copy(
             parameters = saved.parameters.copy(

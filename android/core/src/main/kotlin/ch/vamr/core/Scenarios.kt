@@ -191,7 +191,10 @@ class Scenarios(text: String) {
                 i["squareM"]?.jsonPrimitive?.doubleOrNull,
             )
         }
-        return CalibrationValues(o.str("model"), numbers(o, "intrinsics"), numbers(o, "distortion"), o.num("views").toInt(), imu)
+        return CalibrationValues(
+            o.str("model"), numbers(o, "intrinsics"), numbers(o, "distortion"), o.num("views").toInt(),
+            o.num("testViews").toInt(), o["fitErrorPx"]?.jsonPrimitive?.doubleOrNull, imu,
+        )
     }
 
     companion object {

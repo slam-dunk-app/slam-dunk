@@ -59,6 +59,7 @@ const SIMULATED_LENS = {
   model: "equidistant",
   intrinsics: [358.2, 357.9, 511.6, 383.1],
   distortion: [0.012, -0.0041, 0.0013, -0.0002],
+  fitErrorPx: 0.27,
 } as const;
 const SIMULATED_IMU = {
   transform: [
@@ -357,7 +358,8 @@ export class App {
         result: {
           errorPx: 0.31,
           ownErrorPx: null,
-          values: { ...SIMULATED_LENS, views: c.views, imu },
+          // Every sixth view is kept out of the fit, to test it on.
+          values: { ...SIMULATED_LENS, views: c.views, testViews: Math.floor(c.views / 6), imu },
           moved: imu !== null,
           imuProblem: null,
         },

@@ -379,6 +379,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                         "created" to Instant.ofEpochMilli(it.createdAt).toString(),
                         "error_px" to it.errorPx,
                         "views" to it.views,
+                        "test_error_px" to it.testErrorPx,
                         "imu_distance_measured" to it.imuDistanceMeasured,
                     ).filterValues { v -> v != null },
                 )
@@ -491,7 +492,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     Event.CalibrationComputed(
                         kept?.let {
                             CalibrationResult(
-                                it.errorPx, it.ownErrorPx, values(it.parameters, it.views, it.imu?.distanceMeasured, it.imu?.squareM), it.moved,
+                                it.testErrorPx ?: it.errorPx, it.ownErrorPx,
+                                values(it.parameters, it.views, it.testViews, it.errorPx, it.imu?.distanceMeasured, it.imu?.squareM), it.moved,
                                 it.imuProblem?.let { problem -> ImuProblem.valueOf(problem.name) },
                             )
                         },
@@ -508,7 +510,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** This result with the IMU's part of [other]. */
     private fun CalibrationSession.Computed.with(other: CalibrationSession.Computed) = CalibrationSession.Computed(
         parameters.copy(tImuCamera = other.parameters.tImuCamera, timeOffsetS = other.parameters.timeOffsetS),
-        errorPx, views, ownErrorPx, other.imu, moved, null,
+        errorPx, testErrorPx, testViews, views, ownErrorPx, other.imu, moved, null,
     )
 
     private fun endCalibration() {
@@ -533,6 +535,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 parameters = result.parameters,
                 errorPx = result.errorPx,
                 views = result.views,
+                testErrorPx = result.testErrorPx,
+                testViews = result.testViews,
                 deviceErrorPx = result.ownErrorPx,
                 imuDistanceMeasured = result.imu?.distanceMeasured,
                 gyroResidual = result.imu?.gyroResidual,
@@ -567,14 +571,16 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         choice?.let { c.fits(deviceModel, it.datasetId, it.size.width, it.size.height) } == true
 
     private fun listed(id: String, c: SavedCalibration) =
-        Calibration(id, c.name, c.createdAt, c.errorPx, values(c.parameters, c.views, c.imuDistanceMeasured, c.boardSquareM))
+        Calibration(id, c.name, c.createdAt, c.testErrorPx ?: c.errorPx, values(c.parameters, c.views, c.testViews, c.errorPx, c.imuDistanceMeasured, c.boardSquareM))
 
     /** A calibration's values as the pages show them. */
-    private fun values(p: RecordingInfo.CameraParameters, views: Int, distanceMeasured: Boolean?, squareM: Double?) = CalibrationValues(
+    private fun values(p: RecordingInfo.CameraParameters, views: Int, testViews: Int, fitErrorPx: Double, distanceMeasured: Boolean?, squareM: Double?) = CalibrationValues(
         model = p.distortion!!.model.yaml,
         intrinsics = p.intrinsics!!,
         distortion = p.distortion!!.values,
         views = views,
+        testViews = testViews,
+        fitErrorPx = fitErrorPx,
         imu = p.tImuCamera?.let { ImuValues(it, (p.timeOffsetS ?: 0.0) * 1000, distanceMeasured == true, squareM) },
     )
 

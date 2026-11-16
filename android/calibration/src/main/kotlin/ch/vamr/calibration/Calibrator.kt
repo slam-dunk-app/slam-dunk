@@ -24,10 +24,25 @@ import org.opencv.core.Size
  * which suits wide ones. They have the same number of parameters, so the one that leaves the
  * smaller error describes the lens better. Where they describe it about equally well, radtan
  * is taken, the model every tool reads.
+ *
+ * Every sixth view is kept out of the fit and the values are tested on those: how well values
+ * explain the views they were fitted to says less than how well they explain views they have
+ * never seen.
  */
 object Calibrator {
-    /** [errorPx] is the reprojection error: how far the views' corners lie from where the values put them (RMS). */
-    class Fit(val parameters: CameraParameters, val errorPx: Double)
+    /**
+     * [errorPx] is the reprojection error on the views the values were fitted to: how far their
+     * corners lie from where the values put them (RMS). [testErrorPx] is the same on the
+     * [testViews] views kept out of the fit; null if there were too few views to keep any out.
+     */
+    class Fit(val parameters: CameraParameters, val errorPx: Double, val testErrorPx: Double? = null, val testViews: Int = 0)
+
+    /** Every this-many-th view is kept out of the fit, to test it on. */
+    const val TEST_EVERY = 6
+
+    /** [views] as those to fit the values to, and those to test them on. */
+    fun split(views: List<View>): Pair<List<View>, List<View>> =
+        views.withIndex().partition { it.index % TEST_EVERY != TEST_EVERY - 1 }.let { (fit, test) -> fit.map { it.value } to test.map { it.value } }
 
     /** Equidistant is taken if its error is below this part of radtan's. */
     private const val CLEARLY_BETTER = 0.9
@@ -35,8 +50,9 @@ object Calibrator {
     /** The values that explain [views] of a [width] x [height] camera best, or null if none can be found. */
     fun calibrate(views: List<View>, width: Int, height: Int): Fit? {
         OpenCv.load()
-        val board = views.map(::boardPoints)
-        val image = views.map(::imagePoints)
+        val (fitted, tested) = split(views)
+        val board = fitted.map(::boardPoints)
+        val image = fitted.map(::imagePoints)
         val size = Size(width.toDouble(), height.toDouble())
         // An optical centre outside the image is a fit gone astray, whatever its error.
         fun Fit.sound() = parameters.intrinsics!!.let { (_, _, cx, cy) -> cx in 0.0..width.toDouble() && cy in 0.0..height.toDouble() }
@@ -47,26 +63,42 @@ object Calibrator {
             val flags = Calib3d.fisheye_CALIB_RECOMPUTE_EXTRINSIC or Calib3d.fisheye_CALIB_FIX_SKEW
             Calib3d.fisheye_calibrate(board, image, size, k, d, ArrayList(), ArrayList(), flags)
         }?.takeIf { it.sound() }
-        return if (radtan != null && equidistant != null && equidistant.errorPx >= CLEARLY_BETTER * radtan.errorPx) radtan else equidistant ?: radtan
+        val best = (if (radtan != null && equidistant != null && equidistant.errorPx >= CLEARLY_BETTER * radtan.errorPx) radtan else equidistant ?: radtan) ?: return null
+        return Fit(best.parameters, best.errorPx, error(tested, best.parameters), tested.size)
     }
 
     /**
-     * The reprojection error of given radtan [parameters] on [views], comparable to a [Fit]'s:
-     * what the phone's own values are worth. Null if the board can't be placed with them.
+     * The reprojection error of given [parameters] on [views], with the board placed anew in each:
+     * what values are worth on views they weren't fitted to. Null without views, or if the board
+     * can't be placed with them.
      */
     fun error(views: List<View>, parameters: CameraParameters): Double? {
+        if (views.isEmpty()) return null
         OpenCv.load()
         val k = cameraMatrix(parameters.intrinsics ?: return null)
-        val distortion = parameters.distortion?.takeIf { it.model == Distortion.Model.RADTAN } ?: return null
+        val distortion = parameters.distortion ?: return null
         val d = MatOfDouble(*distortion.values.toDoubleArray())
+        val wide = distortion.model == Distortion.Model.EQUIDISTANT
         var squares = 0.0
         for (view in views) {
             val board = boardPoints(view)
             val rotation = Mat()
             val translation = Mat()
-            if (!Calib3d.solvePnP(board, imagePoints(view), k, d, rotation, translation)) return null
             val projected = MatOfPoint2f()
-            Calib3d.projectPoints(board, rotation, translation, k, d, projected)
+            try {
+                val placed = if (wide) {
+                    // OpenCV places a board through a radtan lens only: so without the lens, as [pose] does.
+                    val ideal = MatOfPoint2f()
+                    Calib3d.fisheye_undistortPoints(imagePoints(view), ideal, k, d)
+                    Calib3d.solvePnP(board, ideal, Mat.eye(3, 3, CvType.CV_64F), MatOfDouble(), rotation, translation)
+                } else {
+                    Calib3d.solvePnP(board, imagePoints(view), k, d, rotation, translation)
+                }
+                if (!placed) return null
+                if (wide) Calib3d.fisheye_projectPoints(board, projected, rotation, translation, k, d) else Calib3d.projectPoints(board, rotation, translation, k, d, projected)
+            } catch (_: CvException) {
+                return null
+            }
             val points = FloatArray(view.points.size).also { projected.get(0, 0, it) }
             for (i in points.indices) squares += (points[i] - view.points[i]).let { it * it }
         }

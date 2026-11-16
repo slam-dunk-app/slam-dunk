@@ -39,7 +39,8 @@ values for phones.
    out if the IMU is off, missing, or not on the camera's clock.
 5. **Name and save.** The page shows the accuracy, which is the reprojection
    error: how far the board's corners lie from where the values put them
-   (below 0.5 px is good, below 1 px usable), where the phone reports values of its own how
+   (below 0.5 px is good, below 1 px usable). It is measured on views that
+   were kept out of the calibration (see below), where the phone reports values of its own how
    those do on the same views, and the values that were found (see below).
    If the motion didn't tell the distance to the IMU, or nothing about the
    IMU at all, it says so, and why: the board was seen in too few frames,
@@ -51,8 +52,9 @@ values for phones.
 The values are shown again on the settings page, below the calibration that
 is chosen:
 
-- **The lens:** its model, focal length, optical centre and distortion, and
-  the number of views.
+- **The lens:** its model, focal length, optical centre and distortion; the
+  number of views it was calibrated with and tested on; and how well it fits
+  the views it was calibrated with.
 - **Camera axes along the IMU's**, such as "x = -y, y = -x, z = -z (0.3°
   off)". Camera and IMU are both mounted square to the phone, so each of the
   camera's axes must lie along one of the IMU's. More than a fraction of a
@@ -97,6 +99,13 @@ Deleting a calibration asks first. Recordings made with it keep their values.
   (OpenCV's fisheye model). `equidistant` is taken if its error is clearly
   smaller (below 90 % of `radtan`'s), as it is for a wide lens; otherwise
   `radtan`, the model every tool reads.
+- **Testing it.** Every sixth view is kept out of the calibration: of 30
+  views, 25 are calibrated with and 5 are tested on. The accuracy the app
+  shows and judges by is the reprojection error on those 5, with the board
+  placed anew in each. Values always fit the views they were made from; how
+  they do on views they have never seen is the fairer measure. The fit to
+  the 25 is shown beside it (`error_px` in the file; `test_error_px` and
+  `test_views` are the test's).
 
 ### Camera to IMU
 
@@ -153,8 +162,10 @@ when it was saved:
     "image_size": [1024, 768],
     "intrinsics": [358.2137, 357.9051, 511.6204, 383.1187],
     "distortion": { "model": "equidistant", "values": [0.012004, -0.004117, 0.001302, -0.000214] },
-    "error_px": 0.31,
+    "error_px": 0.27,
     "views": 30,
+    "test_error_px": 0.31,
+    "test_views": 5,
     "T_imu_camera": [[0.0021, -1.0, -0.0041, 0.0118], [-1.0, -0.002, -0.0008, -0.0342], [0.0008, 0.0041, -1.0, 0.0021], [0, 0, 0, 1]],
     "time_offset_s": 0.0031,
     "imu_distance_measured": true,
@@ -220,9 +231,9 @@ extra:
 - The values hold for one phone. Another phone of the same model is close,
   not equal (the optical centre differs by a few pixels); importing its
   calibration is better than none.
-- The error says how well the values explain the views that were taken. If
-  the board never reached the edges of the picture, a small error says
-  nothing about the edges.
+- The error says how well the values explain views of the board, also those
+  kept out of the calibration. If the board never reached the edges of the
+  picture in any view, a small error says nothing about the edges.
 - Tested on the emulator's rendered camera, an ideal lens. On real phones,
   and on an ultra-wide in particular, it hasn't been measured yet how large
   the board has to appear to be found.

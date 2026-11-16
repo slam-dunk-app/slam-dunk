@@ -255,8 +255,8 @@ fun calibrationValues(v: CalibrationValues): List<String> {
         "Focal length: ${fixed(fx, 1)} × ${fixed(fy, 1)} px",
         "Optical centre: ${fixed(cx, 1)}, ${fixed(cy, 1)} px",
         "Distortion: ${v.distortion.joinToString(", ") { fixed(it, 4) }}",
-        "Views: ${v.views}",
-    )
+        if (v.testViews > 0) "Views: ${v.views - v.testViews} to calibrate, ${v.testViews} to test" else "Views: ${v.views}",
+    ) + listOfNotNull(v.fitErrorPx?.takeIf { v.testViews > 0 }?.let { "Fit to the views calibrated with: ${formatError(it)}" })
     val imu = v.imu ?: return lens
     // Column c of the rotation is the camera's axis c in the IMU's frame.
     val along = (0 until 3).map { c -> (0 until 3).maxBy { r -> kotlin.math.abs(imu.transform[r][c]) } }
@@ -300,7 +300,8 @@ fun resultSummary(r: CalibrationResult): Pair<String, List<String>> {
     }
     val own = r.ownErrorPx?.let { "With the phone's own values: ${formatError(it)}" }
     val noImu = r.imuProblem?.let(Text.imuProblem::getValue)
-    return verdict to listOfNotNull("Accuracy: ${formatError(r.errorPx)} (below $GOOD_ERROR_PX is good)", own) + calibrationValues(r.values) + listOfNotNull(noImu)
+    val on = if (r.values.testViews > 0) " on the test views" else ""
+    return verdict to listOfNotNull("Accuracy: ${formatError(r.errorPx)}$on (below $GOOD_ERROR_PX is good)", own) + calibrationValues(r.values) + listOfNotNull(noImu)
 }
 
 fun recordingsSummary(list: List<Recording>): String {

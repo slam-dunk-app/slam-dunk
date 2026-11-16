@@ -39,13 +39,17 @@ class CalibrationSession(
     private val onProgress: (views: Int, sight: BoardSight, coverage: Coverage) -> Unit,
 ) {
     /**
-     * What was worked out: the camera's [parameters] (with the IMU's, if [imu] was found) and
-     * their error on the [views], the error of the phone's own values on them, whether the phone
-     * was moved about for the IMU and, if that told nothing, why.
+     * What was worked out: the camera's [parameters] (with the IMU's, if [imu] was found), their
+     * error on the views they were fitted to ([errorPx]) and on the [testViews] kept out of the
+     * fit ([testErrorPx]), the number of [views] in all, the error of the phone's own values (on
+     * the views kept out, or on all if none were), whether the phone was moved about for the IMU
+     * and, if that told nothing, why.
      */
     class Computed(
         val parameters: RecordingInfo.CameraParameters,
         val errorPx: Double,
+        val testErrorPx: Double?,
+        val testViews: Int,
         val views: Int,
         val ownErrorPx: Double?,
         val imu: ImuAlignment.Fit?,
@@ -155,8 +159,10 @@ class CalibrationSession(
                     Computed(
                         it.parameters.copy(tImuCamera = imu?.fit?.tImuCamera, timeOffsetS = imu?.fit?.timeOffsetS),
                         it.errorPx,
+                        it.testErrorPx,
+                        it.testViews,
                         views.size,
-                        own?.let { values -> Calibrator.error(views, values) },
+                        own?.let { values -> Calibrator.error(Calibrator.split(views).second.ifEmpty { views }, values) },
                         imu?.fit,
                         moved,
                         imu?.problem,

@@ -35,8 +35,12 @@ const lens: CalibrationValues = {
   intrinsics: [358.21, 357.9, 511.62, 383.12],
   distortion: [0.012, -0.0041, 0.0013, -0.0002],
   views: 30,
+  testViews: 0,
+  fitErrorPx: null,
   imu: null,
 };
+/** The same with five of its views kept out of the fit. */
+const tested: CalibrationValues = { ...lens, testViews: 5, fitErrorPx: 0.19 };
 // Nearly an exchange of axes, as a camera and an IMU mounted square to the phone give it: 0.3° off.
 const imu: ImuValues = {
   transform: [
@@ -408,6 +412,17 @@ describe("moving again", () => {
     expect(run(still, [[500, { type: "moveAgain" }]])).toEqual(still);
     // Nothing is worked out yet.
     expect(run(onCalibrationPage(), [[500, { type: "moveAgain" }]])).toEqual(onCalibrationPage());
+  });
+});
+
+describe("a calibration tested on views kept out of the fit", () => {
+  it("says so", () => {
+    const { facts } = resultSummary({ ...result, errorPx: 0.31, values: tested });
+    expect(facts[0]).toBe("Accuracy: 0.31 px on the test views (below 0.5 is good)");
+    expect(calibrationValues(tested).slice(4)).toEqual([
+      "Views: 25 to calibrate, 5 to test",
+      "Fit to the views calibrated with: 0.19 px",
+    ]);
   });
 });
 

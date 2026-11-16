@@ -119,8 +119,12 @@ data class CalibrationValues(
     /** fx, fy, cx, cy, in pixels. */
     val intrinsics: List<Double>,
     val distortion: List<Double>,
-    /** The number of views it was worked out from. */
+    /** The number of views taken for it. */
     val views: Int,
+    /** Of those, the views kept out of the fit, on which its error is measured; 0 if none were. */
+    val testViews: Int = 0,
+    /** Its reprojection error on the views it was fitted to, in pixels. */
+    val fitErrorPx: Double? = null,
     /** Null if it wasn't looked for (no usable IMU), or wasn't found. */
     val imu: ImuValues? = null,
 )
@@ -132,7 +136,7 @@ data class Calibration(
     val name: String,
     /** Wall-clock time it was made, ms since the epoch. */
     val createdAt: Long,
-    /** Its reprojection error, in pixels. */
+    /** Its reprojection error, in pixels: on the views kept out of the fit, if any were. */
     val errorPx: Double,
     val values: CalibrationValues,
 )
@@ -164,6 +168,7 @@ enum class ImuProblem { FEW_FRAMES, LITTLE_TURNING, NO_MATCH }
 
 /** A calibration worked out and waiting to be named and saved. */
 data class CalibrationResult(
+    /** Its reprojection error, in pixels: on the views kept out of the fit, if any were. */
     val errorPx: Double,
     /** The error of the phone's own values on the same views, if it reports any. */
     val ownErrorPx: Double?,

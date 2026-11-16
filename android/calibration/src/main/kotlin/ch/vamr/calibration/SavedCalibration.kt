@@ -39,9 +39,13 @@ data class SavedCalibration(
      * calibration found them, how the camera sits to the IMU and the offset between their clocks.
      */
     val parameters: CameraParameters,
+    /** Its reprojection error on the views it was fitted to. */
     val errorPx: Double,
-    /** The number of views it was computed from. */
+    /** The number of views taken for it: those it was fitted to and those it was tested on. */
     val views: Int,
+    /** Its reprojection error on the [testViews] views kept out of the fit; null if none were. */
+    val testErrorPx: Double? = null,
+    val testViews: Int = 0,
     /** The error of the phone's own values on the same views, if it reports any. */
     val deviceErrorPx: Double? = null,
     /** With the IMU: whether the distance between it and the camera was measured (if not, it is zero). */
@@ -75,6 +79,10 @@ data class SavedCalibration(
             }
             put("error_px", errorPx)
             put("views", views)
+            testErrorPx?.let {
+                put("test_error_px", it)
+                put("test_views", testViews)
+            }
             deviceErrorPx?.let { put("device_error_px", it) }
             parameters.tImuCamera?.let { rows -> putJsonArray("T_imu_camera") { rows.forEach { row -> addJsonArray { row.forEach { add(it) } } } } }
             parameters.timeOffsetS?.let { put("time_offset_s", it) }
@@ -111,6 +119,8 @@ data class SavedCalibration(
                 ),
                 errorPx = o.getValue("error_px").jsonPrimitive.double,
                 views = o.getValue("views").jsonPrimitive.int,
+                testErrorPx = o["test_error_px"]?.jsonPrimitive?.double,
+                testViews = o["test_views"]?.jsonPrimitive?.int ?: 0,
                 deviceErrorPx = o["device_error_px"]?.jsonPrimitive?.double,
                 imuDistanceMeasured = o["imu_distance_measured"]?.jsonPrimitive?.boolean,
                 gyroResidual = o["gyro_residual"]?.jsonPrimitive?.double,

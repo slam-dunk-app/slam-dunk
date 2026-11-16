@@ -81,6 +81,9 @@ class CalibratorTest {
         val fit = Calibrator.calibrate(views, width, height)!!
         assertEquals(camera.distortion!!.model, fit.parameters.distortion!!.model)
         assertTrue("error ${fit.errorPx} px", fit.errorPx < 0.01)
+        // Every sixth view was kept out of the fit, and the values hold on those too.
+        assertEquals(views.size / Calibrator.TEST_EVERY, fit.testViews)
+        assertTrue("error ${fit.testErrorPx} px on the views kept out", fit.testErrorPx!! < 0.01)
         for (i in 0 until 4) {
             assertEquals("intrinsics[$i]", camera.intrinsics!![i], fit.parameters.intrinsics!![i], 0.05)
             assertEquals("distortion[$i]", camera.distortion!!.values[i], fit.parameters.distortion!!.values[i], 1e-3)
@@ -140,6 +143,26 @@ class CalibratorTest {
 
     @Test
     fun placesTheCameraThroughAWideLens() = assertPlacesTheCamera(wide)
+
+    @Test
+    fun testsTheValuesOnViewsKeptOutOfTheFit() {
+        // Corners up to 0.3 px off each way lie 0.24 px (RMS) from where they should.
+        val fit = Calibrator.calibrate(views(wide, noisePx = 0.3f), width, height)!!
+        assertEquals(5, fit.testViews)
+        assertEquals(0.24, fit.testErrorPx!!, 0.08)
+        // Too few views to keep any out.
+        assertEquals(0, Calibrator.calibrate(views(wide).take(Calibrator.TEST_EVERY - 1), width, height)?.testViews ?: 0)
+        assertEquals(null, Calibrator.error(emptyList(), wide))
+    }
+
+    @Test
+    fun measuresGivenValuesThroughAWideLensToo() {
+        val views = views(wide)
+        assertTrue(Calibrator.error(views, wide)!! < 0.01)
+        val (fx, fy, cx, cy) = wide.intrinsics!!
+        // A wrong optical centre can't be made up for by where the board is placed.
+        assertTrue(Calibrator.error(views, wide.copy(intrinsics = listOf(fx, fy, cx + 40, cy - 30)))!! > 0.5)
+    }
 
     @Test
     fun measuresGivenValuesOnTheSameViews() {

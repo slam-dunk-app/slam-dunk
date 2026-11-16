@@ -107,8 +107,12 @@ export interface CalibrationValues {
   /** fx, fy, cx, cy, in pixels. */
   readonly intrinsics: readonly number[];
   readonly distortion: readonly number[];
-  /** The number of views it was worked out from. */
+  /** The number of views taken for it. */
   readonly views: number;
+  /** Of those, the views kept out of the fit, on which its error is measured; 0 if none were. */
+  readonly testViews: number;
+  /** Its reprojection error on the views it was fitted to, in pixels. */
+  readonly fitErrorPx: number | null;
   /** Null if it wasn't looked for (no usable IMU), or wasn't found. */
   readonly imu: ImuValues | null;
 }
@@ -119,7 +123,7 @@ export interface Calibration {
   readonly name: string;
   /** Wall-clock time it was made, ms since the epoch. */
   readonly createdAt: number;
-  /** Its reprojection error, in pixels. */
+  /** Its reprojection error, in pixels: on the views kept out of the fit, if any were. */
   readonly errorPx: number;
   readonly values: CalibrationValues;
 }

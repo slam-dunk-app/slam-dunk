@@ -346,8 +346,13 @@ export function calibrationValues(v: CalibrationValues): string[] {
     `Focal length: ${fx.toFixed(1)} × ${fy.toFixed(1)} px`,
     `Optical centre: ${cx.toFixed(1)}, ${cy.toFixed(1)} px`,
     `Distortion: ${v.distortion.map((d) => d.toFixed(4)).join(", ")}`,
-    `Views: ${v.views}`,
+    v.testViews > 0
+      ? `Views: ${v.views - v.testViews} to calibrate, ${v.testViews} to test`
+      : `Views: ${v.views}`,
   ];
+  if (v.testViews > 0 && v.fitErrorPx !== null) {
+    lens.push(`Fit to the views calibrated with: ${formatError(v.fitErrorPx)}`);
+  }
   const imu = v.imu;
   if (!imu) return lens;
   const at = (row: number, column: number) => imu.transform[row]?.[column] ?? 0;
@@ -398,7 +403,8 @@ export function resultSummary(r: CalibrationResult): { verdict: string; facts: s
       : r.errorPx < USABLE_ERROR_PX
         ? "Usable calibration"
         : "Poor calibration – better try again";
-  const facts = [`Accuracy: ${formatError(r.errorPx)} (below ${GOOD_ERROR_PX} is good)`];
+  const on = r.values.testViews > 0 ? " on the test views" : "";
+  const facts = [`Accuracy: ${formatError(r.errorPx)}${on} (below ${GOOD_ERROR_PX} is good)`];
   if (r.ownErrorPx !== null)
     facts.push(`With the phone's own values: ${formatError(r.ownErrorPx)}`);
   facts.push(...calibrationValues(r.values));

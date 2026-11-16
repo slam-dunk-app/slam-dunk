@@ -11,6 +11,9 @@ import kotlin.test.assertTrue
 /** The rules of calibrating (design/behaviour.md, "Calibration"). */
 class CalibrationTest {
     private val lens = CalibrationValues("equidistant", listOf(358.21, 357.9, 511.62, 383.12), listOf(0.012, -0.0041, 0.0013, -0.0002), 30)
+
+    /** The same with five of its views kept out of the fit. */
+    private val tested = lens.copy(testViews = 5, fitErrorPx = 0.19)
     private val imu = ImuValues(
         // Nearly an exchange of axes, as a camera and an IMU mounted square to the phone give it: 0.3° off.
         listOf(listOf(0.002, -0.99999, -0.004, 0.0118), listOf(-0.99999, -0.002, -0.001, -0.0342), listOf(0.001, 0.004, -0.99999, 0.0021), listOf(0.0, 0.0, 0.0, 1.0)),
@@ -189,6 +192,13 @@ class CalibrationTest {
         val poor = resultSummary(CalibrationResult(1.8, 2.4, lens))
         assertEquals("Poor calibration – better try again", poor.first)
         assertEquals(listOf("Accuracy: 1.80 px (below 0.5 is good)", "With the phone's own values: 2.40 px"), poor.second.take(2))
+    }
+
+    @Test
+    fun `a calibration tested on views kept out of the fit says so`() {
+        val (_, facts) = resultSummary(CalibrationResult(0.31, null, tested))
+        assertEquals("Accuracy: 0.31 px on the test views (below 0.5 is good)", facts.first())
+        assertEquals(listOf("Views: 25 to calibrate, 5 to test", "Fit to the views calibrated with: 0.19 px"), calibrationValues(tested).drop(4))
     }
 
     @Test
