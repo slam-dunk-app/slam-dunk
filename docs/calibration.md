@@ -175,6 +175,13 @@ there if the calibration found how the camera sits to the IMU:
 stayed apart (rad/s, RMS), and, with a measured distance, `board_square_m`,
 the size of the board's squares that came out of the same fit.
 
+Debug builds also keep what the last moving about gave, in
+`Documents/VAMR Calibrations/last-run/`: `frames.csv` (each frame with the
+board: its time, exposure and readout times, the board's mean row, and the
+camera's rotation and position by it), `imu.csv` (the IMU's samples) and
+`result.txt` (what came of it). With these the camera–IMU fit can be run
+again on a PC, to look into a calibration that went wrong.
+
 **Import** on the settings page takes such a file from anywhere on the phone:
 one made on another phone of the same model, or one from before a reinstall
 (Android doesn't let a reinstalled app see the files of the old install, but

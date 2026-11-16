@@ -466,7 +466,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val c = choice ?: return
         calibrationSession?.close()
         lateinit var session: CalibrationSession
-        session = CalibrationSession(c.size.width, c.size.height) { views, sight, seen ->
+        // Debug builds keep what the last moving about gave, next to the calibrations.
+        val log = File(storage.root.parentFile, "${CalibrationFiles.FOLDER}/last-run").takeIf { BuildConfig.DEBUG }
+        session = CalibrationSession(c.size.width, c.size.height, log) { views, sight, seen ->
             main.post {
                 if (calibrationSession !== session) return@post
                 coverage.value = seen

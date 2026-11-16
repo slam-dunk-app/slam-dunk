@@ -9,6 +9,7 @@ import ch.vamr.core.BoardSight
 import ch.vamr.dataset.ImuSample
 import ch.vamr.dataset.RecordingInfo
 import ch.vamr.recorder.capture.CapturedFrame
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -27,11 +28,14 @@ class Coverage(val width: Int, val height: Int, val taken: FloatArray, val seen:
  * again, with the views as they are. Detection takes longer than a frame lasts, so it runs on a
  * thread of its own and frames that come meanwhile are skipped.
  *
- * [onProgress] is called on that thread after every frame looked at.
+ * [onProgress] is called on that thread after every frame looked at. With [log] (debug builds),
+ * what the moving about gave is written there each time the calibration is worked out, to look
+ * into one that went wrong.
  */
 class CalibrationSession(
     private val width: Int,
     private val height: Int,
+    private val log: File?,
     private val onProgress: (views: Int, sight: BoardSight, coverage: Coverage) -> Unit,
 ) {
     /**
@@ -50,7 +54,7 @@ class CalibrationSession(
     )
 
     /** A frame taken while the phone moved: the board in it, and when the frame saw it. */
-    private class Moving(val view: View, val timeNs: Long)
+    private class Moving(val view: View, val timeNs: Long, val frame: CapturedFrame)
 
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "calibration") }
     private val busy = AtomicBoolean()
@@ -107,7 +111,7 @@ class CalibrationSession(
         val seen = detector.detect(frame.data, frame.width, frame.height)
         val sight = if (moving) {
             val enough = seen?.takeIf { it.size >= ViewSelector.MIN_CORNERS }
-            if (enough != null) movingFrames += Moving(enough, sawBoardAt(frame, enough))
+            if (enough != null) movingFrames += Moving(enough, sawBoardAt(frame, enough), frame)
             if (enough == null) BoardSight.NONE else BoardSight.SEEN
         } else when (selector.offer(seen, frame.timeNs)) {
             ViewSelector.Outcome.NO_BOARD -> BoardSight.NONE
@@ -147,6 +151,7 @@ class CalibrationSession(
                     // The camera's path from the board, now that the camera is known, against the IMU.
                     val poses = movingFrames.mapNotNull { frame -> Calibrator.pose(frame.view, frame.timeNs, it.parameters) }
                     val imu = if (moved) ImuAlignment.align(poses, synchronized(samples) { samples.toList() }) else null
+                    if (moved) log?.let { dir -> runCatching { writeLog(dir, it, imu) } }
                     Computed(
                         it.parameters.copy(tImuCamera = imu?.fit?.tImuCamera, timeOffsetS = imu?.fit?.timeOffsetS),
                         it.errorPx,
@@ -159,6 +164,32 @@ class CalibrationSession(
                 },
             )
         }
+    }
+
+    /**
+     * Writes what the moving about gave into [dir]: the frames with the board (when each was
+     * taken, its exposure and readout times, the board's mean row, and the camera's place by it),
+     * the IMU's samples, and what came of it.
+     */
+    private fun writeLog(dir: File, fit: Calibrator.Fit, imu: ImuAlignment.Outcome?) {
+        dir.mkdirs()
+        File(dir, "frames.csv").writeText(
+            "frame_ns,exposure_s,readout_s,mean_row,rows,corners,pose\n" + movingFrames.joinToString("\n") { m ->
+                val row = (0 until m.view.size).sumOf { m.view.points[2 * it + 1].toDouble() } / m.view.size
+                val pose = Calibrator.pose(m.view, m.timeNs, fit.parameters)?.let { (it.rotation + it.position).joinToString(" ") }.orEmpty()
+                listOf(m.frame.timeNs, m.frame.exposureTimeS, m.frame.rollingShutterReadoutS, row, m.frame.height, m.view.size, pose).joinToString(",")
+            },
+        )
+        File(dir, "imu.csv").writeText(
+            "time_ns,gx,gy,gz,ax,ay,az\n" + synchronized(samples) { samples.toList() }.joinToString("\n") { s ->
+                listOf(s.timeNs, s.gx, s.gy, s.gz, s.ax, s.ay, s.az).joinToString(",")
+            },
+        )
+        File(dir, "result.txt").writeText(
+            "intrinsics ${fit.parameters.intrinsics}\ndistortion ${fit.parameters.distortion}\nerror_px ${fit.errorPx}\n" +
+                "problem ${imu?.problem}\nT_imu_camera ${imu?.fit?.tImuCamera}\ntime_offset_s ${imu?.fit?.timeOffsetS}\n" +
+                "gyro_residual ${imu?.fit?.gyroResidual}\ndistance_measured ${imu?.fit?.distanceMeasured}\nsquare_m ${imu?.fit?.squareM}\n",
+        )
     }
 
     /** Stops looking at frames, until the phone is moved about again. */
