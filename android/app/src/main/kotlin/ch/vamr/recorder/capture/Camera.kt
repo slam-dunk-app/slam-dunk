@@ -401,6 +401,9 @@ class Exposure(characteristics: CameraCharacteristics) {
     /** Exposure time × ISO, in ns. */
     private var product = 0.0
 
+    /** The longest exposure time for now; see [cap]. Declared before `init`, which already splits by it. */
+    private var longest = MAX_EXPOSURE_NS
+
     var manual: Manual? = null
         private set
 
@@ -409,9 +412,6 @@ class Exposure(characteristics: CameraCharacteristics) {
         // indoor exposure), so no frame is ever exposed longer than the cap.
         if (canManual && exposureRange != null && isoRange != null) manual = split(lastProduct)
     }
-
-    /** The longest exposure time for now; see [cap]. */
-    private var longest = MAX_EXPOSURE_NS
 
     /**
      * Sets the longest exposure time, at most [MAX_EXPOSURE_NS]. The image stays as bright, by the
@@ -461,7 +461,8 @@ class Exposure(characteristics: CameraCharacteristics) {
 
     private fun split(target: Double): Manual {
         val minE = exposureRange!!.lower
-        val maxE = minOf(exposureRange.upper, longest)
+        // Never below the shortest the sensor can do, whatever the cap.
+        val maxE = maxOf(minE, minOf(exposureRange.upper, longest))
         val minIso = isoRange!!.lower
         val maxIso = isoRange.upper
         product = target.coerceIn(minE.toDouble() * minIso, maxE.toDouble() * maxIso)
