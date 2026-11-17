@@ -51,6 +51,7 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
             timing = Controller.TIMING,
             newRecordingId = "r${now().toLong()}",
             simulateStorage = true,
+            simulateCamera = true,
         )
         state.value = update(state.value, e, ctx)
     }
@@ -80,6 +81,7 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
             is Scenarios.Action.Back -> dispatch(Event.Back)
             is Scenarios.Action.StorageFull -> dispatch(Event.StorageFull)
             is Scenarios.Action.Permissions -> dispatch(a.change)
+            is Scenarios.Action.FrameRates -> dispatch(Event.FrameRatesChanged(a.frameRates))
             is Scenarios.Action.Tap -> tap(a.target)
         }
     }
@@ -95,7 +97,10 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
             "shutter" -> dispatch(Event.TapShutter)
             "dismiss" -> dispatch(Event.DismissCard)
             "fix" -> dispatch(Event.RequestAccess(Sensor.valueOf(arg!!.uppercase())))
-            "toggle" -> dispatch(Event.ToggleSetting(Setting.valueOf(arg!!.uppercase())))
+            // camelCase in the scenarios, e.g. autoFrameRate → AUTO_FRAME_RATE.
+            "toggle" -> dispatch(Event.ToggleSetting(Setting.valueOf(arg!!.replace(Regex("([A-Z])"), "_$1").uppercase())))
+            "fps" -> dispatch(Event.PickFrameRate(arg!!.toInt()))
+            "open" -> dispatch(Event.OpenPage(PageId.valueOf(arg!!.uppercase())))
             "select" -> s.recordings.getOrNull(arg!!.toInt())?.let { dispatch(Event.SelectRecording(it.id)) }
             "delete" -> s.page?.selected?.let { dispatch(Event.DeleteRecording(it)) }
             "undo" -> dispatch(Event.UndoDelete)

@@ -312,11 +312,12 @@ through the image.
 
 **The local grid** is guessed from the country, first found of: the mobile
 network the phone is on, the SIM's home country, the region of the phone's
-language setting. With none, 50 Hz, as in most of the world. The 60 Hz
-countries are the US, Canada, Mexico, most of Central America, Brazil,
-Colombia, Venezuela, Peru, Ecuador, South Korea, Taiwan, the Philippines,
-Saudi Arabia, and Japan (whose east is in fact on 50 Hz; one guess for the
-whole country). The guess is made again each time the app starts, so
+language setting. With none, 50 Hz, as in most of the world. On 60 Hz are
+North and Central America and much of the Caribbean; Brazil, Colombia,
+Venezuela, Peru, Ecuador, Guyana and Suriname; South Korea, Taiwan, the
+Philippines, Saudi Arabia and Japan (whose east is in fact on 50 Hz; one guess
+for the whole country); Liberia and the US territories in the Pacific.
+The guess is made again each time the app starts, so
 Automatic follows the user abroad.
 
 **Which rates a camera can do** comes from what the platform reports for it,

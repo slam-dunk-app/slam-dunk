@@ -28,7 +28,12 @@ import ch.vamr.core.Measurements
 import ch.vamr.core.Permissions
 import ch.vamr.core.Settings as AppSettings
 import ch.vamr.core.Timing
+import ch.vamr.core.FRAME_RATES
+import ch.vamr.core.FrameRateSetting
 import ch.vamr.core.forgotten
+import ch.vamr.core.frameRate
+import ch.vamr.core.mainsHz
+import ch.vamr.core.rateInUse
 import ch.vamr.core.tokens.Tokens
 import ch.vamr.core.update
 import ch.vamr.dataset.ImuHistory
@@ -66,6 +71,20 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         if (ch.vamr.recorder.capture.Overrides.camera == "main") all.firstOrNull { it.lens == CameraChoice.Lens.MAIN } else all.firstOrNull()
     }.getOrNull()
     private var camera: Camera? = null
+
+    /** A camera is being released before another opens (main thread). */
+    private var cameraClosing = false
+
+    /** The local power grid in Hz, guessed from the country when the app becomes visible. */
+    private var mains = 50
+
+    /**
+     * Rates that failed their check on this camera (fewer frames than asked), until the app is
+     * updated (behaviour.md, "Frame rate").
+     */
+    private val failedRatesKey = "failedRates:${choice?.datasetId}:${BuildConfig.VERSION_CODE}"
+    private var failedRates: Set<Int> = prefs.getString(failedRatesKey, null).orEmpty()
+        .split(',').mapNotNull { it.toIntOrNull() }.toSet()
     private var cameraTexture: SurfaceTexture? = null
     @Volatile
     private var cameraClock = CameraClock.UNKNOWN
@@ -103,14 +122,17 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** The recording in progress's own rate; main thread only. */
     private var recentRate: RecentRate? = null
 
-    val state = mutableStateOf(
-        AppState(
-            permissions = Permissions(cameraAccess(), ch.vamr.core.Access.GRANTED, locationAccess()),
-            settings = AppSettings(prefs.getBoolean(KEY_IMU, true), prefs.getBoolean(KEY_GPS, true)),
-            measurements = measure(),
-            recordings = emptyList(),
-        ),
-    )
+    val state = run {
+        val settings = AppSettings(prefs.getBoolean(KEY_IMU, true), prefs.getBoolean(KEY_GPS, true), loadFrameRate())
+        mutableStateOf(
+            AppState(
+                permissions = Permissions(cameraAccess(), ch.vamr.core.Access.GRANTED, locationAccess()),
+                settings = settings,
+                measurements = measure(settings),
+                recordings = emptyList(),
+            ),
+        )
+    }
 
     /** Monotonic ms, the clock of the state's times (frames use the same: System.nanoTime). */
     fun now(): Double = System.nanoTime() / 1e6
@@ -129,6 +151,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         if (after === before) return
         state.value = after
         effects(before, after)
+        followFrameRate()
     }
 
     private fun effects(before: AppState, after: AppState) {
@@ -149,7 +172,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             }
         }
         if (before.settings != after.settings) {
-            prefs.edit { putBoolean(KEY_IMU, after.settings.imu).putBoolean(KEY_GPS, after.settings.gps) }
+            prefs.edit {
+                putBoolean(KEY_IMU, after.settings.imu).putBoolean(KEY_GPS, after.settings.gps)
+                putString(KEY_FRAME_RATE, (after.settings.frameRate as? FrameRateSetting.Manual)?.fps?.toString() ?: "auto")
+            }
             applySensors()
         }
     }
@@ -159,6 +185,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** The app is visible: open the camera, start the sensors, look at the storage. */
     fun start() {
         started = true
+        mains = mainsHz(country())
+        prefs.all.keys.filter { it.startsWith("failedRates:") && it != failedRatesKey }.forEach { key -> prefs.edit { remove(key) } }
+        dispatch(Event.Measured(measure()))
         refreshPermissions()
         applySensors()
         openCamera()
@@ -202,6 +231,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 lastMeasure = t
                 refreshPermissions()
                 recorder?.let { r -> recentRate?.add(t, r.bytesWritten) }
+                checkFrameRate()
                 dispatch(Event.Measured(measure()))
                 watchStorage()
             }
@@ -212,20 +242,25 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     // Camera
 
     private fun openCamera() {
-        if (!started || camera != null) return
+        if (!started || camera != null || cameraClosing) return
         val texture = cameraTexture ?: return
         val c = choice ?: return
         if (cameraAccess() == CameraAccess.DENIED) return
         renderer.setCameraSize(c.size.width, c.size.height)
-        val cam = Camera(cameraManager, c, object : Camera.Listener {
+        // A camera that can do none of the rates still shows its feed; it just can't record.
+        val fps = state.value.frameRate() ?: c.aeRates.lastOrNull() ?: 30
+        // Callbacks from a camera that has since been replaced (main thread) are ignored.
+        lateinit var cam: Camera
+        cam = Camera(cameraManager, c, fps, object : Camera.Listener {
             override fun onOpened() {
-                main.post { dispatch(Event.PermissionsChanged(camera = CameraAccess.GRANTED)) }
+                main.post { if (camera === cam) dispatch(Event.PermissionsChanged(camera = CameraAccess.GRANTED)) }
             }
 
             override fun onFrame(frame: CapturedFrame) = onCameraFrame(frame)
 
             override fun onClosed(inUse: Boolean, error: Boolean) {
                 main.post {
+                    if (camera !== cam) return@post
                     camera?.close()
                     camera = null
                     if (started) dispatch(Event.PermissionsChanged(camera = if (cameraAccess() == CameraAccess.DENIED) CameraAccess.DENIED else CameraAccess.BUSY))
@@ -234,12 +269,72 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
             override fun onClock(clock: CameraClock) {
                 cameraClock = clock
-                main.post { dispatch(Event.Measured(measure())) }
+                main.post { if (camera === cam) dispatch(Event.Measured(measure())) }
             }
         })
         camera = cam
         cam.open(texture)
     }
+
+    /**
+     * The camera runs at the rate in use: when that changes, it restarts with the new one. Not
+     * during a recording, which keeps the rate it started with; it follows when the recording stops.
+     */
+    private fun followFrameRate() {
+        val cam = camera ?: return
+        val s = state.value
+        if (s.recording != null || s.frameRate() == null || cam.fps == s.frameRate()) return
+        camera = null
+        // The new one opens once the old one is released, or the phone may refuse it as in use.
+        cameraClosing = true
+        cam.close {
+            main.post {
+                cameraClosing = false
+                openCamera()
+                dispatch(Event.Measured(measure()))
+            }
+        }
+    }
+
+    /**
+     * A rate the camera delivers clearly fewer frames at than asked (below 95 % over 3 s, on the
+     * preview) counts as unavailable from then on; the next one in the fallback order takes over.
+     */
+    private fun checkFrameRate() {
+        val cam = camera ?: return
+        if (state.value.recording != null) return
+        val measured = cam.measuredFps() ?: return
+        if (measured >= cam.fps * FRAME_RATE_SHORTFALL) return
+        Log.w(TAG, "camera delivers %.1f of %d fps: rate unavailable".format(java.util.Locale.ROOT, measured, cam.fps))
+        failedRates = failedRates + cam.fps
+        prefs.edit { putString(failedRatesKey, failedRates.sorted().joinToString(",")) }
+        dispatch(Event.Measured(measure()))
+    }
+
+    /** The rates this camera can do: what it reports, less those that failed their check. */
+    private fun availableRates(): List<Int> = choice?.frameRates?.filter { it !in failedRates }.orEmpty()
+
+    /** The rate the camera runs at, or would with [settings]. */
+    private fun rateNow(settings: AppSettings): Int =
+        camera?.fps ?: rateInUse(settings.frameRate, availableRates(), mains) ?: DEFAULT_FPS
+
+    /**
+     * The country the phone is in, for the power grid, as ISO 3166 alpha-2: the mobile network's,
+     * else the SIM's, else the language setting's region. Null if none says.
+     */
+    private fun country(): String? {
+        val phone = context.getSystemService(android.telephony.TelephonyManager::class.java)
+        val candidates = listOf(
+            runCatching { phone?.networkCountryIso }.getOrNull(),
+            runCatching { phone?.simCountryIso }.getOrNull(),
+            java.util.Locale.getDefault().country,
+        )
+        return candidates.firstOrNull { it != null && it.length == 2 }
+    }
+
+    private fun loadFrameRate(): FrameRateSetting =
+        prefs.getString(KEY_FRAME_RATE, null)?.toIntOrNull()?.takeIf { it in FRAME_RATES }
+            ?.let { FrameRateSetting.Manual(it) } ?: FrameRateSetting.Auto
 
     private fun onCameraFrame(frame: CapturedFrame) {
         val r = recorder
@@ -299,6 +394,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             extra = mapOf(
                 "recorder" to mapOf(
                     "camera_size" to listOf(c.size.width, c.size.height),
+                    "frame_rate_hz" to camera?.fps,
+                    "frame_rate_measured_hz" to camera?.measuredFps()?.let { Math.round(it * 10) / 10.0 },
                     "camera_clock" to cameraClock.name.lowercase(),
                     "imu_sensor" to imu.description(),
                     "imu_nominal_rate_hz" to nominalRate?.let { Math.round(it * 10) / 10.0 },
@@ -373,9 +470,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
      * that compresses worse than the earlier ones shows at once, one that compresses better doesn't
      * make the estimate optimistic.
      */
-    private fun dataRate(): Double {
+    private fun dataRate(settings: AppSettings = state.value.settings): Double {
         val c = choice ?: return FALLBACK_DATA_RATE
-        val planned = sizeEstimate.bytesPerSecond(c.size.width, c.size.height, CameraChoice.FPS.toDouble())
+        val planned = sizeEstimate.bytesPerSecond(c.size.width, c.size.height, rateNow(settings).toDouble())
         val recent = if (recorder != null) recentRate?.bytesPerSecond() else null
         return maxOf(planned, recent ?: 0.0)
     }
@@ -453,14 +550,15 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
     private fun granted(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
-    private fun measure(): Measurements {
+    private fun measure(settings: AppSettings = state.value.settings): Measurements {
         val c = choice
         val fix = gps.lastFix?.takeIf { (gps.lastFixAgeS() ?: 99.0) < 5 }
         return Measurements(
             camera = Measurements.Camera(
                 lens = c?.lens?.label ?: "Main",
                 height = c?.size?.height ?: 0,
-                fps = CameraChoice.FPS,
+                fps = camera?.measuredFps()?.let { Math.round(it).toInt() } ?: rateNow(settings),
+                frameRates = availableRates(),
                 focusLocked = true,
                 stabilisationOff = c == null || !c.hasOis || c.canDisableOis,
             ),
@@ -471,7 +569,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             ),
             gps = Measurements.Gps(fix?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble(), 1),
             freeBytes = (storage.availableBytes() - RESERVE_BYTES).coerceAtLeast(0),
-            dataRate = dataRate(),
+            dataRate = dataRate(settings),
+            mainsHz = mains,
         )
     }
 
@@ -482,6 +581,12 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         const val RECORDER = "vamr-recorder"
         private const val KEY_IMU = "imu"
         private const val KEY_GPS = "gps"
+        /** "auto", or the manual rate. */
+        private const val KEY_FRAME_RATE = "frameRate"
+        private const val DEFAULT_FPS = 30
+
+        /** Below this share of the rate asked for, a rate counts as unavailable. */
+        private const val FRAME_RATE_SHORTFALL = 0.95
         private const val KEY_SIZE_ESTIMATE = "sizeEstimate"
 
         /** Bytes per second, as the app learned them before [SizeEstimate]; removed when seen. */
