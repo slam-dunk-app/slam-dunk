@@ -1,11 +1,17 @@
 package ch.vamr.recorder.calibration
 
+import ch.vamr.calibration.Board
 import ch.vamr.calibration.BoardDetector
+import ch.vamr.calibration.CameraPose
 import ch.vamr.calibration.Calibrator
+import ch.vamr.calibration.ImuAlignment
+import ch.vamr.calibration.View
 import ch.vamr.calibration.ViewSelector
 import ch.vamr.core.BoardSight
+import ch.vamr.dataset.ImuSample
 import ch.vamr.dataset.RecordingInfo
 import ch.vamr.recorder.capture.CapturedFrame
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -19,21 +25,27 @@ class Coverage(val width: Int, val height: Int, val taken: FloatArray, val seen:
 
 /**
  * One run of calibrating: looks for the board in the camera's frames and collects still views of
- * it, then works out the calibration from them ([compute]). Detection takes longer than a frame
- * lasts, so it runs on a thread of its own and frames that come meanwhile are skipped.
+ * it; then, from [startMoving], keeps every frame that shows the board, and the IMU's samples
+ * with them; then works out the calibration from all that ([compute]). The moving can be done
+ * again, with the views as they are. Detection takes longer than a frame lasts, so it runs on a
+ * thread of its own and frames that come meanwhile are skipped.
  *
- * [onProgress] is called on that thread after every frame looked at.
+ * [onProgress] is called on that thread after every frame looked at. With [log] (debug builds),
+ * all that went into the calibration and what came of it is written there each time it is worked
+ * out, so that one that went wrong can be worked out again on a computer.
  */
 class CalibrationSession(
     private val width: Int,
     private val height: Int,
+    private val log: File?,
     private val onProgress: (views: Int, sight: BoardSight, coverage: Coverage) -> Unit,
 ) {
     /**
-     * What was worked out: the camera's [parameters], their error on the views they were fitted
-     * to ([errorPx]) and on the [testViews] kept out of the fit ([testErrorPx]), the number of
-     * [views] in all, and the error of the phone's own values (on the views kept out, or on all if
-     * none were).
+     * What was worked out: the camera's [parameters] (with the IMU's, if [imu] was found), their
+     * error on the views they were fitted to ([errorPx]) and on the [testViews] kept out of the
+     * fit ([testErrorPx]), the number of [views] in all, the error of the phone's own values (on
+     * the views kept out, or on all if none were), whether the phone was moved about for the IMU
+     * and, if that told nothing, why. [squareM] is the board's square as measured, if the IMU was found.
      */
     class Computed(
         val parameters: RecordingInfo.CameraParameters,
@@ -42,7 +54,32 @@ class CalibrationSession(
         val testViews: Int,
         val views: Int,
         val ownErrorPx: Double?,
+        val imu: ImuAlignment.Fit?,
+        val moved: Boolean,
+        val imuProblem: ImuAlignment.Problem?,
+        val squareM: Double?,
     )
+
+    /**
+     * A frame taken while the phone moved: the board in it, and what tells when the frame saw it
+     * (see [sawBoardAt]). Only the numbers are kept: the frame's buffer goes back for reuse.
+     */
+    private class Moving(val view: View, val frameNs: Long, val exposureS: Double, val readoutS: Double, val rows: Int) {
+        /** The board's mean row, in pixels. */
+        val row: Double
+            get() = (0 until view.size).sumOf { view.points[2 * it + 1].toDouble() } / view.size
+
+        /**
+         * When the frame saw the board: the middle of its exposure in the rows the board is in.
+         * The sensor reads its rows out one after another, so the lower in the frame, the later.
+         */
+        val sawBoardAt: Long
+            get() {
+                val exposure = exposureS.takeIf { it.isFinite() } ?: 0.0
+                val readout = readoutS.takeIf { it.isFinite() } ?: 0.0
+                return frameNs + ((exposure / 2 + readout * row / rows) * 1e9).toLong()
+            }
+    }
 
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "calibration") }
     private val busy = AtomicBoolean()
@@ -53,6 +90,28 @@ class CalibrationSession(
     /** Frames are looked at: not while the calibration is worked out, nor after. */
     @Volatile
     private var looking = true
+
+    @Volatile
+    private var moving = false
+    private var moved = false
+    private val movingFrames = ArrayList<Moving>()
+    private val samples = ArrayList<ImuSample>()
+
+    /** The views are in: from now on the phone is moved about. Again, it starts over. */
+    fun startMoving() {
+        worker.execute {
+            movingFrames.clear()
+            synchronized(samples) { samples.clear() }
+            moved = true
+            moving = true
+            looking = true
+        }
+    }
+
+    /** Takes an IMU sample, from any thread. Kept only while the phone is moved about. */
+    fun imu(sample: ImuSample) {
+        if (moving) synchronized(samples) { samples += sample }
+    }
 
     /** Takes over [frame] and releases it. */
     fun frame(frame: CapturedFrame) {
@@ -75,7 +134,11 @@ class CalibrationSession(
 
     private fun look(frame: CapturedFrame) {
         val seen = detector.detect(frame.data, frame.width, frame.height)
-        val sight = when (selector.offer(seen, frame.timeNs)) {
+        val sight = if (moving) {
+            val enough = seen?.takeIf { it.size >= ViewSelector.MIN_CORNERS }
+            if (enough != null) movingFrames += Moving(enough, frame.timeNs, frame.exposureTimeS, frame.rollingShutterReadoutS, frame.height)
+            if (enough == null) BoardSight.NONE else BoardSight.SEEN
+        } else when (selector.offer(seen, frame.timeNs)) {
             ViewSelector.Outcome.NO_BOARD -> BoardSight.NONE
             ViewSelector.Outcome.MOVING -> BoardSight.MOVING
             ViewSelector.Outcome.SEEN -> BoardSight.SEEN
@@ -88,28 +151,93 @@ class CalibrationSession(
     }
 
     /**
-     * Works out the calibration from the views, which ends looking for more; [done] gets it, or
-     * null if the views allow none, on the run's thread. [own] are the phone's own values, to
-     * compare with.
+     * Works out the calibration from what was collected, which ends here; [done] gets it, or null
+     * if the views allow none, on the run's thread. [own] are the phone's own values, to compare
+     * with; [squareM] is the board's square as measured, for the IMU.
      */
-    fun compute(own: RecordingInfo.CameraParameters?, done: (Computed?) -> Unit) {
+    fun compute(own: RecordingInfo.CameraParameters?, squareM: Double, done: (Computed?) -> Unit) {
         worker.execute {
             looking = false
+            moving = false
             val views = selector.views
             val fit = runCatching { Calibrator.calibrate(views, width, height) }.getOrNull()
+            // The camera's path from the board, now that the camera is known, against the IMU.
+            val poses = fit?.let { movingFrames.map { frame -> Calibrator.pose(frame.view, frame.sawBoardAt, it.parameters) } }.orEmpty()
+            val imu = if (fit != null && moved) ImuAlignment.align(poses.filterNotNull(), synchronized(samples) { samples.toList() }) else null
+            log?.let { dir -> runCatching { writeLog(dir, views, fit, poses, imu, own, squareM) } }
             done(
                 fit?.let {
                     Computed(
-                        it.parameters,
+                        it.parameters.copy(tImuCamera = imu?.fit?.tImuCamera, timeOffsetS = imu?.fit?.timeOffsetS),
                         it.errorPx,
                         it.testErrorPx,
                         it.testViews,
                         views.size,
                         own?.let { values -> Calibrator.error(Calibrator.split(views).second.ifEmpty { views }, values) },
+                        imu?.fit,
+                        moved,
+                        imu?.problem,
+                        squareM.takeIf { imu?.fit != null },
                     )
                 },
             )
         }
+    }
+
+    /**
+     * Writes all that went into the calibration into [dir], and what came of it, so that it can
+     * be worked out again elsewhere: the still [views] (views.csv: each one's corner ids and
+     * their x y in pixels; every [Calibrator.TEST_EVERY]th is a test view); the frames with the
+     * board while the phone moved (frames.csv: what tells when each saw it, its corners, and the
+     * camera's place by it, [poses], as the 3 × 3 rotation by rows and the position in squares);
+     * the IMU's samples (imu.csv); and the camera, the phone's own camera–IMU values and what the
+     * IMU's fit came to (result.txt).
+     */
+    private fun writeLog(
+        dir: File,
+        views: List<View>,
+        fit: Calibrator.Fit?,
+        poses: List<CameraPose?>,
+        imu: ImuAlignment.Outcome?,
+        own: RecordingInfo.CameraParameters?,
+        squareM: Double,
+    ) {
+        dir.mkdirs()
+        fun View.columns() = listOf(ids.joinToString(" "), points.joinToString(" "))
+        File(dir, "views.csv").writeText(
+            "view,ids,points\n" + views.withIndex().joinToString("\n") { (i, v) -> (listOf(i) + v.columns()).joinToString(",") },
+        )
+        File(dir, "frames.csv").writeText(
+            "frame_ns,exposure_s,readout_s,rows,mean_row,time_ns,corners,ids,points,pose\n" + movingFrames.withIndex().joinToString("\n") { (i, m) ->
+                val pose = poses.getOrNull(i)?.let { (it.rotation + it.position).joinToString(" ") }.orEmpty()
+                (listOf(m.frameNs, m.exposureS, m.readoutS, m.rows, m.row, m.sawBoardAt, m.view.size) + m.view.columns() + pose).joinToString(",")
+            },
+        )
+        File(dir, "imu.csv").writeText(
+            "time_ns,gx,gy,gz,ax,ay,az\n" + synchronized(samples) { samples.toList() }.joinToString("\n") { s ->
+                listOf(s.timeNs, s.gx, s.gy, s.gz, s.ax, s.ay, s.az).joinToString(",")
+            },
+        )
+        val outcome = when {
+            !moved -> "not moved"
+            imu == null -> "no camera calibration"
+            imu.fit != null -> "fit"
+            else -> "problem ${imu.problem}"
+        }
+        File(dir, "result.txt").writeText(
+            "image_size $width $height\nboard ${Board.SQUARES_X} x ${Board.SQUARES_Y} squares, marker ratio ${Board.MARKER_RATIO}\n" +
+                "intrinsics ${fit?.parameters?.intrinsics}\ndistortion ${fit?.parameters?.distortion}\n" +
+                "error_px ${fit?.errorPx}\ntest_error_px ${fit?.testErrorPx}\ntest_views ${fit?.testViews}\n" +
+                "phone_T_imu_camera ${own?.tImuCamera}\nphone_time_offset_s ${own?.timeOffsetS}\nsquare_m $squareM\n" +
+                "imu_outcome $outcome\nT_imu_camera ${imu?.fit?.tImuCamera}\ntime_offset_s ${imu?.fit?.timeOffsetS}\n" +
+                "gyro_residual ${imu?.fit?.gyroResidual}\ndistance_measured ${imu?.fit?.distanceMeasured}\n",
+        )
+    }
+
+    /** Stops looking at frames, until the phone is moved about again. */
+    fun pause() {
+        looking = false
+        moving = false
     }
 
     /** Ends the run and drops what it collected. */

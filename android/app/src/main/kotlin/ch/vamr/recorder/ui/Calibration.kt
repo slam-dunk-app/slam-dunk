@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import ch.vamr.core.AppState
 import ch.vamr.core.Calibrating
@@ -42,10 +44,12 @@ import ch.vamr.core.Calibration
 import ch.vamr.core.Event
 import ch.vamr.core.Text
 import ch.vamr.core.Viewport
+import ch.vamr.core.boardSquareMm
 import ch.vamr.core.calibrationDetail
 import ch.vamr.core.calibrationHint
 import ch.vamr.core.calibrationValues
 import ch.vamr.core.chosenCalibration
+import ch.vamr.core.imuUsable
 import ch.vamr.core.ownValues
 import ch.vamr.core.ownValuesDetail
 import ch.vamr.core.resultSummary
@@ -166,34 +170,64 @@ fun CalibrationPage(s: AppState, actions: PageActions, reducedMotion: Boolean) {
                 BasicText(step, Modifier.weight(1f), style = Tokens.typography.rowTitle.onFeed())
             }
         }
-        Pills {
-            ActionPill(0, Icon.SHARE, Text.PRINT_BOARD, primary, reducedMotion, actions.printBoard)
-            ActionPill(1, Icon.CAMERA, Text.START, primary, reducedMotion) { actions.send(Event.StartCalibration) }
+        val startCamera = { actions.send(Event.StartCalibration(withImu = false)) }
+        // The square size matters only to the IMU, and the IMU option needs a usable IMU.
+        if (s.imuUsable()) {
+            var square by rememberSaveable { mutableStateOf(s.settings.boardSquareMm.toBigDecimal().stripTrailingZeros().toPlainString()) }
+            val squareMm = boardSquareMm(square)
+            Field(Text.BOARD_SQUARE, square, { square = it }, if (squareMm == null) Tokens.color.text.danger.color else primary, KeyboardType.Decimal)
+            // Three pills don't fit a row: the board to print gets one of its own.
+            Pills { ActionPill(0, Icon.SHARE, Text.PRINT_BOARD, primary, reducedMotion, actions.printBoard) }
+            Pills {
+                ActionPill(0, Icon.CAMERA, Text.START_CAMERA, primary, reducedMotion, startCamera)
+                ActionPill(1, Icon.IMU, Text.START_CAMERA_AND_IMU, primary, reducedMotion) {
+                    if (squareMm != null) {
+                        actions.send(Event.SetBoardSquare(squareMm))
+                        actions.send(Event.StartCalibration(withImu = true))
+                    }
+                }
+            }
+        } else {
+            Pills {
+                ActionPill(0, Icon.SHARE, Text.PRINT_BOARD, primary, reducedMotion, actions.printBoard)
+                ActionPill(1, Icon.CAMERA, Text.START_CAMERA, primary, reducedMotion, startCamera)
+            }
         }
     } else {
         val (verdict, facts) = resultSummary(result)
         var name by rememberSaveable { mutableStateOf(actions.calibrationName) }
         BasicText(verdict, style = Tokens.typography.rowTitle.onFeed())
         Facts(facts)
-        BasicText(
-            Text.CALIBRATION_NAME,
-            Modifier.padding(top = Tokens.space.page.pinsBottom.dp).semantics { hideFromAccessibility() },
-            style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color),
-        )
-        BasicTextField(
-            name,
-            { name = it },
-            Modifier.fillMaxWidth().padding(vertical = Tokens.space.page.headerGap.dp).semantics { contentDescription = Text.CALIBRATION_NAME },
-            textStyle = Tokens.typography.rowTitle.onFeed(),
-            singleLine = true,
-            cursorBrush = SolidColor(primary),
-        )
-        Box(Modifier.fillMaxWidth().height(Tokens.size.divider.dp).background(Tokens.color.divider.color))
+        Field(Text.CALIBRATION_NAME, name, { name = it }, primary)
+        // Only the moving about again, for what it didn't tell about the IMU the first time.
+        if (result.moved && s.imuUsable()) {
+            Pills { ActionPill(0, Icon.IMU, Text.MOVE_AGAIN, primary, reducedMotion) { actions.send(Event.MoveAgain) } }
+        }
         Pills {
             ActionPill(0, Icon.CHECK, Text.SAVE, primary, reducedMotion) { actions.saveCalibration(name) }
             ActionPill(1, Icon.CLOSE, Text.DISCARD, Tokens.color.text.danger.color, reducedMotion) { actions.send(Event.Back) }
         }
     }
+}
+
+/** A text field on the calibration page: its [label] in small print above, a line below. */
+@Composable
+private fun Field(label: String, value: String, onChange: (String) -> Unit, color: Color, keyboard: KeyboardType = KeyboardType.Unspecified) {
+    BasicText(
+        label,
+        Modifier.padding(top = Tokens.space.page.pinsBottom.dp).semantics { hideFromAccessibility() },
+        style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color),
+    )
+    BasicTextField(
+        value,
+        onChange,
+        Modifier.fillMaxWidth().padding(vertical = Tokens.space.page.headerGap.dp).semantics { contentDescription = label },
+        textStyle = Tokens.typography.rowTitle.onFeed(color),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        singleLine = true,
+        cursorBrush = SolidColor(Tokens.color.text.primary.color),
+    )
+    Box(Modifier.fillMaxWidth().height(Tokens.size.divider.dp).background(Tokens.color.divider.color))
 }
 
 /**

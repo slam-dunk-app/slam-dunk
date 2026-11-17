@@ -186,6 +186,14 @@ class Camera(
         }
     }
 
+    /**
+     * Limits the exposure time to [maxNs], from any thread: shorter than usual while a calibration
+     * needs sharp frames in motion (see [Exposure.cap]).
+     */
+    fun capExposure(maxNs: Long) {
+        handler.post { if (exposure.cap(maxNs)) repeat() }
+    }
+
     /** (Re)issues the repeating request with the current exposure. */
     private fun repeat() {
         val camera = device ?: return
@@ -393,6 +401,9 @@ class Exposure(characteristics: CameraCharacteristics) {
     /** Exposure time × ISO, in ns. */
     private var product = 0.0
 
+    /** The longest exposure time for now; see [cap]. Declared before `init`, which already splits by it. */
+    private var longest = MAX_EXPOSURE_NS
+
     var manual: Manual? = null
         private set
 
@@ -400,6 +411,18 @@ class Exposure(characteristics: CameraCharacteristics) {
         // Ours from the first frame, starting where the last session ended (or at a typical
         // indoor exposure), so no frame is ever exposed longer than the cap.
         if (canManual && exposureRange != null && isoRange != null) manual = split(lastProduct)
+    }
+
+    /**
+     * Sets the longest exposure time, at most [MAX_EXPOSURE_NS]. The image stays as bright, by the
+     * ISO, as far as that goes. Returns true if the exposure changes.
+     */
+    fun cap(maxNs: Long): Boolean {
+        longest = minOf(maxNs, MAX_EXPOSURE_NS)
+        val current = manual ?: return false
+        val next = split(product)
+        manual = next
+        return next.exposureNs != current.exposureNs || next.iso != current.iso
     }
 
     /** Remembers where exposure ended, for the next session. */
@@ -438,7 +461,8 @@ class Exposure(characteristics: CameraCharacteristics) {
 
     private fun split(target: Double): Manual {
         val minE = exposureRange!!.lower
-        val maxE = minOf(exposureRange.upper, MAX_EXPOSURE_NS)
+        // Never below the shortest the sensor can do, whatever the cap.
+        val maxE = maxOf(minE, minOf(exposureRange.upper, longest))
         val minIso = isoRange!!.lower
         val maxIso = isoRange.upper
         product = target.coerceIn(minE.toDouble() * minIso, maxE.toDouble() * maxIso)

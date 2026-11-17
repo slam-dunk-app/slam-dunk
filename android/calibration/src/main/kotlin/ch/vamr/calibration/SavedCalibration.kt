@@ -52,7 +52,7 @@ data class SavedCalibration(
     val imuDistanceMeasured: Boolean? = null,
     /** With the IMU: how far the camera's and the gyroscope's turning rates stayed apart, in rad/s. */
     val gyroResidual: Double? = null,
-    /** With a measured distance: the size of the board's squares as the accelerometer told it, in metres. */
+    /** With the IMU: the size of the board's squares as measured on the print, in metres. */
     val boardSquareM: Double? = null,
 ) {
     /** Whether the values hold for this camera of this phone model at this image size. */

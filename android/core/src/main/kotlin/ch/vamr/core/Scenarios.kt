@@ -189,9 +189,18 @@ class Scenarios(text: String) {
 
     private fun values(o: JsonObject): CalibrationValues {
         fun numbers(of: JsonObject, key: String) = of.getValue(key).jsonArray.map { it.jsonPrimitive.double }
+        val imu = (o["imu"] as? JsonObject)?.let { i ->
+            ImuValues(
+                i.getValue("transform").jsonArray.map { row -> row.jsonArray.map { it.jsonPrimitive.double } },
+                i.num("timeOffsetMs"),
+                i.bool("distanceMeasured"),
+                i["squareM"]?.jsonPrimitive?.doubleOrNull,
+                i["phoneDiffDeg"]?.jsonPrimitive?.doubleOrNull,
+            )
+        }
         return CalibrationValues(
             o.str("model"), numbers(o, "intrinsics"), numbers(o, "distortion"), o.num("views").toInt(),
-            o.num("testViews").toInt(), o["fitErrorPx"]?.jsonPrimitive?.doubleOrNull,
+            o.num("testViews").toInt(), o["fitErrorPx"]?.jsonPrimitive?.doubleOrNull, imu,
         )
     }
 
