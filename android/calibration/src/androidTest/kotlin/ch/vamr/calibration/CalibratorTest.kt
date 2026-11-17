@@ -104,6 +104,46 @@ class CalibratorTest {
         assertEquals(960.0, fit.parameters.intrinsics!![0], 3.0)
     }
 
+    /** The view of the whole board from a camera turned by [turned] and moved by [moved] against it. */
+    private fun viewFrom(camera: CameraParameters, turned: DoubleArray, moved: DoubleArray): View {
+        OpenCv.load()
+        val (fx, fy, cx, cy) = camera.intrinsics!!
+        val k = Mat.eye(3, 3, CvType.CV_64F).apply {
+            put(0, 0, fx)
+            put(1, 1, fy)
+            put(0, 2, cx)
+            put(1, 2, cy)
+        }
+        val d = MatOfDouble(*camera.distortion!!.values.toDoubleArray())
+        val ids = IntArray(Board.CORNERS) { it }
+        val board = MatOfPoint3f(*Array(ids.size) { Point3(Board.x(it).toDouble(), Board.y(it).toDouble(), 0.0) })
+        val image = MatOfPoint2f()
+        if (camera.distortion!!.model == Distortion.Model.EQUIDISTANT) {
+            Calib3d.fisheye_projectPoints(board, image, MatOfDouble(*turned), MatOfDouble(*moved), k, d)
+        } else {
+            Calib3d.projectPoints(board, MatOfDouble(*turned), MatOfDouble(*moved), k, d, image)
+        }
+        return View(ids, FloatArray(2 * ids.size).also { image.get(0, 0, it) })
+    }
+
+    private fun assertPlacesTheCamera(camera: CameraParameters) {
+        val turned = doubleArrayOf(0.3, -0.2, 0.1)
+        val moved = doubleArrayOf(-2.5, -3.5, 9.0)
+        val pose = Calibrator.pose(viewFrom(camera, turned, moved), 42, camera)!!
+        assertEquals(42, pose.timeNs)
+        // p_camera = R p_board + t, so the camera's axes in the board's frame are Rᵀ, and it stands at −Rᵀ t.
+        val boardFromCamera = transpose(rotation(turned))
+        val position = transform(boardFromCamera, moved) * -1.0
+        for (i in 0 until 9) assertEquals("rotation[$i]", boardFromCamera[i], pose.rotation[i], 1e-4)
+        for (i in 0 until 3) assertEquals("position[$i]", position[i], pose.position[i], 1e-3)
+    }
+
+    @Test
+    fun placesTheCameraThroughAnOrdinaryLens() = assertPlacesTheCamera(ordinary)
+
+    @Test
+    fun placesTheCameraThroughAWideLens() = assertPlacesTheCamera(wide)
+
     @Test
     fun testsTheValuesOnViewsKeptOutOfTheFit() {
         // Corners up to 0.3 px off each way lie 0.24 px (RMS) from where they should.

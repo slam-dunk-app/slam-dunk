@@ -105,6 +105,38 @@ object Calibrator {
         return sqrt(squares / views.sumOf { it.size }).takeIf { it.isFinite() }?.let { round(it, 3) }
     }
 
+    /**
+     * Where the camera was when it took [view] at [timeNs], given its [parameters]; null if the
+     * view doesn't tell.
+     */
+    fun pose(view: View, timeNs: Long, parameters: CameraParameters): CameraPose? {
+        OpenCv.load()
+        val k = cameraMatrix(parameters.intrinsics ?: return null)
+        val distortion = parameters.distortion ?: return null
+        val d = MatOfDouble(*distortion.values.toDoubleArray())
+        // The corners as a camera without a lens would see them: focal length 1, no distortion.
+        val ideal = MatOfPoint2f()
+        val rotation = Mat()
+        val translation = Mat()
+        val found = try {
+            when (distortion.model) {
+                Distortion.Model.RADTAN -> Calib3d.undistortPoints(imagePoints(view), ideal, k, d)
+                Distortion.Model.EQUIDISTANT -> Calib3d.fisheye_undistortPoints(imagePoints(view), ideal, k, d)
+            }
+            // IPPE: the solver for flat targets.
+            Calib3d.solvePnP(boardPoints(view), ideal, Mat.eye(3, 3, CvType.CV_64F), MatOfDouble(), rotation, translation, false, Calib3d.SOLVEPNP_IPPE)
+        } catch (_: CvException) {
+            // OpenCV throws on views it can't place, such as corners all in one line.
+            false
+        }
+        if (!found) return null
+        val cameraFromBoard = Mat()
+        Calib3d.Rodrigues(rotation, cameraFromBoard)
+        val boardFromCamera = transpose(DoubleArray(9).also { cameraFromBoard.get(0, 0, it) })
+        val position = transform(boardFromCamera, DoubleArray(3).also { translation.get(0, 0, it) }) * -1.0
+        return CameraPose(timeNs, boardFromCamera, position).takeIf { boardFromCamera.all(Double::isFinite) && position.all(Double::isFinite) }
+    }
+
     private fun cameraMatrix(intrinsics: List<Double>): Mat = Mat.eye(3, 3, CvType.CV_64F).apply {
         put(0, 0, intrinsics[0])
         put(1, 1, intrinsics[1])

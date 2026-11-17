@@ -29,15 +29,16 @@ class SavedCalibrationTest {
         assertEquals(saved, SavedCalibration.parse(saved.toJson()))
         val compared = saved.copy(deviceErrorPx = 2.4, testErrorPx = 0.36, testViews = 5)
         assertEquals(compared, SavedCalibration.parse(compared.toJson()))
-    }
-
-    @Test
-    fun `leaves out how the camera sits to the IMU in files from before`() {
-        val before = saved.toJson().replace(
-            "\"views\": 30",
-            "\"views\": 30, \"T_imu_camera\": [[0.0, -1.0, 0.0, 0.012], [-1.0, 0.0, 0.0, -0.034], [0.0, 0.0, -1.0, 0.002], [0, 0, 0, 1]], \"time_offset_s\": 0.0031, \"imu_distance_measured\": true",
+        val withImu = saved.copy(
+            parameters = saved.parameters.copy(
+                tImuCamera = listOf(listOf(0.0, -1.0, 0.0, 0.012), listOf(-1.0, 0.0, 0.0, -0.034), listOf(0.0, 0.0, -1.0, 0.002), listOf(0.0, 0.0, 0.0, 1.0)),
+                timeOffsetS = 0.0031,
+            ),
+            imuDistanceMeasured = true,
+            gyroResidual = 0.021,
+            boardSquareM = 0.0351,
         )
-        assertEquals(saved, SavedCalibration.parse(before))
+        assertEquals(withImu, SavedCalibration.parse(withImu.toJson()))
     }
 
     @Test
