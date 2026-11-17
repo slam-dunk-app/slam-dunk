@@ -174,6 +174,24 @@ class SplineCalibrationTest {
     }
 
     @Test
+    fun `the Kalibr-faithful fit finds them too, and the line delay`() {
+        val recording = record(Scenario(seconds = 10.0), 4)
+        val settings = SplineCalibration.Settings.kalibr().let {
+            SplineCalibration.Settings(
+                faithful = true, imuDecimation = 1, huber = 0.0, gyroNoiseDensity = 1e-4, accelNoiseDensity = 1e-3,
+                gyroRandomWalk = 1e-4, accelRandomWalk = 1e-3,
+            )
+        }
+        val result = assertNotNull(SplineCalibration.calibrate(input(recording.corners, recording.samples, 0.035), settings))
+        println(describe("Kalibr-faithful, 10 s", result) + ", line delay ${"%.2f".format(result.extras.getValue("line_delay_s") * 1e6)} µs")
+        val e = errors(result.tImuCamera, result.timeOffsetS)
+        assertTrue(e.rotationDeg < 0.2, "rotation off by ${e.rotationDeg}°")
+        assertTrue(e.offsetS < 0.001, "offset off by ${e.offsetS * 1000} ms")
+        assertTrue(e.translationM < 0.01, "translation off by ${e.translationM * 1000} mm")
+        assertTrue(abs(result.extras.getValue("line_delay_s") - readout / rows) < 2e-6)
+    }
+
+    @Test
     fun `finds rotation and time offset from poses alone`() {
         val recording = record(Scenario(), 2)
         val result = assertNotNull(SplineCalibration.calibrate(input(recording.poses, recording.samples, 0.035)))
