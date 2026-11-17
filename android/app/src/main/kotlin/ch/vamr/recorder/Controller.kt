@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import ch.vamr.calibration.ImuAlignment
 import ch.vamr.calibration.SavedCalibration
+import ch.vamr.calibration.SplineCalibration
 import ch.vamr.core.AppState
 import ch.vamr.core.BOARD_SQUARE_MM
 import ch.vamr.core.Calibration
@@ -537,7 +538,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** This result with the IMU's part of [other]. */
     private fun CalibrationSession.Computed.with(other: CalibrationSession.Computed) = CalibrationSession.Computed(
         parameters.copy(tImuCamera = other.parameters.tImuCamera, timeOffsetS = other.parameters.timeOffsetS),
-        errorPx, testErrorPx, testViews, views, ownErrorPx, other.imu, moved, null, other.squareM, other.spline,
+        errorPx, testErrorPx, testViews, views, ownErrorPx, other.imu, moved, null, other.squareM, other.spline, other.kalibr,
     )
 
     /**
@@ -557,13 +558,15 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             "Pose fit: ${rotation(it.tImuCamera)} · offset ${f(it.timeOffsetS * 1000, 1)} ms · " +
                 if (it.distanceMeasured) "distance ${cm(it.tImuCamera)} cm" else "distance not found"
         } ?: "Pose fit: nothing found"
-        lines += c.spline?.let {
+        fun spline(name: String, result: SplineCalibration.Result?) = result?.let {
             val std = it.translationStdM.maxOrNull() ?: 0.0
-            "Spline fit: ${rotation(it.tImuCamera)} (± ${f(it.rotationStdDeg.maxOrNull() ?: 0.0, 1)}°) · " +
+            "$name: ${rotation(it.tImuCamera)} (± ${f(it.rotationStdDeg.maxOrNull() ?: 0.0, 1)}°) · " +
                 "offset ${f(it.timeOffsetS * 1000, 1)} ± ${f(it.timeOffsetStdS * 1000, 1)} ms · " +
                 (if (it.translationObservable) "distance ${cm(it.tImuCamera)} cm ± ${f(std * 100, 1)}" else "distance not pinned down (± ${f(std * 100, 1)} cm)") +
                 " · ${f(it.seconds, 0)} s"
-        } ?: "Spline fit: nothing found"
+        } ?: "$name: nothing found"
+        lines += spline("Spline fit", c.spline)
+        lines += spline("Kalibr-faithful fit", c.kalibr)
         return lines
     }
 

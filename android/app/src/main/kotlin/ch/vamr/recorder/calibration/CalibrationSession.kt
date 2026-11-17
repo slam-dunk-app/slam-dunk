@@ -62,6 +62,8 @@ class CalibrationSession(
         val squareM: Double?,
         /** For comparison, while the methods are tried out: the Kalibr-style fit on the same run, if it came to anything. */
         val spline: SplineCalibration.Result?,
+        /** Likewise, the fit made as the JzHuai0108/kalibr fork makes it (slow; for checking the spline fit). */
+        val kalibr: SplineCalibration.Result? = null,
     )
 
     /**
@@ -168,9 +170,10 @@ class CalibrationSession(
             // The camera's path from the board, now that the camera is known, against the IMU.
             val poses = fit?.let { movingFrames.map { frame -> Calibrator.pose(frame.view, frame.sawBoardAt, it.parameters) } }.orEmpty()
             val imu = if (fit != null && moved) ImuAlignment.align(poses.filterNotNull(), synchronized(samples) { samples.toList() }) else null
-            val spline = if (fit != null && moved) runCatching { spline(fit.parameters, poses, own, imu?.fit, squareM) }.getOrNull() else null
+            val spline = if (fit != null && moved) runCatching { spline(fit.parameters, poses, own, imu?.fit, squareM, SplineCalibration.Settings()) }.getOrNull() else null
+            val kalibr = if (fit != null && moved) runCatching { spline(fit.parameters, poses, own, imu?.fit, squareM, SplineCalibration.Settings.kalibr()) }.getOrNull() else null
             // A folder of its own each time: Android doesn't let a reinstalled app overwrite what an earlier install wrote.
-            log?.let { runs -> runCatching { writeLog(File(runs, RUN_NAME.format(java.time.LocalDateTime.now())), views, fit, poses, imu, spline, own, squareM) } }
+            log?.let { runs -> runCatching { writeLog(File(runs, RUN_NAME.format(java.time.LocalDateTime.now())), views, fit, poses, imu, spline, kalibr, own, squareM) } }
             done(
                 fit?.let {
                     Computed(
@@ -185,6 +188,7 @@ class CalibrationSession(
                         imu?.problem,
                         squareM.takeIf { imu?.fit != null },
                         spline,
+                        kalibr,
                     )
                 },
             )
@@ -202,6 +206,7 @@ class CalibrationSession(
         own: RecordingInfo.CameraParameters?,
         imu: ImuAlignment.Fit?,
         squareM: Double,
+        settings: SplineCalibration.Settings,
     ): SplineCalibration.Result? {
         val start = (own?.tImuCamera ?: imu?.tImuCamera)?.let(::axisSwap) ?: return null
         val frames = movingFrames.withIndex().map { (i, m) ->
@@ -214,7 +219,7 @@ class CalibrationSession(
             readoutS = first.readoutS.takeIf { it.isFinite() } ?: 0.0, rows = first.rows,
             imuFromCamera = start, timeOffsetS = imu?.timeOffsetS ?: 0.0, squareM = squareM,
         )
-        return SplineCalibration.calibrate(input)
+        return SplineCalibration.calibrate(input, settings)
     }
 
     /** The exchange of axes nearest to T_imu_camera's rotation: each camera axis along the IMU axis it is closest to. */
@@ -241,6 +246,7 @@ class CalibrationSession(
         poses: List<CameraPose?>,
         imu: ImuAlignment.Outcome?,
         spline: SplineCalibration.Result?,
+        kalibr: SplineCalibration.Result?,
         own: RecordingInfo.CameraParameters?,
         squareM: Double,
     ) {
@@ -277,7 +283,13 @@ class CalibrationSession(
                 "spline_rotation_std_deg ${spline?.rotationStdDeg?.toList()}\nspline_translation_std_m ${spline?.translationStdM?.toList()}\n" +
                 "spline_translation_observable ${spline?.translationObservable}\nspline_reprojection_rms_px ${spline?.reprojectionRmsPx}\n" +
                 "spline_gyro_rms ${spline?.gyroRms}\nspline_accel_rms ${spline?.accelRms}\nspline_frames ${spline?.frames}\n" +
-                "spline_corners ${spline?.corners}\nspline_iterations ${spline?.iterations}\nspline_seconds ${spline?.seconds}\n",
+                "spline_corners ${spline?.corners}\nspline_iterations ${spline?.iterations}\nspline_seconds ${spline?.seconds}\n" +
+                "kalibr_T_imu_camera ${kalibr?.tImuCamera}\nkalibr_time_offset_s ${kalibr?.timeOffsetS} ± ${kalibr?.timeOffsetStdS}\n" +
+                "kalibr_rotation_std_deg ${kalibr?.rotationStdDeg?.toList()}\nkalibr_translation_std_m ${kalibr?.translationStdM?.toList()}\n" +
+                "kalibr_translation_observable ${kalibr?.translationObservable}\nkalibr_reprojection_rms_px ${kalibr?.reprojectionRmsPx}\n" +
+                "kalibr_gyro_rms ${kalibr?.gyroRms}\nkalibr_accel_rms ${kalibr?.accelRms}\nkalibr_frames ${kalibr?.frames}\n" +
+                "kalibr_corners ${kalibr?.corners}\nkalibr_iterations ${kalibr?.iterations}\nkalibr_seconds ${kalibr?.seconds}\n" +
+                "kalibr_extras ${kalibr?.extras}\n",
         )
     }
 
