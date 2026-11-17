@@ -76,7 +76,6 @@ export function themeProperties(): Record<string, string> {
     "--space-page-row-gap": px(sp.page.rowGap),
     "--space-page-mark-gap": px(sp.page.markGap),
     "--space-page-actions-gap": px(sp.page.actionsGap),
-    "--space-page-footnote-top": px(sp.page.footnoteTop),
     "--space-page-header-gap": px(sp.page.headerGap),
     "--space-button-padding-vertical": px(sp.button.paddingVertical),
     "--space-button-padding-horizontal": px(sp.button.paddingHorizontal),
