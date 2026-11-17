@@ -46,7 +46,6 @@ import ch.vamr.core.calibrationDetail
 import ch.vamr.core.calibrationHint
 import ch.vamr.core.calibrationValues
 import ch.vamr.core.chosenCalibration
-import ch.vamr.core.imuUsable
 import ch.vamr.core.ownValues
 import ch.vamr.core.ownValuesDetail
 import ch.vamr.core.resultSummary
@@ -190,10 +189,6 @@ fun CalibrationPage(s: AppState, actions: PageActions, reducedMotion: Boolean) {
             cursorBrush = SolidColor(primary),
         )
         Box(Modifier.fillMaxWidth().height(Tokens.size.divider.dp).background(Tokens.color.divider.color))
-        // Only the moving about again, for what it didn't tell about the IMU the first time.
-        if (result.moved && s.imuUsable()) {
-            Pills { ActionPill(0, Icon.IMU, Text.MOVE_AGAIN, primary, reducedMotion) { actions.send(Event.MoveAgain) } }
-        }
         Pills {
             ActionPill(0, Icon.CHECK, Text.SAVE, primary, reducedMotion) { actions.saveCalibration(name) }
             ActionPill(1, Icon.CLOSE, Text.DISCARD, Tokens.color.text.danger.color, reducedMotion) { actions.send(Event.Back) }

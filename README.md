@@ -101,10 +101,10 @@ capped at 10 ms. It runs on Android 10 and later. Build, test and install:
 [`android/README.md`](android/README.md). How it records:
 [`docs/recorder.md`](docs/recorder.md).
 
-The app also calibrates the camera (intrinsics and distortion) and how it
-sits to the IMU (rotation, time offset and, with brisk motion, distance), on
-the phone: print the board from the app, show it to the camera, and every
-recording carries the result. See [`docs/calibration.md`](docs/calibration.md).
+The app also calibrates the camera (intrinsics and distortion) on the phone:
+print the board from the app, show it to the camera, and every recording
+carries the result. How the camera sits to the IMU comes from the phone, and
+the backend refines it. See [`docs/calibration.md`](docs/calibration.md).
 
 ---
 

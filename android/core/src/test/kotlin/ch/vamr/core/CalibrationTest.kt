@@ -14,13 +14,8 @@ class CalibrationTest {
 
     /** The same with five of its views kept out of the fit. */
     private val tested = lens.copy(testViews = 5, fitErrorPx = 0.19)
-    private val imu = ImuValues(
-        // Nearly an exchange of axes, as a camera and an IMU mounted square to the phone give it: 0.3° off.
-        listOf(listOf(0.002, -0.99999, -0.004, 0.0118), listOf(-0.99999, -0.002, -0.001, -0.0342), listOf(0.001, 0.004, -0.99999, 0.0021), listOf(0.0, 0.0, 0.0, 1.0)),
-        timeOffsetMs = 3.14,
-        distanceMeasured = true,
-        squareM = 0.0351,
-    )
+    /** Nearly an exchange of axes, as a camera and an IMU mounted square to the phone give it: 0.3° off. */
+    private val transform = listOf(listOf(0.002, -0.99999, -0.004, 0.0118), listOf(-0.99999, -0.002, -0.001, -0.0342), listOf(0.001, 0.004, -0.99999, 0.0021), listOf(0.0, 0.0, 0.0, 1.0))
     private val desk = Calibration("2026-11-12_10-00-00", "Desk", 1_000, 0.31, lens)
     private val wall = Calibration("2026-11-12_11-00-00", "Wall", 2_000, 0.62, lens)
     private val result = CalibrationResult(0.4, null, lens)
@@ -30,13 +25,7 @@ class CalibrationTest {
     /** The calibration page, opened from the settings page. */
     private fun onCalibrationPage(s: AppState = state()) = run(s, 0 to Event.TapDrop(PageId.SETTINGS), 100 to Event.NewCalibration)
 
-    /** A phone without an IMU that could be used: the calibration is of the camera alone. */
-    private fun cameraOnly() = state().let { it.copy(settings = it.settings.copy(imu = false)) }
-
-    private fun collecting(views: Int, s: AppState = cameraOnly()) = run(onCalibrationPage(s), 200 to Event.StartCalibration, 300 to progress(views))
-
-    /** All views are in and the phone is moved about, since 400. */
-    private fun moving() = run(collecting(CALIBRATION_VIEWS - 1, state()), 400 to progress(CALIBRATION_VIEWS))
+    private fun collecting(views: Int, s: AppState = state()) = run(onCalibrationPage(s), 200 to Event.StartCalibration, 300 to progress(views))
 
     private fun reporting(own: OwnValues) = state().let { it.copy(measurements = it.measurements.copy(camera = it.measurements.camera.copy(own = own))) }
 
@@ -179,7 +168,7 @@ class CalibrationTest {
     @Test
     fun `while views are collected the pill counts them and a hint says what to do`() {
         val s = collecting(12)
-        assertEquals("12 / 30", calibrationCount(s.calibrating!!, 350.0))
+        assertEquals("12 / 30", calibrationCount(s.calibrating!!))
         assertEquals("Now another place or angle", calibrationHint(s.calibrating!!))
         assertEquals("Hold still", calibrationHint(run(s, 400 to progress(12, BoardSight.MOVING)).calibrating!!))
         assertEquals("Working it out…", calibrationHint(run(s, 400 to progress(CALIBRATION_VIEWS)).calibrating!!))
@@ -216,112 +205,16 @@ class CalibrationTest {
             calibrationValues(lens),
         )
         assertEquals("Lens model: standard (radtan)", calibrationValues(lens.copy(model = "radtan")).first())
-        assertEquals(
-            listOf(
-                "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
-                "Camera from IMU: 1.2, -3.4, 0.2 cm",
-                "Time offset: 3.1 ms",
-                "Board squares: 3.5 cm",
-            ),
-            calibrationValues(lens.copy(imu = imu)).drop(5),
-        )
-        assertEquals(
-            listOf("Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)", "Camera from IMU: distance not found – shift the phone further, to and fro", "Time offset: 3.1 ms"),
-            calibrationValues(lens.copy(imu = imu.copy(distanceMeasured = false, squareM = null))).drop(5),
-        )
     }
 
     @Test
-    fun `with an IMU the phone is moved about after the views, for a set time`() {
-        var s = moving()
-        assertEquals(400.0, s.calibrating?.movingSince)
-        assertEquals(false, s.calibrating?.computing)
-        assertEquals("00:20", calibrationCount(s.calibrating!!, 400.0))
-        assertEquals("00:05", calibrationCount(s.calibrating!!, 400.0 + CALIBRATION_MOTION_MS - 4500))
-        assertEquals("Board lost: slow down, keep it in view", calibrationHint(s.calibrating!!))
-        s = run(s, 1000 to progress(CALIBRATION_VIEWS + 3, BoardSight.MOVING))
-        assertEquals(CALIBRATION_VIEWS, s.calibrating?.views, "no more views are taken")
-        assertEquals("Keep moving: turn and shift the phone", calibrationHint(s.calibrating!!))
-        s = run(s, 400 + CALIBRATION_MOTION_MS - 1 to Event.Tick)
-        assertEquals(false, s.calibrating?.computing)
-        s = run(s, 400 + CALIBRATION_MOTION_MS to Event.Tick)
-        assertEquals(true, s.calibrating?.computing)
-    }
-
-    @Test
-    fun `the record button ends the moving about early`() {
-        val s = run(moving(), 5000 to Event.TapShutter)
-        assertEquals(true, s.calibrating?.computing)
-    }
-
-    @Test
-    fun `without a usable IMU the camera alone is calibrated`() {
-        for (unusable in listOf<(AppState) -> AppState>(
-            { it.copy(settings = it.settings.copy(imu = false)) },
-            { it.copy(permissions = it.permissions.copy(motion = Access.DENIED)) },
-            { it.copy(measurements = it.measurements.copy(imu = it.measurements.imu.copy(available = false))) },
-            { it.copy(measurements = it.measurements.copy(imu = it.measurements.imu.copy(onCameraClock = false))) },
-        )) {
-            val s = collecting(CALIBRATION_VIEWS, unusable(state()))
-            assertNull(s.calibrating?.movingSince)
-            assertEquals(true, s.calibrating?.computing)
-        }
-    }
-
-    @Test
-    fun `a result says why moving about told nothing of the IMU`() {
-        assertFalse(resultSummary(CalibrationResult(0.3, null, lens)).second.any { it.startsWith("Camera to IMU: not found") })
-        for ((problem, advice) in listOf(ImuProblem.FEW_FRAMES to "move slower", ImuProblem.LITTLE_TURNING to "Turn the phone more", ImuProblem.NO_MATCH to "move more smoothly")) {
-            val last = resultSummary(CalibrationResult(0.3, null, lens, moved = true, imuProblem = problem)).second.last()
-            assertTrue(last.startsWith("Camera to IMU: not found") && advice in last, last)
-        }
-    }
-
-    @Test
-    fun `only the moving about can be done again, with the views as they are`() {
-        val found = CalibrationResult(0.3, null, lens.copy(views = 27), moved = true, imuProblem = ImuProblem.FEW_FRAMES)
-        val onResult = run(moving(), 5000 to Event.TapShutter, 5100 to Event.CalibrationComputed(found))
-        var s = run(onResult, 6000 to Event.MoveAgain)
-        assertFalse(s.pageOpen())
-        assertNull(s.calibrationResult)
-        assertEquals(Calibrating(6000.0, 27, movingSince = 6000.0, redoOf = found), s.calibrating)
-        assertEquals("00:20", calibrationCount(s.calibrating!!, 6000.0))
-        // It ends as the first time, and the new result takes the old one's place.
-        s = run(s, 6000 + CALIBRATION_MOTION_MS to Event.Tick)
-        assertEquals(true, s.calibrating?.computing)
-        val better = found.copy(values = lens.copy(views = 27, imu = imu), imuProblem = null)
-        s = run(s, 30_000 to Event.CalibrationComputed(better))
-        assertEquals(better, s.calibrationResult)
-        assertEquals(PageId.CALIBRATION, s.page?.id)
-    }
-
-    @Test
-    fun `giving up the moving again brings the result back`() {
-        val found = CalibrationResult(0.3, null, lens, moved = true, imuProblem = ImuProblem.NO_MATCH)
-        val again = run(moving(), 5000 to Event.TapShutter, 5100 to Event.CalibrationComputed(found), 6000 to Event.MoveAgain)
-        for (givenUp in listOf(Event.Back, Event.AppClosed, Event.PermissionsChanged(camera = CameraAccess.BUSY))) {
-            val s = run(again, 7000 to givenUp)
-            assertNull(s.calibrating)
-            assertEquals(found, s.calibrationResult)
-            assertEquals(PageId.CALIBRATION, s.page?.id)
-        }
-    }
-
-    @Test
-    fun `moving again needs a result that was moved for, and a usable IMU`() {
-        val still = run(collecting(CALIBRATION_VIEWS), 400 to Event.CalibrationComputed(result))
-        assertEquals(still, run(still, 500 to Event.MoveAgain), "the camera alone was calibrated")
-        assertEquals(onCalibrationPage(), run(onCalibrationPage(), 500 to Event.MoveAgain), "nothing is worked out yet")
-    }
-
-    @Test
-    fun `a saved calibration says if it knows the IMU`() {
-        assertEquals("Today, 14:59 · 0.31 px · with IMU", calibrationDetail(desk.copy(createdAt = TestSupport.scenarios.nowMs - 60_000, values = lens.copy(imu = imu)), TestSupport.scenarios.nowMs, TestSupport.zone))
+    fun `a saved calibration says when it was made and how good it is`() {
+        assertEquals("Today, 14:59 · 0.31 px", calibrationDetail(desk.copy(createdAt = TestSupport.scenarios.nowMs - 60_000), TestSupport.scenarios.nowMs, TestSupport.zone))
     }
 
     @Test
     fun `what the phone itself reports is shown, and what it doesn't is named`() {
-        val all = OwnValues(listOf(347.5, 347.4, 512.0, 384.2), listOf(0.0137, -0.0239, 0.0, 0.0007), imu.transform)
+        val all = OwnValues(listOf(347.5, 347.4, 512.0, 384.2), listOf(0.0137, -0.0239, 0.0, 0.0007), transform)
         assertEquals("As the phone reports them", ownValuesDetail(all))
         assertEquals(
             listOf(
@@ -329,13 +222,17 @@ class CalibrationTest {
                 "Optical centre: 512.0, 384.2 px",
                 "Distortion: 0.0137, -0.0239, 0.0000, 0.0007",
                 "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
+                "Camera from IMU: 1.2, -3.4, 0.2 cm",
             ),
             ownValues(all),
         )
-        // A phone that says how the camera sits to the IMU, and nothing of the lens.
-        val turned = OwnValues(transform = imu.transform)
+        // A phone that says how the camera sits to the IMU but not where, and nothing of the lens.
+        val turned = OwnValues(transform = transform.map { row -> row.take(3) + 0.0 }.dropLast(1) + listOf(transform[3]))
         assertEquals("This phone reports no intrinsics", ownValuesDetail(turned))
-        assertEquals(listOf("Intrinsics: not reported", "Distortion: not reported", "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)"), ownValues(turned))
+        assertEquals(
+            listOf("Intrinsics: not reported", "Distortion: not reported", "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)", "Camera from IMU: not reported"),
+            ownValues(turned),
+        )
         assertTrue(issues(reporting(turned)).any { it.title == "Camera not calibrated" }, "without intrinsics a recording needs a calibration")
         assertEquals("This phone reports none", ownValuesDetail(OwnValues()))
         assertEquals(emptyList(), ownValues(OwnValues()))

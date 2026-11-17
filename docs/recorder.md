@@ -63,11 +63,10 @@ the phone reports, converted to the recorded images:
   The translation only if `LENS_POSE_REFERENCE` is the gyroscope; otherwise
   zero, a few centimetres off, which calibration corrects.
 
-**Calibration.** Not every phone reports intrinsics and distortion (the
-Pixel 9 Pro reports none for its ultra-wide), so the app can measure them
-with a printed board, and with them how the camera sits to the IMU:
-[calibration.md](calibration.md). The calibration chosen on the settings page
-goes into `camera.calibration`.
+**Calibration.** Not every phone reports intrinsics and distortion, so the
+app can measure them with a printed board: [calibration.md](calibration.md).
+The calibration chosen on the settings page goes into `camera.calibration`;
+it holds the lens only, so `T_imu_camera` still comes from `camera.device`.
 
 ## Timestamps
 

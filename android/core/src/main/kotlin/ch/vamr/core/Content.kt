@@ -201,8 +201,6 @@ object Text {
         "Tap Start. Hold the phone about 30 cm from the board.",
         "Hold still until the count goes up. Then move to a new spot.",
         "Repeat $CALIBRATION_VIEWS times: near, far, tilted, and with the board at the picture's edges.",
-        "When the countdown starts, keep moving for ${(CALIBRATION_MOTION_MS / 1000).toInt()} seconds: tilt, swing, twist and shift the phone. " +
-            "If the dots go, slow down.",
         "Name the calibration and tap Save.",
     )
     const val PRINT_BOARD = "Print board"
@@ -213,14 +211,6 @@ object Text {
         BoardSight.NONE to "Point the camera at the board",
         BoardSight.MOVING to "Hold still",
         BoardSight.SEEN to "Now another place or angle",
-    )
-    const val KEEP_MOVING = "Keep moving: turn and shift the phone"
-    const val KEEP_IN_VIEW = "Board lost: slow down, keep it in view"
-    const val MOVE_AGAIN = "Move again"
-    val imuProblem = mapOf(
-        ImuProblem.FEW_FRAMES to "Camera to IMU: not found. The board was seen in too few frames: move slower and keep it in view.",
-        ImuProblem.LITTLE_TURNING to "Camera to IMU: not found. Turn the phone more, each way: tilt it, swing it and twist it.",
-        ImuProblem.NO_MATCH to "Camera to IMU: not found. The camera and the motion sensors didn't agree: move more smoothly.",
     )
     const val COMPUTING = "Working it out…"
     const val CALIBRATION_NAME = "Name"
@@ -238,9 +228,9 @@ object Text {
 /** "0.31 px": a reprojection error. */
 fun formatError(px: Double): String = "%.2f px".format(java.util.Locale.ROOT, px)
 
-/** "Today, 14:32 · 0.31 px · with IMU": a saved calibration, on the settings page. */
+/** "Today, 14:32 · 0.31 px": a saved calibration, on the settings page. */
 fun calibrationDetail(c: Calibration, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
-    "${formatWhen(c.createdAt, nowMs, zone)} · ${formatError(c.errorPx)}${if (c.values.imu != null) " · with IMU" else ""}"
+    "${formatWhen(c.createdAt, nowMs, zone)} · ${formatError(c.errorPx)}"
 
 private fun fixed(value: Double, decimals: Int) = "%.${decimals}f".format(java.util.Locale.ROOT, value)
 
@@ -264,25 +254,13 @@ private fun axesLine(transform: List<List<Double>>): String {
     return "Camera axes along the IMU's: $axes (${fixed(off, 1)}° off)"
 }
 
-/** What a calibration found, a line each: the lens, then how the camera sits to the IMU. */
-fun calibrationValues(v: CalibrationValues): List<String> {
-    val lens = listOf("Lens model: ${if (v.model == "equidistant") "fisheye (equidistant)" else "standard (radtan)"}") +
+/** What a calibration found, a line each. */
+fun calibrationValues(v: CalibrationValues): List<String> =
+    listOf("Lens model: ${if (v.model == "equidistant") "fisheye (equidistant)" else "standard (radtan)"}") +
         lensLines(v.intrinsics) +
         distortionLine(v.distortion) +
         (if (v.testViews > 0) "Views: ${v.views - v.testViews} to calibrate, ${v.testViews} to test" else "Views: ${v.views}") +
         listOfNotNull(v.fitErrorPx?.takeIf { v.testViews > 0 }?.let { "Fit to the views calibrated with: ${formatError(it)}" })
-    val imu = v.imu ?: return lens
-    return lens + listOfNotNull(
-        axesLine(imu.transform),
-        if (imu.distanceMeasured) {
-            "Camera from IMU: ${(0 until 3).joinToString(", ") { fixed(imu.transform[it][3] * 100, 1) }} cm"
-        } else {
-            "Camera from IMU: distance not found – shift the phone further, to and fro"
-        },
-        "Time offset: ${fixed(imu.timeOffsetMs, 1)} ms",
-        imu.squareM?.let { "Board squares: ${fixed(it * 100, 1)} cm" },
-    )
-}
 
 /** What the phone itself reports, a line each; what it doesn't report is named too. Nothing if it reports nothing. */
 fun ownValues(o: OwnValues): List<String> =
@@ -291,8 +269,14 @@ fun ownValues(o: OwnValues): List<String> =
     } else {
         (o.intrinsics?.let(::lensLines) ?: listOf("Intrinsics: not reported")) +
             (o.distortion?.let(::distortionLine) ?: "Distortion: not reported") +
-            (o.transform?.let(::axesLine) ?: "Camera to IMU: not reported")
+            (o.transform?.let { listOf(axesLine(it), distanceLine(it)) } ?: listOf("Camera to IMU: not reported"))
     }
+
+/** The camera's place from the IMU, in cm; zero if the phone doesn't report it (or not from the IMU). */
+private fun distanceLine(transform: List<List<Double>>): String {
+    val cm = (0 until 3).map { transform[it][3] * 100 }
+    return if (cm.all { it == 0.0 }) "Camera from IMU: not reported" else "Camera from IMU: ${cm.joinToString(", ") { fixed(it, 1) }} cm"
+}
 
 /** Below "Phone's own values" on the settings page: whether recordings can do with them. */
 fun ownValuesDetail(o: OwnValues): String = when {
@@ -301,17 +285,11 @@ fun ownValuesDetail(o: OwnValues): String = when {
     else -> Text.NO_OWN_INTRINSICS
 }
 
-/** In place of the timer: "12 / 30", the views taken; then "00:14", how long to keep moving. */
-fun calibrationCount(c: Calibrating, now: Double): String =
-    c.movingSince?.let { formatTimer(CALIBRATION_MOTION_MS - (now - it) + 999) } ?: "${c.views} / $CALIBRATION_VIEWS"
+/** In place of the timer: "12 / 30", the views taken. */
+fun calibrationCount(c: Calibrating): String = "${c.views} / $CALIBRATION_VIEWS"
 
 /** What to do next while calibrating. */
-fun calibrationHint(c: Calibrating): String = when {
-    c.computing -> Text.COMPUTING
-    c.movingSince == null -> Text.boardSight.getValue(c.sight)
-    c.sight == BoardSight.NONE -> Text.KEEP_IN_VIEW
-    else -> Text.KEEP_MOVING
-}
+fun calibrationHint(c: Calibrating): String = if (c.computing) Text.COMPUTING else Text.boardSight.getValue(c.sight)
 
 /** Below this error a calibration is good; up to [USABLE_ERROR_PX] it will do. */
 const val GOOD_ERROR_PX = 0.5
@@ -325,9 +303,8 @@ fun resultSummary(r: CalibrationResult): Pair<String, List<String>> {
         else -> "Poor calibration – better try again"
     }
     val own = r.ownErrorPx?.let { "With the phone's own values: ${formatError(it)}" }
-    val noImu = r.imuProblem?.let(Text.imuProblem::getValue)
     val on = if (r.values.testViews > 0) " on the test views" else ""
-    return verdict to listOfNotNull("Accuracy: ${formatError(r.errorPx)}$on (below $GOOD_ERROR_PX is good)", own) + calibrationValues(r.values) + listOfNotNull(noImu)
+    return verdict to listOfNotNull("Accuracy: ${formatError(r.errorPx)}$on (below $GOOD_ERROR_PX is good)", own) + calibrationValues(r.values)
 }
 
 fun recordingsSummary(list: List<Recording>): String {

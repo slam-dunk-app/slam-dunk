@@ -8,11 +8,8 @@ factory for the model, not for this phone. So the recording app can measure
 them: print a board, show it to the camera, and the app works out the values
 on the phone. Nothing but the phone and a printer is needed.
 
-On a phone whose IMU the app can use, the same run goes on to measure how
-the camera sits to the IMU: the rotation between them, the offset between
-their clocks and, if the motion allows, the distance between them. The IMU's
-noise isn't measured (that takes hours of lying still); backends use typical
-values for phones.
+How the camera sits to the IMU is not measured in the app; see
+[Camera to IMU](#camera-to-imu) for why, and where those values come from.
 
 ## In the app
 
@@ -31,42 +28,27 @@ values for phones.
 3. **Hold still** for each view. The app takes a view by itself when the
    board is still and somewhere it hasn't been yet, 30 in all. The record
    button ends earlier (with at least 15 views), and back gives up.
-4. **Then keep moving** for 20 seconds, the board in view: tilt, swing and
-   twist the phone, and shift it to and fro. Smoothly: the green dots must
-   stay on the board, and if they go, slow down. For these 20 seconds the
-   exposure is at most 3 ms instead of 10, so the board stays sharp. The pill
-   counts the seconds down; the record button ends earlier. This step is left
-   out if the IMU is off, missing, or not on the camera's clock.
-5. **Name and save.** The page shows the accuracy, which is the reprojection
+4. **Name and save.** The page shows the accuracy, which is the reprojection
    error: how far the board's corners lie from where the values put them
    (below 0.5 px is good, below 1 px usable). It is measured on views that
-   were kept out of the calibration (see below), where the phone reports values of its own how
-   those do on the same views, and the values that were found (see below).
-   If the motion didn't tell the distance to the IMU, or nothing about the
-   IMU at all, it says so, and why: the board was seen in too few frames,
-   the phone turned too little about some axis, or the camera's turning and
-   the gyroscope's didn't agree. The camera's calibration is good in each
-   case. **Move again** does the 20 seconds again with the views as they
-   are; what the first time found is kept unless the second finds more.
+   were kept out of the calibration (see below). Where the phone reports
+   values of its own, it shows how those do on the same views, and then the
+   values that were found (see below).
 
 The values are shown again on the settings page, below the calibration that
-is chosen. With "Phone's own values" chosen, what the phone itself reports is
-shown there instead, and what it doesn't report is named: a phone may report
-how the camera sits to the IMU and nothing of the lens.
+is chosen: the lens model, focal length, optical centre and distortion; the
+number of views it was calibrated with and tested on; and how well it fits
+the views it was calibrated with. With "Phone's own values" chosen, what the
+phone itself reports is shown there instead, and what it doesn't report is
+named: a phone may report how the camera sits to the IMU and nothing of the
+lens.
 
-- **The lens:** its model, focal length, optical centre and distortion; the
-  number of views it was calibrated with and tested on; and how well it fits
-  the views it was calibrated with.
 - **Camera axes along the IMU's**, such as "x = -y, y = -x, z = -z (0.3°
-  off)". Camera and IMU are both mounted square to the phone, so each of the
-  camera's axes must lie along one of the IMU's. More than a fraction of a
-  degree off means the calibration is wrong.
-- **Camera from IMU**, in centimetres: a few, never more than the phone is
-  large.
-- **Time offset**, in milliseconds: a few, or a few tens.
-- **Board squares:** how large the accelerometer says the board's squares
-  are. Measure one with a ruler: if the two agree, the distance can be
-  trusted too, since both come from the same fit.
+  off)", if the phone reports the rotation. Camera and IMU are both mounted
+  square to the phone, so each of the camera's axes lies along one of the
+  IMU's.
+- **Camera from IMU**, in centimetres, if the phone reports where the camera
+  is from the gyroscope; otherwise "not reported".
 
 Calibrating twice should give nearly the same values.
 
@@ -109,43 +91,9 @@ Deleting a calibration asks first. Recordings made with it keep their values.
   the 25 is shown beside it (`error_px` in the file; `test_error_px` and
   `test_views` are the test's).
 
-### Camera to IMU
-
-While the phone is moved about, every frame that shows the board gives the
-camera's position and rotation against it (now that the camera is
-calibrated), and the IMU's samples are kept alongside. Two least-squares
-fits follow, each run twice, the second time without what missed the first
-(a flat board is sometimes seen flipped):
-
-- **Rotation and time offset**, from turning. How far the camera turned
-  between two frames a tenth of a second apart must be what the gyroscope's
-  rates add up to meanwhile, seen in the camera's frame. The shift in time
-  that makes the two agree best is the offset between the clocks (searched
-  up to 100 ms either way, to a fraction of a millisecond); the rotation and
-  the gyroscope's bias then follow directly. It takes at least 60 pairs of
-  frames, turning that varies by at least 0.1 rad/s about every axis, and a
-  fit that explains the turning to within 30 %; otherwise nothing is
-  reported, with the reason.
-- **Distance**, from accelerating. The accelerometer, summed up twice
-  between frames 0.3 s apart, must give the path of a point at a fixed place
-  beside the camera: the IMU. The same fit finds gravity's direction, the
-  accelerometer's bias, and how large the board's squares are, so the board
-  still needn't be measured: the accelerometer knows what a metre is. The
-  distance is only kept if the fit explains the path well, pins the place
-  down to a centimetre, and finds gravity within 5 % of 9.81 m/s²; otherwise
-  it is left at zero, for the backend to refine.
-
-A frame's time is taken as the middle of its exposure in the rows the board
-is in (the sensor reads its rows out one after another), using the frame's
-exposure and readout times. `time_offset_s` is therefore the offset between
-the two clocks alone: a backend that takes a frame as one instant adds half
-the exposure and half the readout time itself.
-
 The code is in [`android/calibration`](../android/calibration). Its tests
-calibrate cameras with known values, find the board the app prints in
-pictures where its place is known, and move a phone with a known camera–IMU
-transform along a made-up path, with and without noise, to find the
-transform again.
+calibrate cameras with known values and find the board the app prints in
+pictures where its place is known.
 
 ## The file
 
@@ -167,12 +115,7 @@ when it was saved:
     "error_px": 0.27,
     "views": 30,
     "test_error_px": 0.31,
-    "test_views": 5,
-    "T_imu_camera": [[0.0021, -1.0, -0.0041, 0.0118], [-1.0, -0.002, -0.0008, -0.0342], [0.0008, 0.0041, -1.0, 0.0021], [0, 0, 0, 1]],
-    "time_offset_s": 0.0031,
-    "imu_distance_measured": true,
-    "gyro_residual": 0.021,
-    "board_square_m": 0.0351
+    "test_views": 5
 }
 ```
 
@@ -180,20 +123,9 @@ when it was saved:
 `camera.id` and the size of the recorded images: a calibration holds for that
 camera at that size only, and the app lists only those that fit. `intrinsics`
 and `distortion` are as in recording.yaml. `device_error_px`, if present, is
-the error of the phone's own values on the same views. The last four are
-there if the calibration found how the camera sits to the IMU:
-`T_imu_camera` and `time_offset_s` as in recording.yaml,
-`imu_distance_measured` (if false, the transform's translation is zero),
-`gyro_residual`, how far the camera's and the gyroscope's turning rates
-stayed apart (rad/s, RMS), and, with a measured distance, `board_square_m`,
-the size of the board's squares that came out of the same fit.
-
-Debug builds also keep what the last moving about gave, in
-`Documents/VAMR Calibrations/last-run/`: `frames.csv` (each frame with the
-board: its time, exposure and readout times, the board's mean row, and the
-camera's rotation and position by it), `imu.csv` (the IMU's samples) and
-`result.txt` (what came of it). With these the camera–IMU fit can be run
-again on a PC, to look into a calibration that went wrong.
+the error of the phone's own values on the same views. Files saved by
+earlier builds may also hold `T_imu_camera`, `time_offset_s` and a few more
+fields from the camera–IMU step those builds had; they are ignored.
 
 **Import** on the settings page takes such a file from anywhere on the phone:
 one made on another phone of the same model, or one from before a reinstall
@@ -208,25 +140,59 @@ into `extra.calibration`:
 
 ```yaml
 camera:
+  device:
+    intrinsics: [357.4333, 357.4333, 512.1899, 384.7658]
+    T_imu_camera: [...]          # the phone's rotation, if it reports one
   calibration:
     intrinsics: [358.2137, 357.9051, 511.6204, 383.1187]
     distortion:
       model: equidistant
       values: [0.012004, -0.004117, 0.001302, -0.000214]
-    T_imu_camera:
-      - [0.0021, -1.0, -0.0041, 0.0118]
-      - [-1.0, -0.002, -0.0008, -0.0342]
-      - [0.0008, 0.0041, -1.0, 0.0021]
-      - [0.0, 0.0, 0.0, 1.0]
-    time_offset_s: 0.0031
 extra:
   calibration:
     name: "Pixel 9 Pro, desk"
     created: "2026-11-16T11:41:24.715Z"
-    error_px: 0.31
+    error_px: 0.27
     views: 30
-    imu_distance_measured: true
+    test_error_px: 0.31
 ```
+
+A calibration holds the lens only. Users of the data take each value from
+`calibration` if it is there and from `device` otherwise
+([dataset format](dataset-format.md#camera)), so `T_imu_camera` still comes
+from the phone.
+
+## Camera to IMU
+
+A visual-inertial backend also needs how the camera sits to the IMU: the
+rotation between them, the distance between them, and the offset between
+their clocks. The app doesn't measure these; what a recording carries is:
+
+| Value | From |
+|---|---|
+| Rotation | The phone (`LENS_POSE_ROTATION`, in `camera.device`), where it reports one. Camera and IMU are mounted square to the phone, so it is an exchange of axes, as on the Pixel 9 Pro ("x = -y, y = -x, z = -z", 0.6° off). |
+| Distance | The phone (`LENS_POSE_TRANSLATION`), only where it gives it from the gyroscope; otherwise none, and the backend starts from zero. It is a few centimetres. |
+| Time offset | None. The app puts the IMU's timestamps on the camera's clock, so what is left is a few milliseconds. |
+| Rolling shutter | `rolling_shutter_readout_s`, from the phone. |
+
+VINS-Mono and OpenVINS refine the distance and the time offset while they
+run, starting from these values; tools that can't (ORB-SLAM3, Basalt) take
+them as they are, and a few centimetres and milliseconds off cost them some
+accuracy but not tracking.
+
+An earlier build did measure camera to IMU in the app: after the views, the
+phone was moved about for 20 seconds with the board in view, and the
+camera's turning (from the board) was matched against the gyroscope's. On a
+Pixel 9 Pro with an A4 board, the twist about the optical axis matched well
+and gave a steady time offset (about −5 ms), but the two tilts didn't: a
+flat board seen from a hand's length tells the camera's tilt poorly, and
+sometimes flipped. The rotation came out 3–5° off square, worse than the
+phone's own, and the distance never passed its checks. Published
+camera–IMU calibrations (Kalibr and the like) use a large target, a minute
+or more of motion and a fit over the whole path; nothing we found does it
+with an A4 board in 20 seconds. So that step was taken out, and the
+distance and time offset are left to the backend.
+
 
 ## Limits
 
@@ -239,12 +205,5 @@ extra:
 - Tested on the emulator's rendered camera, an ideal lens. On real phones,
   and on an ultra-wide in particular, it hasn't been measured yet how large
   the board has to appear to be found.
-- The camera–IMU distance is the weakest result. In simulation with noise as
-  a sharp picture gives it, it comes out within a few millimetres; rougher
-  positions pull it off by a centimetre and more, which is why it is only
-  kept when the fit is good. On the emulator, whose frame times jitter by
-  tens of milliseconds, the rotation came out to a quarter of a degree and
-  the board's size and gravity to 1 %, and the distance was not kept. It has
-  not been compared with Kalibr on a real phone.
-- The rotation and distance are those of the IMU as Android reports it: if
-  the phone turns the IMU's axes itself, that is what is measured.
+- On a phone that reports no camera-to-IMU rotation, a recording carries
+  none, and a backend has to be given one or find it itself.
