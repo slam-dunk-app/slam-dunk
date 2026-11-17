@@ -64,9 +64,11 @@ the phone reports, converted to the recorded images:
   zero, a few centimetres off, which calibration corrects.
 
 **Calibration.** Not every phone reports intrinsics and distortion, so the
-app can measure them with a printed board: [calibration.md](calibration.md).
-The calibration chosen on the settings page goes into `camera.calibration`;
-it holds the lens only, so `T_imu_camera` still comes from `camera.device`.
+app can measure them with a printed board and, as an option, how the camera
+sits to the IMU: [calibration.md](calibration.md). The calibration chosen on
+the settings page goes into `camera.calibration`; what it didn't measure
+(`T_imu_camera`, for a calibration of the camera alone) still comes from
+`camera.device`.
 
 ## Timestamps
 
