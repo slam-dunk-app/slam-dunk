@@ -144,6 +144,8 @@ export type AppEvent =
   /** Tap on a drop on the main screen, or on the close button it became. */
   | { readonly type: "tapDrop"; readonly drop: PageId }
   | { readonly type: "tapShutter" }
+  /** A fix that leads to another page: the open page gives way to it. */
+  | { readonly type: "openPage"; readonly page: PageId }
   /** The platform's back: Android back gesture or button, browser back, Escape. */
   | { readonly type: "back" }
   /** The fix on a pinned problem or on the camera message: Allow, Grant access, Retry. */
@@ -255,6 +257,15 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
 
     case "back":
       return pageOpen(s) ? close(s, ctx) : s;
+
+    case "openPage":
+      // From one page straight to another: no stack, so closing it leads to the main screen.
+      if (s.recording || s.page?.id === e.page) return s;
+      return {
+        ...forget(s),
+        card: null,
+        page: { id: e.page, phase: "open", since: ctx.now, selected: null },
+      };
 
     case "tapShutter":
       if (pageOpen(s) || !canRecord(s)) return s;

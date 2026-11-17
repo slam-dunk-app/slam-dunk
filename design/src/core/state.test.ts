@@ -400,4 +400,43 @@ describe("frame rate", () => {
     expect(s.recordings[0]?.sizeBytes).toBe(20 * s0.measurements.dataRate);
     expect(s.measurements.camera.fps).toBe(25);
   });
+
+  it("warns once when a manual choice becomes unavailable outside the settings page", () => {
+    const s = run(state({ frameRate: 60 }), [
+      [0, { type: "frameRatesChanged", frameRates: [10, 25, 30, 50] }],
+    ]);
+    expect(overall(s)).toBe("warning");
+    expect(s.card?.text).toBe("60 fps not available – recording at 50 fps");
+  });
+
+  it("warns without a card when the choice is made unavailable on the settings page", () => {
+    let s = run(state({ frameRate: 60, page: "settings" }), [
+      [0, { type: "frameRatesChanged", frameRates: [10, 25, 30, 50] }],
+      [100, { type: "tapDrop", drop: "settings" }],
+    ]);
+    s = run(s, [[100 + CLOSE, { type: "tick" }]]);
+    expect(s.page).toBeNull();
+    expect(overall(s)).toBe("warning");
+    expect(s.card).toBeNull();
+  });
+
+  it("stops warning once the choice is available again or automatic is on", () => {
+    const s = run(state({ frameRate: 60, frameRates: [10, 25, 30, 50] }), [
+      [0, { type: "toggleSetting", setting: "autoFrameRate" }],
+    ]);
+    expect(overall(s)).toBe("ok");
+  });
+
+  it("leads from the warning on the status page straight to settings", () => {
+    let s = run(state({ frameRate: 60, frameRates: [10, 25, 30, 50], page: "status" }), [
+      [0, { type: "openPage", page: "settings" }],
+    ]);
+    expect(s.page).toMatchObject({ id: "settings", phase: "open" });
+    // No stack: closing it leads to the main screen.
+    s = run(s, [
+      [500, { type: "back" }],
+      [500 + CLOSE, { type: "tick" }],
+    ]);
+    expect(s.page).toBeNull();
+  });
 });

@@ -107,7 +107,8 @@ There are three kinds:
 2. **Will record, but worse** (motion sensors or location not allowed while
    turned on, location turned off system-wide, no motion sensors at all, IMU
    timestamps that can't be put on the camera's clock, a lens whose
-   stabilisation can't be turned off, less than two minutes of storage left). The status dot turns amber and a
+   stabilisation can't be turned off, a manual frame rate the camera can't
+   do, less than two minutes of storage left). The status dot turns amber and a
    **warning card** announces the problem once. It goes away after
    `motion.card.autoDismiss`, or earlier when dismissed.
 3. **Fails during recording** (storage full, camera lost, writing failed,
@@ -151,6 +152,13 @@ their drops. They can't be opened while recording.
 - **Close** with the close button, or with the platform's back: Android's back
   gesture or button, the browser's back, or Escape. Back only closes a page;
   with no page open it does what it always does on that platform.
+- **A fix can lead to another page** (Change, on a frame rate the camera can't
+  do, opens settings). The open page gives way to it in one move: its
+  content disappears at once, its close button flies back to its drop's
+  place, and the new page's drop flows to the top right and becomes the close
+  button. The backdrop stays frosted, the new content fades in, and focus
+  moves to its title. Pages don't stack: closing the new page leads to the
+  main screen.
 - On close, the content disappears at once, the drops fly back and the
   backdrop clears. The page counts as closing for `motion.page.closeDuration`;
   during that time a drop can already open another page.
@@ -182,7 +190,7 @@ cards.
 
 1. **Active problems, pinned on top** until they are solved, even after their
    card has gone. Each one is a card with a badge, a title, a detail and its
-   one fix, if there is one (Grant access, Retry, Allow).
+   one fix, if there is one (Grant access, Retry, Allow, Change).
 2. **One row each for camera, IMU, GPS and storage.** Each row shows only the
    measured numbers that tell whether the data will be good:
 
@@ -268,7 +276,13 @@ below):
 - When the camera can do the choice again, the note goes and the choice is
   used, with nothing to repair. Tapping any available rate, or turning
   Automatic on, replaces the choice.
-- No card, no amber status: the recording is as good as the camera allows.
+- It's also a warning (see Problems): pinned on the status page, the status
+  dot amber, and a card when it comes up outside the settings page (from a
+  backup, a rate that failed its check). Picked on the settings page, it gets
+  no card, as no card appears while a page is open. The camera row stays
+  healthy: the camera works, just not at the rate chosen.
+- Its fix on the status page is **Change**, which leads straight to the
+  settings page (see Opening and closing).
 
 **Fallback order.** The rates fall into tiers: high (50, 60), middle (25, 30)
 and low (10). From the rate that is wanted, the others are tried by
@@ -437,6 +451,7 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Pinned / card: no IMU        | **No motion sensors** · Recording camera only. — card: "No motion sensors – recording camera only"                                                                                                                                                                      |
 | Pinned / card: location off  | **Location is off** · Recording without GPS. · _Turn on_ — card: "Location is off – recording without GPS"                                                                                                                                                              |
 | Pinned / card: stabilisation | **Stabilisation stays on** · This lens can't turn it off; images may wobble. — card: "Stabilisation stays on – images may wobble"                                                                                                                                       |
+| Pinned / card: frame rate    | **N fps not available** · This camera records at N fps. · _Change_ — card: "N fps not available – recording at N fps"                                                                                                                                                   |
 | Pinned / card: IMU clock     | **IMU clock doesn't match camera** · Recording camera only. — card: "IMU clock doesn't match camera – recording camera only"                                                                                                                                            |
 | Pinned / card: storage low   | **Storage almost full** · About N min of recording left. — card: "N min of storage left"                                                                                                                                                                                |
 | Pinned / card: storage full  | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                                                                                                                            |

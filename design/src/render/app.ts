@@ -15,6 +15,7 @@ import {
   type AppState,
   type Context,
   type Thumbnail,
+  type PageId,
   type Toggle,
 } from "../core/state.ts";
 import { isFrameRate } from "../core/frame-rate.ts";
@@ -244,6 +245,9 @@ export class App {
         break;
       case "fix":
         this.dispatch({ type: "requestAccess", sensor: arg as "camera" | "imu" | "gps" });
+        break;
+      case "open":
+        this.dispatch({ type: "openPage", page: arg as PageId });
         break;
       case "toggle":
         this.dispatch({ type: "toggleSetting", setting: arg as Toggle });

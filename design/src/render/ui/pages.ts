@@ -90,8 +90,8 @@ function pin(i: Issue): HTMLElement {
         {
           type: "button",
           class: "action",
-          "data-action": `fix:${i.id}`,
-          "data-key": `fix-${i.id}`,
+          "data-action": i.opens ? `open:${i.opens}` : `fix:${i.id}`,
+          "data-key": i.opens ? `open-${i.opens}` : `fix-${i.id}`,
         },
         i.action,
       ),

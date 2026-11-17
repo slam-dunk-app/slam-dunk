@@ -4,7 +4,7 @@
  */
 
 import { rateInUse, unavailableChoice } from "./frame-rate.ts";
-import type { AppState, Level, Measurements, Recording, Sensor } from "./state.ts";
+import type { AppState, Level, Measurements, PageId, Recording, Sensor } from "./state.ts";
 
 export type IconName =
   | "alert"
@@ -30,6 +30,8 @@ export interface Issue {
   readonly detail: string;
   /** The one fix, if there is one. */
   readonly action: string | null;
+  /** The fix opens this page instead of asking the system for something. */
+  readonly opens?: PageId;
   /** Text of the card that announces it on the main screen. Null if it never gets a card. */
   readonly card: string | null;
 }
@@ -90,6 +92,19 @@ export function issues(s: AppState): Issue[] {
       detail: "This lens can't turn it off; images may wobble.",
       action: null,
       card: "Stabilisation stays on – images may wobble",
+    });
+  }
+  const chosen = unavailableChoice(on.frameRate, m.camera.frameRates);
+  const used = rateInUse(on.frameRate, m.camera.frameRates, m.mainsHz);
+  if (chosen !== null && used !== null) {
+    list.push({
+      id: "camera",
+      level: "warning",
+      title: `${chosen} fps not available`,
+      detail: `This camera records at ${used} fps.`,
+      action: "Change",
+      opens: "settings",
+      card: `${chosen} fps not available – recording at ${used} fps`,
     });
   }
   if (on.imu && !m.imu.available) {

@@ -35,6 +35,14 @@ describe("status page", () => {
   });
 });
 
+describe("status page, frame rate", () => {
+  it("offers settings as the fix for a manual rate the camera can't do", () => {
+    const el = render("status", { frameRate: 60, frameRates: [10, 25, 30, 50] });
+    expect(actions(el)).toEqual(["open:settings"]);
+    expect(el.querySelector('[data-action="open:settings"]')?.textContent).toBe("Change");
+  });
+});
+
 describe("settings page", () => {
   it("has one labelled switch per setting", () => {
     const el = render("settings", { gps: false });

@@ -104,6 +104,11 @@
       "state": { "page": "status", "imuOnCameraClock": false }
     },
     {
+      "name": "status-frame-rate",
+      "description": "Status page when the manual 60 fps can't be used: pinned, the camera row still healthy.",
+      "state": { "page": "status", "frameRate": 60, "frameRates": [10, 25, 30, 50] }
+    },
+    {
       "name": "status-gps-off",
       "description": "Status page with GPS turned off.",
       "state": { "page": "status", "gps": false }
@@ -205,6 +210,17 @@
         { "at": 5400, "event": "tap", "target": "toggle:autoFrameRate" }
       ],
       "duration": 6600
+    },
+    {
+      "name": "fix-frame-rate",
+      "description": "Change on the frame rate warning leads from the status page straight to settings.",
+      "state": { "page": "status", "frameRate": 60, "frameRates": [10, 25, 30, 50] },
+      "actions": [
+        { "at": 800, "event": "tap", "target": "open:settings" },
+        { "at": 2400, "event": "tap", "target": "fps:50" },
+        { "at": 3600, "event": "tap", "target": "close" }
+      ],
+      "duration": 4800
     },
     {
       "name": "warning-card",

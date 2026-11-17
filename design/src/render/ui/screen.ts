@@ -289,7 +289,9 @@ export class Screen {
       return;
     }
 
-    const opening = page.phase === "open" && previous?.page?.phase !== "open";
+    // A fix can lead from one open page straight to another: that opens it too.
+    const opening =
+      page.phase === "open" && (previous?.page?.phase !== "open" || previous.page.id !== page.id);
     if (page.phase === "closing") {
       // Content goes at once; the backdrop and the drops take their time.
       this.#pageOpacity.jump(0);

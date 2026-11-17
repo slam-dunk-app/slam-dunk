@@ -58,6 +58,7 @@ export type TapTarget =
   | "folder"
   | "undo"
   | `fix:${"camera" | "imu" | "gps"}`
+  | `open:${PageId}`
   | `toggle:${"imu" | "gps" | "autoFrameRate"}`
   | `fps:${FrameRate}`
   | `select:${number}`;
@@ -222,4 +223,4 @@ export function validateScenarios(s: Scenarios): Scenarios {
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|delete|folder|undo|fix:(camera|imu|gps)|toggle:(imu|gps|autoFrameRate)|fps:(10|25|30|50|60)|select:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|delete|folder|undo|fix:(camera|imu|gps)|open:settings|toggle:(imu|gps|autoFrameRate)|fps:(10|25|30|50|60)|select:\d+)$/;
