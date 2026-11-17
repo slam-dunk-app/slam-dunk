@@ -13,13 +13,15 @@
         "lens": "Ultra-wide",
         "height": 720,
         "fps": 30,
+        "frameRates": [10, 25, 30, 50, 60],
         "focusLocked": true,
         "stabilisationOff": true
       },
       "imu": { "available": true, "rateHz": 200, "onCameraClock": true },
       "gps": { "accuracyM": 4, "intervalS": 1 },
       "freeBytes": 23000000000,
-      "dataRate": 27666667
+      "dataRate": 14000000,
+      "mainsHz": 50
     },
     "recordings": [
       {
@@ -108,6 +110,21 @@
     },
     { "name": "settings", "description": "Settings page.", "state": { "page": "settings" } },
     {
+      "name": "settings-manual",
+      "description": "Settings page with Automatic off and 25 fps chosen.",
+      "state": { "page": "settings", "frameRate": 25 }
+    },
+    {
+      "name": "settings-unavailable",
+      "description": "A manual 60 fps this camera can't do: outlined, and it records at 50 fps.",
+      "state": { "page": "settings", "frameRate": 60, "frameRates": [10, 25, 30, 50] }
+    },
+    {
+      "name": "settings-auto-fallback",
+      "description": "Automatic on a camera that can only do 30 (and 10 by dropping frames): it picks 30.",
+      "state": { "page": "settings", "frameRates": [10, 30] }
+    },
+    {
       "name": "settings-gps-off",
       "description": "Settings page with GPS off.",
       "state": { "page": "settings", "gps": false }
@@ -175,6 +192,19 @@
         { "at": 1800, "event": "tap", "target": "toggle:gps" }
       ],
       "duration": 2800
+    },
+    {
+      "name": "frame-rate",
+      "description": "Automatic off, two rates picked, the camera loses 60, then Automatic on again.",
+      "state": { "page": "settings" },
+      "actions": [
+        { "at": 600, "event": "tap", "target": "toggle:autoFrameRate" },
+        { "at": 1600, "event": "tap", "target": "fps:25" },
+        { "at": 2600, "event": "tap", "target": "fps:60" },
+        { "at": 3800, "event": "frameRates", "set": [10, 25, 30, 50] },
+        { "at": 5400, "event": "tap", "target": "toggle:autoFrameRate" }
+      ],
+      "duration": 6600
     },
     {
       "name": "warning-card",

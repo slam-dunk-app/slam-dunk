@@ -452,6 +452,78 @@
   );
 }
 
+/* ---------- Frame rate: the Automatic switch, the rates, the lines below ---------- */
+
+.setting-group {
+  padding-bottom: var(--space-segmented-end);
+}
+
+.frame-rates {
+  --thumb: 0;
+  --thumb-visible: 1;
+  --enabled: 1;
+  position: relative;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  height: var(--size-segmented-height);
+  margin-top: var(--space-segmented-above);
+  padding: var(--size-segmented-inset);
+  border-radius: var(--radius-full);
+  background: var(--color-segmented-track);
+  /* Greyed out while Automatic is on: still shows the rate in use, takes no taps. */
+  opacity: calc(var(--opacity-disabled-row) + (1 - var(--opacity-disabled-row)) * var(--enabled));
+}
+
+.frame-rates-thumb {
+  position: absolute;
+  top: var(--size-segmented-inset);
+  bottom: var(--size-segmented-inset);
+  left: var(--size-segmented-inset);
+  width: calc((100% - 2 * var(--size-segmented-inset)) / 5);
+  border-radius: var(--radius-full);
+  background: var(--color-segmented-thumb);
+  opacity: var(--thumb-visible);
+  transform: translateX(calc(var(--thumb) * 100%));
+}
+
+.screen .frame-rate {
+  position: relative;
+  border-radius: var(--radius-full);
+  font: var(--font-segment);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+
+.screen .frame-rate-in-use {
+  color: var(--color-segmented-thumb-text);
+  text-shadow: none;
+}
+
+.screen .frame-rate-unavailable {
+  opacity: var(--opacity-unavailable-segment);
+}
+
+/* A chosen rate the camera can't do: outlined, at the unavailable dimness. */
+.screen .frame-rate-chosen {
+  box-shadow: inset 0 0 0 var(--size-segmented-outline) var(--color-segmented-outline);
+}
+
+.frame-rate-note,
+.frame-rate-size {
+  margin: var(--space-segmented-below) 0 0;
+  font: var(--font-detail);
+  color: var(--color-text-tertiary);
+}
+
+.frame-rate-note {
+  color: var(--color-warning);
+}
+
+.frame-rate-note + .frame-rate-size {
+  margin-top: 0;
+}
+
 .footnote {
   margin: var(--space-page-footnote-top) 0 0;
   font: var(--font-detail);

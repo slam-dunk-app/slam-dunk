@@ -8,6 +8,7 @@
  */
 
 import { issues, storageFull } from "./content.ts";
+import { rateInUse, type FrameRate, type FrameRateSetting, type MainsHz } from "./frame-rate.ts";
 
 export type PageId = "status" | "recordings" | "settings";
 export type DropId = PageId | "shutter";
@@ -25,11 +26,19 @@ export interface Permissions {
   readonly location: LocationAccess;
 }
 
-/** What the user turned on. The camera is always recorded. */
+/** What the user turned on and chose. The camera is always recorded. */
 export interface Settings {
   readonly imu: boolean;
   readonly gps: boolean;
+  /** What the user asked for; the rate in use may differ (see frame-rate.ts). */
+  readonly frameRate: FrameRateSetting;
 }
+
+/** The settings that are switches. */
+export type Toggle = "imu" | "gps" | "autoFrameRate";
+
+export const toggleOn = (on: Settings, t: Toggle): boolean =>
+  t === "autoFrameRate" ? on.frameRate === "auto" : on[t];
 
 /** A frame of a recording, used as its thumbnail: a crop of a feed image. */
 export interface Thumbnail {
@@ -56,7 +65,10 @@ export interface Measurements {
     /** Which lens records: "Ultra-wide" where the phone lets apps use it, else "Main". */
     readonly lens: string;
     readonly height: number;
+    /** Frames per second as measured. */
     readonly fps: number;
+    /** The rates this camera can do, as reported and checked (behaviour.md, "Frame rate"). */
+    readonly frameRates: readonly FrameRate[];
     readonly focusLocked: boolean;
     /** False if the phone can't turn the lens's optical stabilisation off. */
     readonly stabilisationOff: boolean;
@@ -74,8 +86,10 @@ export interface Measurements {
   /** `accuracyM` is null until the first fix. */
   readonly gps: { readonly accuracyM: number | null; readonly intervalS: number };
   readonly freeBytes: number;
-  /** Bytes written per second of recording. */
+  /** Bytes written per second of recording, at the rate in use. */
   readonly dataRate: number;
+  /** The local power grid, guessed from the country. Never shown. */
+  readonly mainsHz: MainsHz;
 }
 
 export interface Card {
@@ -134,7 +148,9 @@ export type AppEvent =
   | { readonly type: "back" }
   /** The fix on a pinned problem or on the camera message: Allow, Grant access, Retry. */
   | { readonly type: "requestAccess"; readonly sensor: Sensor }
-  | { readonly type: "toggleSetting"; readonly setting: keyof Settings }
+  | { readonly type: "toggleSetting"; readonly setting: Toggle }
+  /** Tap on a rate of the frame rate control: a manual choice. */
+  | { readonly type: "pickFrameRate"; readonly rate: FrameRate }
   | { readonly type: "selectRecording"; readonly id: string }
   | { readonly type: "deleteRecording"; readonly id: string }
   /** Bring back the recording deleted last, while its undo card is up. */
@@ -142,6 +158,10 @@ export type AppEvent =
   | { readonly type: "dismissCard" }
   /** Something outside the app changed: permissions in system settings, the camera got busy. */
   | { readonly type: "permissionsChanged"; readonly permissions: Partial<Permissions> }
+  /** The camera's rates changed: a rate failed its check, the settings came from a backup. */
+  | { readonly type: "frameRatesChanged"; readonly frameRates: readonly FrameRate[] }
+  /** The app started in a country on another power grid. */
+  | { readonly type: "mainsChanged"; readonly mainsHz: MainsHz }
   | { readonly type: "storageFull" }
   /** The user left the app (home, another app, screen off): a recording stops. */
   | { readonly type: "appClosed" }
@@ -169,14 +189,41 @@ export interface Timing {
 export const pageOpen = (s: AppState): boolean => s.page?.phase === "open";
 
 export const canRecord = (s: AppState): boolean =>
-  s.permissions.camera === "granted" && (s.recording !== null || !storageFull(s.measurements));
+  s.permissions.camera === "granted" &&
+  (s.recording !== null || (!storageFull(s.measurements) && cameraUsable(s.measurements)));
+
+/** The camera can do at least one of the frame rates. */
+export const cameraUsable = (m: Measurements): boolean => m.camera.frameRates.length > 0;
 
 /** Whether the platform's back does something here; if not, it leaves the app as usual. */
 export const handlesBack = (s: AppState): boolean => pageOpen(s);
 
 export function update(s: AppState, e: AppEvent, ctx: Context): AppState {
   const next = apply(s, e, ctx);
-  return next === s ? s : announce(s, next, ctx);
+  return next === s ? s : announce(s, retime(next), ctx);
+}
+
+/** The rate the camera records at now. */
+export const frameRate = (s: AppState): FrameRate | null =>
+  rateInUse(s.settings.frameRate, s.measurements.camera.frameRates, s.measurements.mainsHz);
+
+/**
+ * A new rate in use: the camera restarts with it and delivers that many frames, and the data
+ * written per second scales with them. Never during a recording, which keeps the rate it started
+ * with; a change found meanwhile takes effect when it stops.
+ */
+function retime(s: AppState): AppState {
+  const to = frameRate(s);
+  const m = s.measurements;
+  if (s.recording || to === null || to === m.camera.fps) return s;
+  return {
+    ...s,
+    measurements: {
+      ...m,
+      camera: { ...m.camera, fps: to },
+      dataRate: Math.round((m.dataRate * to) / m.camera.fps),
+    },
+  };
 }
 
 /**
@@ -229,8 +276,36 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       return { ...s, permissions: { ...s.permissions, [key]: "granted" } };
     }
 
-    case "toggleSetting":
-      return { ...s, settings: { ...s.settings, [e.setting]: !s.settings[e.setting] } };
+    case "toggleSetting": {
+      if (e.setting !== "autoFrameRate") {
+        return { ...s, settings: { ...s.settings, [e.setting]: !s.settings[e.setting] } };
+      }
+      // Off keeps the rate in use, now as a manual choice, so nothing changes until one is picked.
+      const choice: FrameRateSetting =
+        s.settings.frameRate === "auto" ? (frameRate(s) ?? "auto") : "auto";
+      return { ...s, settings: { ...s.settings, frameRate: choice } };
+    }
+
+    case "pickFrameRate":
+      // Only rates the camera can do take taps, and only while automatic is off.
+      if (s.settings.frameRate === "auto" || !s.measurements.camera.frameRates.includes(e.rate)) {
+        return s;
+      }
+      return s.settings.frameRate === e.rate
+        ? s
+        : { ...s, settings: { ...s.settings, frameRate: e.rate } };
+
+    case "frameRatesChanged":
+      return {
+        ...s,
+        measurements: {
+          ...s.measurements,
+          camera: { ...s.measurements.camera, frameRates: e.frameRates },
+        },
+      };
+
+    case "mainsChanged":
+      return { ...s, measurements: { ...s.measurements, mainsHz: e.mainsHz } };
 
     case "selectRecording": {
       if (s.page?.id !== "recordings") return s;

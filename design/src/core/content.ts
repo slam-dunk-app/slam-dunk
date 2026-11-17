@@ -3,6 +3,7 @@
  * matches behaviour.md, "Text".
  */
 
+import { rateInUse, unavailableChoice } from "./frame-rate.ts";
 import type { AppState, Level, Measurements, Recording, Sensor } from "./state.ts";
 
 export type IconName =
@@ -70,6 +71,15 @@ export function issues(s: AppState): Issue[] {
       detail: "Another app is using it.",
       action: "Retry",
       card: null,
+    });
+  } else if (m.camera.frameRates.length === 0) {
+    list.push({
+      id: "camera",
+      level: "error",
+      title: "Camera not supported",
+      detail: "It can't record at any of the frame rates.",
+      action: null,
+      card: "Camera not supported – can't record",
     });
   }
   if (!m.camera.stabilisationOff) {
@@ -168,25 +178,34 @@ export function overall(s: AppState): "ok" | Level {
 export function rows(s: AppState): Row[] {
   const { permissions: p, settings: on, measurements: m } = s;
   const camera: Row =
-    p.camera === "granted"
+    p.camera === "granted" && m.camera.frameRates.length === 0
       ? {
           id: "camera",
           icon: "camera",
           name: "Camera",
-          ...(m.camera.stabilisationOff
-            ? { state: "healthy" as const, word: "Healthy" }
-            : { state: "warning" as const, word: "Stabilised" }),
-          // Focus is locked by design; only a free focus is worth a word.
-          detail: `${m.camera.lens} · ${m.camera.height}p · ${m.camera.fps} fps${m.camera.focusLocked ? "" : " · focus free"}`,
-        }
-      : {
-          id: "camera",
-          icon: "camera",
-          name: "Camera",
           state: "error",
-          word: p.camera === "busy" ? "In use" : "No access",
-          detail: "Can't record without it",
-        };
+          word: "Unsupported",
+          detail: "None of the frame rates",
+        }
+      : p.camera === "granted"
+        ? {
+            id: "camera",
+            icon: "camera",
+            name: "Camera",
+            ...(m.camera.stabilisationOff
+              ? { state: "healthy" as const, word: "Healthy" }
+              : { state: "warning" as const, word: "Stabilised" }),
+            // Focus is locked by design; only a free focus is worth a word.
+            detail: `${m.camera.lens} · ${m.camera.height}p · ${m.camera.fps} fps${m.camera.focusLocked ? "" : " · focus free"}`,
+          }
+        : {
+            id: "camera",
+            icon: "camera",
+            name: "Camera",
+            state: "error",
+            word: p.camera === "busy" ? "In use" : "No access",
+            detail: "Can't record without it",
+          };
 
   const imu: Row = !on.imu
     ? off("imu", "imu", "IMU")
@@ -307,11 +326,34 @@ export function feedMessage(s: AppState): FeedMessage | null {
 export const SETTINGS = {
   imu: { name: "IMU", detail: "Gyroscope and accelerometer" },
   gps: { name: "GPS", detail: "Position, about once a second" },
+  autoFrameRate: {
+    name: "Automatic frame rate",
+    detail: "Best rate for this camera and the local lights",
+  },
 } as const;
+
+/** "About 1.4 GB per minute": what a minute takes at the rate in use. */
+export const perMinute = (m: Measurements): string =>
+  `About ${formatSize(m.dataRate * 60)} per minute`;
+
+/** The note while a manual choice can't be used on this camera, else null. */
+export function frameRateNote(s: AppState): string | null {
+  const { frameRates } = s.measurements.camera;
+  const chosen = unavailableChoice(s.settings.frameRate, frameRates);
+  const used = rateInUse(s.settings.frameRate, frameRates, s.measurements.mainsHz);
+  if (chosen === null || used === null) return null;
+  return `${chosen} fps isn't available on this camera. Recording at ${used} fps.`;
+}
+
+/** What a screen reader says for a rate of the frame rate control. */
+export function frameRateLabel(rate: number, chosenButUnavailable: boolean): string {
+  return `${rate} frames per second${chosenButUnavailable ? ", chosen, not available on this camera" : ""}`;
+}
 
 export const TEXT = {
   pageTitle: { status: "Status", settings: "Settings", recordings: "Recordings" },
   settingsFootnote: "The camera is always recorded.",
+  frameRateGroup: "Frame rate",
   showFolder: "Show folder",
   share: "Share",
   folder: "Folder",

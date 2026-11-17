@@ -15,7 +15,9 @@ import {
   type AppState,
   type Context,
   type Thumbnail,
+  type Toggle,
 } from "../core/state.ts";
+import { isFrameRate } from "../core/frame-rate.ts";
 import type { TapTarget } from "../scenarios/index.ts";
 import { T } from "../tokens/index.ts";
 import type { Clock } from "./clock.ts";
@@ -244,8 +246,13 @@ export class App {
         this.dispatch({ type: "requestAccess", sensor: arg as "camera" | "imu" | "gps" });
         break;
       case "toggle":
-        this.dispatch({ type: "toggleSetting", setting: arg as "imu" | "gps" });
+        this.dispatch({ type: "toggleSetting", setting: arg as Toggle });
         break;
+      case "fps": {
+        const rate = Number(arg);
+        if (isFrameRate(rate)) this.dispatch({ type: "pickFrameRate", rate });
+        break;
+      }
       case "select":
         this.dispatch({ type: "selectRecording", id: arg });
         break;
