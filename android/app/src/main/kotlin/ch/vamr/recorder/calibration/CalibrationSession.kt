@@ -33,8 +33,8 @@ class Coverage(val width: Int, val height: Int, val taken: FloatArray, val seen:
  * thread of its own and frames that come meanwhile are skipped.
  *
  * [onProgress] is called on that thread after every frame looked at. With [log] (debug builds),
- * all that went into the calibration and what came of it is written there each time it is worked
- * out, so that one that went wrong can be worked out again on a computer.
+ * all that went into the calibration and what came of it is written into a new folder in it each
+ * time it is worked out, so that one that went wrong can be worked out again on a computer.
  */
 class CalibrationSession(
     private val width: Int,
@@ -169,7 +169,8 @@ class CalibrationSession(
             val poses = fit?.let { movingFrames.map { frame -> Calibrator.pose(frame.view, frame.sawBoardAt, it.parameters) } }.orEmpty()
             val imu = if (fit != null && moved) ImuAlignment.align(poses.filterNotNull(), synchronized(samples) { samples.toList() }) else null
             val spline = if (fit != null && moved) runCatching { spline(fit.parameters, poses, own, imu?.fit, squareM) }.getOrNull() else null
-            log?.let { dir -> runCatching { writeLog(dir, views, fit, poses, imu, spline, own, squareM) } }
+            // A folder of its own each time: Android doesn't let a reinstalled app overwrite what an earlier install wrote.
+            log?.let { runs -> runCatching { writeLog(File(runs, RUN_NAME.format(java.time.LocalDateTime.now())), views, fit, poses, imu, spline, own, squareM) } }
             done(
                 fit?.let {
                     Computed(
@@ -290,5 +291,9 @@ class CalibrationSession(
     fun close() {
         looking = false
         worker.shutdown()
+    }
+
+    private companion object {
+        val RUN_NAME: java.time.format.DateTimeFormatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
     }
 }

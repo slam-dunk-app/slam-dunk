@@ -203,9 +203,10 @@ the file picker does).
 
 ### Looking into a calibration
 
-Debug builds also keep all that went into the calibration worked out last, in
-`Documents/VAMR Calibrations/last-run/`, written anew each time, so that it
-can be worked out again on a computer:
+Debug builds also keep all that went into each calibration worked out, in a
+folder of its own, `Documents/VAMR Calibrations/runs/<date>_<time>/`, so that
+it can be worked out again on a computer (a folder of its own because Android
+doesn't let a reinstalled app overwrite files an earlier install wrote):
 
 - `views.csv`: the still views, one per line: `view` (its number; every sixth
   is a test view), `ids` (the corners seen, space-separated, numbered row by
