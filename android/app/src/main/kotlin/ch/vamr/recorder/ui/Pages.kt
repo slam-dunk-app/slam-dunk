@@ -258,11 +258,6 @@ private fun SettingsPage(
             SwitchRow(key, s.settings[key], switchOn(key), actions)
         }
     }
-    BasicText(
-        Text.SETTINGS_FOOTNOTE,
-        Modifier.padding(top = Tokens.space.page.footnoteTop.dp),
-        style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color),
-    )
 }
 
 @Composable

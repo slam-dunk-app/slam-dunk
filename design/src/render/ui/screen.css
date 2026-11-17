@@ -524,12 +524,6 @@
   margin-top: 0;
 }
 
-.footnote {
-  margin: var(--space-page-footnote-top) 0 0;
-  font: var(--font-detail);
-  color: var(--color-text-tertiary);
-}
-
 .list-header {
   display: flex;
   align-items: center;

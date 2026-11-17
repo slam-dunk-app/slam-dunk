@@ -182,7 +182,6 @@ object Text {
     )
     const val FRAME_RATE_GROUP = "Frame rate"
     val pageTitle = mapOf(PageId.STATUS to "Status", PageId.SETTINGS to "Settings", PageId.RECORDINGS to "Recordings")
-    const val SETTINGS_FOOTNOTE = "The camera is always recorded."
     const val SHOW_FOLDER = "Show folder"
     const val SHARE = "Share"
     const val FOLDER = "Folder"

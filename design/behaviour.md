@@ -210,8 +210,8 @@ carries its own diagnosis.
 
 ### Settings
 
-IMU and GPS, each on or off, then the frame rate, with a footnote that the
-camera is always recorded. Lens and resolution aren't settings (yet): one
+IMU and GPS, each on or off, then the frame rate. The camera is always
+recorded, so it has no switch. Lens and resolution aren't settings (yet): one
 fixed, good default means fewer setup assumptions than options would.
 
 The default: the widest back camera the app can use (the ultra-wide where
@@ -458,7 +458,7 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Pinned / card: storage full  | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                                                                                                                            |
 | Error cards                  | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved.                                                                            |
 | Status rows                  | Healthy · Stabilised · No access · In use · Unsupported · None of the frame rates · Missing · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · No fix yet · ≈ N min left · N GB free |
-| Settings                     | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / Automatic frame rate · Best rate for this camera and the local lights / About N GB per minute / N fps isn't available on this camera. Recording at N fps. / The camera is always recorded.    |
+| Settings                     | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / Automatic frame rate · Best rate for this camera and the local lights / About N GB per minute / N fps isn't available on this camera. Recording at N fps.                                     |
 | Recordings                   | N recordings · N GB / Show folder / Share / Folder / Delete / No recordings yet. / Recording deleted · _Undo_                                                                                                                                                           |
 
 Sizes use decimal units (MB, GB), as phones show storage. Times are local and

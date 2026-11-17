@@ -177,7 +177,6 @@ export const T = {
       rowGap: px("space.page.rowGap"),
       markGap: px("space.page.markGap"),
       actionsGap: px("space.page.actionsGap"),
-      footnoteTop: px("space.page.footnoteTop"),
       headerGap: px("space.page.headerGap"),
     },
     button: {

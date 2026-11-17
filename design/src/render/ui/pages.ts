@@ -151,15 +151,10 @@ function settings(s: AppState): HTMLElement {
     );
   return h(
     "div",
-    {},
-    h(
-      "div",
-      { class: "rows" },
-      toggle("imu"),
-      toggle("gps"),
-      h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
-    ),
-    h("p", { class: "footnote" }, TEXT.settingsFootnote),
+    { class: "rows" },
+    toggle("imu"),
+    toggle("gps"),
+    h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
   );
 }
 

@@ -367,7 +367,6 @@ export function frameRateLabel(rate: number, chosenButUnavailable: boolean): str
 
 export const TEXT = {
   pageTitle: { status: "Status", settings: "Settings", recordings: "Recordings" },
-  settingsFootnote: "The camera is always recorded.",
   frameRateGroup: "Frame rate",
   showFolder: "Show folder",
   share: "Share",
