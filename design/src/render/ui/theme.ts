@@ -45,6 +45,9 @@ export function themeProperties(): Record<string, string> {
     "--size-switch-width": px(s.switch.width),
     "--size-switch-height": px(s.switch.height),
     "--size-switch-outline": px(s.switch.outline),
+    "--size-segmented-height": px(s.segmented.height),
+    "--size-segmented-inset": px(s.segmented.inset),
+    "--size-segmented-outline": px(s.segmented.outline),
     "--size-thumbnail": px(s.thumbnail),
     "--size-row-min-height": px(s.rowMinHeight),
     "--size-row-icon-column": px(s.rowIconColumn),
@@ -87,6 +90,9 @@ export function themeProperties(): Record<string, string> {
     "--space-row-highlight-inset": px(sp.rowHighlightInset),
     "--space-status-dot-right": px(sp.statusDotRight),
     "--space-status-dot-top": px(sp.statusDotTop),
+    "--space-segmented-above": px(sp.segmented.above),
+    "--space-segmented-below": px(sp.segmented.below),
+    "--space-segmented-end": px(sp.segmented.end),
   });
 
   Object.assign(vars, {
@@ -100,6 +106,7 @@ export function themeProperties(): Record<string, string> {
     "--shadow-card": shadow(T.shadow.card),
     "--shadow-pinned-card": shadow(T.shadow.pinnedCard),
     "--opacity-disabled-row": String(T.opacity.disabledRow),
+    "--opacity-unavailable-segment": String(T.opacity.unavailableSegment),
     "--glass-tint": String(T.glass.tint),
     "--glass-frost-blur": px(T.glass.frostBlur),
     "--glass-rim": String(T.glass.highlightBase + T.glass.fillLight.strength),

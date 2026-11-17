@@ -7,6 +7,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.util.Size
+import ch.vamr.core.FRAME_RATES
 import ch.vamr.dataset.RecordingInfo
 import kotlin.math.abs
 import kotlin.math.atan
@@ -25,8 +26,27 @@ data class CameraChoice(
     val size: Size,
     val horizontalFovDeg: Double,
     val lens: Lens,
+    /** The rates of [FRAME_RATES] this camera can record at [size] (behaviour.md, "Frame rate"). */
+    val frameRates: List<Int> = emptyList(),
+    /** True if the frame duration is ours to set (manual sensor control, our auto-exposure). */
+    val manualFrameDuration: Boolean = false,
+    /** The fixed rates the camera's own auto-exposure offers, for cameras without manual control. */
+    val aeRates: List<Int> = emptyList(),
 ) {
     enum class Lens(val label: String) { ULTRA_WIDE("Ultra-wide"), MAIN("Main") }
+
+    /**
+     * How the camera runs to deliver [fps]: at that rate, or, without manual control, at a rate its
+     * auto-exposure offers that [fps] divides, keeping every n-th frame.
+     */
+    fun capture(fps: Int): Capture {
+        if (manualFrameDuration || fps in aeRates) return Capture(fps, 1)
+        val source = aeRates.filter { it % fps == 0 }.minOrNull() ?: return Capture(fps, 1)
+        return Capture(source, source / fps)
+    }
+
+    /** The camera runs at [sourceFps]; every [keepEvery]-th frame is kept. */
+    data class Capture(val sourceFps: Int, val keepEvery: Int)
 
     /** As recording.yaml's camera.id, e.g. "back ultra-wide (3)". */
     val datasetId: String
@@ -136,7 +156,11 @@ data class CameraChoice(
     companion object {
         /** Rows of the recorded images: the "720p" of the design, at the sensor's aspect ratio. */
         const val TARGET_HEIGHT = 720
-        const val FPS = 30
+        /** The size must allow this rate, as the default always did; faster rates may not fit. */
+        private const val SIZE_FPS = 30
+
+        /** Slack on frame durations: cameras report 33 333 334 ns for 30 fps, and the like. */
+        private const val SLACK_NS = 1_000_000L
 
         /** The widest usable back camera, or null if the phone has no back camera. */
         fun choose(manager: CameraManager): List<CameraChoice> {
@@ -180,7 +204,7 @@ data class CameraChoice(
             val aspect = array.width().toDouble() / array.height()
             val yuv = map.getOutputSizes(ImageFormat.YUV_420_888)?.toList().orEmpty()
             val preview = map.getOutputSizes(SurfaceTexture::class.java)?.toSet().orEmpty()
-            val frameNs = 1_000_000_000L / FPS + 1_000_000L
+            val frameNs = 1_000_000_000L / SIZE_FPS + SLACK_NS
             val size = yuv
                 .filter { it in preview && it.height >= TARGET_HEIGHT && map.getOutputMinFrameDuration(ImageFormat.YUV_420_888, it) <= frameNs }
                 .sortedWith(compareBy<Size> { abs(it.width.toDouble() / it.height - aspect) > 0.02 }.thenBy { it.width * it.height })
@@ -191,7 +215,32 @@ data class CameraChoice(
             // Width of the active array in mm, for the field of view.
             val widthMm = physical.width * (pixels?.let { array.width().toDouble() / it.width } ?: 1.0)
             val fov = Math.toDegrees(2 * atan(widthMm / (2 * focal)))
-            return CameraChoice(logicalId, physicalId, chars, size, fov, Lens.MAIN)
+            // Both streams of a session (recording and preview) at this size: the slower one sets
+            // the shortest frame the camera can deliver.
+            val minNs = maxOf(
+                map.getOutputMinFrameDuration(ImageFormat.YUV_420_888, size),
+                map.getOutputMinFrameDuration(SurfaceTexture::class.java, size),
+            )
+            val maxNs = chars.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION) ?: Long.MAX_VALUE
+            val manual = Overrides.manualExposure &&
+                chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) == true &&
+                chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE) != null &&
+                chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE) != null
+            fun fits(fps: Int) = 1_000_000_000L / fps + SLACK_NS >= minNs
+            val aeRates = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
+                .filter { it.lower == it.upper && fits(it.upper) }
+                .map { it.upper }
+                .distinct()
+                .sorted()
+            val rates = FRAME_RATES.filter { fps ->
+                if (manual) {
+                    fits(fps) && 1_000_000_000L / fps <= maxNs
+                } else {
+                    // Listed, or made from a listed rate by keeping every n-th frame.
+                    aeRates.any { it % fps == 0 }
+                }
+            }
+            return CameraChoice(logicalId, physicalId, chars, size, fov, Lens.MAIN, rates, manual, aeRates)
         }
 
         /** The centred region of [array] with [size]'s aspect ratio. */

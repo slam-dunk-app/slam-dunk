@@ -17,6 +17,13 @@ import type {
   Thumbnail,
 } from "../core/state.ts";
 import type { Viewport } from "../core/layout.ts";
+import {
+  isFrameRate,
+  rateInUse,
+  type FrameRate,
+  type FrameRateSetting,
+  type MainsHz,
+} from "../core/frame-rate.ts";
 
 export interface StateSpec {
   readonly feed?: string;
@@ -33,6 +40,11 @@ export interface StateSpec {
   /** Index of the selected recording on the recordings page. */
   readonly selected?: number;
   readonly recordings?: "fixtures" | "none";
+  /** "auto" (the default) or a manual choice. */
+  readonly frameRate?: FrameRateSetting;
+  /** The rates the camera can do. Default: the fixture's. */
+  readonly frameRates?: readonly FrameRate[];
+  readonly mainsHz?: MainsHz;
 }
 
 /** Tap targets: the drops, the close button, and controls on the pages. */
@@ -46,14 +58,17 @@ export type TapTarget =
   | "folder"
   | "undo"
   | `fix:${"camera" | "imu" | "gps"}`
-  | `toggle:${"imu" | "gps"}`
+  | `open:${PageId}`
+  | `toggle:${"imu" | "gps" | "autoFrameRate"}`
+  | `fps:${FrameRate}`
   | `select:${number}`;
 
 export type Action =
   | { readonly at: number; readonly event: "tap"; readonly target: TapTarget }
   | { readonly at: number; readonly event: "back" }
   | { readonly at: number; readonly event: "permissions"; readonly set: Partial<Permissions> }
-  | { readonly at: number; readonly event: "storageFull" };
+  | { readonly at: number; readonly event: "storageFull" }
+  | { readonly at: number; readonly event: "frameRates"; readonly set: readonly FrameRate[] };
 
 export interface Still {
   readonly name: string;
@@ -114,10 +129,18 @@ export const DEFAULT_FEED = "bright";
 export function initialState(s: Scenarios, spec: StateSpec, now: number): AppState {
   const wall = Date.parse(s.now);
   const fixture = s.fixtures.measurements;
-  const m =
-    spec.imuOnCameraClock === undefined
-      ? fixture
-      : { ...fixture, imu: { ...fixture.imu, onCameraClock: spec.imuOnCameraClock } };
+  const frameRate = spec.frameRate ?? "auto";
+  const frameRates = spec.frameRates ?? fixture.camera.frameRates;
+  const mainsHz = spec.mainsHz ?? fixture.mainsHz;
+  // The fixture's data rate is for its own frame rate; the camera records at the rate in use.
+  const fps = rateInUse(frameRate, frameRates, mainsHz) ?? fixture.camera.fps;
+  const m: Measurements = {
+    ...fixture,
+    camera: { ...fixture.camera, fps, frameRates },
+    imu: { ...fixture.imu, onCameraClock: spec.imuOnCameraClock ?? fixture.imu.onCameraClock },
+    dataRate: Math.round((fixture.dataRate * fps) / fixture.camera.fps),
+    mainsHz,
+  };
   const recordings: Recording[] =
     spec.recordings === "none"
       ? []
@@ -135,7 +158,7 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
       motion: spec.motion ?? "granted",
       location: spec.location ?? "granted",
     },
-    settings: { imu: spec.imu ?? true, gps: spec.gps ?? true },
+    settings: { imu: spec.imu ?? true, gps: spec.gps ?? true, frameRate },
     measurements: m,
     recordings,
     recording:
@@ -176,16 +199,28 @@ export function validateScenarios(s: Scenarios): Scenarios {
     }
   };
   if (Number.isNaN(Date.parse(s.now))) fail("now", "not a date");
+  const rates = (path: string, spec: StateSpec) => {
+    // JSON isn't checked against the types: a 24 in scenarios.json would get this far.
+    const given: unknown[] = [spec.frameRate, ...(spec.frameRates ?? [])];
+    for (const r of given) {
+      if (r !== undefined && r !== "auto" && !(typeof r === "number" && isFrameRate(r))) {
+        fail(path, `no frame rate ${JSON.stringify(r)}`);
+      }
+    }
+  };
+  rates("fixtures", { frameRates: s.fixtures.measurements.camera.frameRates });
   for (const still of s.stills) {
     unique("still", still.name);
+    rates(`still ${still.name}`, still.state);
     actions(`still ${still.name}`, still.actions ?? [], still.at ?? SETTLE);
   }
   for (const video of s.videos) {
     unique("video", video.name);
+    rates(`video ${video.name}`, video.state);
     actions(`video ${video.name}`, video.actions, video.duration);
   }
   return s;
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|delete|folder|undo|fix:(camera|imu|gps)|toggle:(imu|gps)|select:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|delete|folder|undo|fix:(camera|imu|gps)|open:settings|toggle:(imu|gps|autoFrameRate)|fps:(10|25|30|50|60)|select:\d+)$/;

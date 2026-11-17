@@ -3,8 +3,26 @@
  * without boxes; only pinned problems are solid cards.
  */
 
-import { issues, rows, SETTINGS, TEXT, type Issue, type Row } from "../../core/content.ts";
-import type { AppState, PageId, Settings, Thumbnail } from "../../core/state.ts";
+import {
+  frameRateLabel,
+  frameRateNote,
+  issues,
+  perMinute,
+  rows,
+  SETTINGS,
+  TEXT,
+  type Issue,
+  type Row,
+} from "../../core/content.ts";
+import { FRAME_RATES, unavailableChoice } from "../../core/frame-rate.ts";
+import {
+  frameRate,
+  toggleOn,
+  type AppState,
+  type PageId,
+  type Thumbnail,
+  type Toggle,
+} from "../../core/state.ts";
 import { T } from "../../tokens/index.ts";
 import { h, icon } from "./dom.ts";
 import { RecordingsView } from "./recordings.ts";
@@ -37,8 +55,7 @@ export function pageContent(
     id === "recordings"
       ? new RecordingsView(s, s.page?.since ?? 0, ctx, ctx.act ?? (() => undefined))
       : null;
-  const body =
-    id === "status" ? status(s) : id === "settings" ? settings(s.settings) : view?.element;
+  const body = id === "status" ? status(s) : id === "settings" ? settings(s) : view?.element;
   return { element: h("div", { class: "page-content" }, title, body), recordings: view };
 }
 
@@ -73,8 +90,8 @@ function pin(i: Issue): HTMLElement {
         {
           type: "button",
           class: "action",
-          "data-action": `fix:${i.id}`,
-          "data-key": `fix-${i.id}`,
+          "data-action": i.opens ? `open:${i.opens}` : `fix:${i.id}`,
+          "data-key": i.opens ? `open-${i.opens}` : `fix-${i.id}`,
         },
         i.action,
       ),
@@ -106,8 +123,8 @@ function mark(r: Row): HTMLElement {
   return h("span", { class: "mark" }, r.word);
 }
 
-function settings(on: Settings): HTMLElement {
-  const toggle = (key: keyof Settings) =>
+function settings(s: AppState): HTMLElement {
+  const toggle = (key: Toggle) =>
     h(
       "div",
       { class: "row" },
@@ -123,7 +140,7 @@ function settings(on: Settings): HTMLElement {
           type: "button",
           class: "switch",
           role: "switch",
-          "aria-checked": String(on[key]),
+          "aria-checked": String(toggleOn(s.settings, key)),
           "aria-labelledby": `setting-${key}`,
           "data-action": `toggle:${key}`,
           "data-key": `toggle-${key}`,
@@ -135,7 +152,64 @@ function settings(on: Settings): HTMLElement {
   return h(
     "div",
     {},
-    h("div", { class: "rows" }, toggle("imu"), toggle("gps")),
+    h(
+      "div",
+      { class: "rows" },
+      toggle("imu"),
+      toggle("gps"),
+      h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
+    ),
     h("p", { class: "footnote" }, TEXT.settingsFootnote),
   );
+}
+
+/**
+ * The frame rate control below the Automatic switch, and the lines under it. The thumb sits on the
+ * rate in use; screen.ts slides it there.
+ */
+function frameRates(s: AppState): (HTMLElement | null)[] {
+  const auto = s.settings.frameRate === "auto";
+  const available = s.measurements.camera.frameRates;
+  const used = frameRate(s);
+  const chosen = unavailableChoice(s.settings.frameRate, available);
+  const note = frameRateNote(s);
+  const group = h(
+    "div",
+    {
+      class: "frame-rates",
+      role: "radiogroup",
+      "aria-label": TEXT.frameRateGroup,
+      "aria-disabled": String(auto),
+      "data-segmented": "frameRate",
+    },
+    h("i", { class: "frame-rates-thumb", "aria-hidden": "true" }),
+    ...FRAME_RATES.map((rate) => {
+      const can = available.includes(rate);
+      const classes = [
+        "frame-rate",
+        can ? "" : "frame-rate-unavailable",
+        rate === used ? "frame-rate-in-use" : "",
+        rate === chosen ? "frame-rate-chosen" : "",
+      ];
+      return h(
+        "button",
+        {
+          type: "button",
+          class: classes.filter(Boolean).join(" "),
+          role: "radio",
+          "aria-checked": String(rate === used),
+          "aria-label": frameRateLabel(rate, rate === chosen),
+          disabled: auto || !can,
+          "data-action": `fps:${rate}`,
+          "data-key": `fps-${rate}`,
+        },
+        String(rate),
+      );
+    }),
+  );
+  return [
+    group,
+    note ? h("p", { class: "frame-rate-note" }, note) : null,
+    h("p", { class: "frame-rate-size" }, perMinute(s.measurements)),
+  ];
 }

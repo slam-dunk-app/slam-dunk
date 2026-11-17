@@ -6,6 +6,7 @@
 
 import type { Insets, Viewport } from "../core/layout.ts";
 import type { Access, AppState, CameraAccess, LocationAccess } from "../core/state.ts";
+import { isFrameRate } from "../core/frame-rate.ts";
 import { initialState } from "../scenarios/index.ts";
 import { App } from "../render/app.ts";
 import { DisplayClock } from "../render/clock.ts";
@@ -103,6 +104,8 @@ const sync = (s: AppState) => {
   press("camera", s.permissions.camera);
   press("motion", s.permissions.motion);
   press("location", s.permissions.location);
+  press("mains", String(s.measurements.mainsHz));
+  press("rates", s.measurements.camera.frameRates.join(","));
   storage.disabled = !s.recording;
 };
 
@@ -174,6 +177,32 @@ const panel = h(
         app.dispatch({
           type: "permissionsChanged",
           permissions: { location: v as LocationAccess },
+        });
+      },
+    ),
+    segmented(
+      "mains",
+      "Power grid",
+      [
+        ["50", "50 Hz"],
+        ["60", "60 Hz"],
+      ],
+      (v) => {
+        app.dispatch({ type: "mainsChanged", mainsHz: v === "60" ? 60 : 50 });
+      },
+    ),
+    segmented(
+      "rates",
+      "Camera rates",
+      [
+        ["10,25,30,50,60", "All"],
+        ["10,25,30,50", "No 60"],
+        ["10,30", "Only 30"],
+      ],
+      (v) => {
+        app.dispatch({
+          type: "frameRatesChanged",
+          frameRates: v.split(",").map(Number).filter(isFrameRate),
         });
       },
     ),

@@ -16,10 +16,10 @@ import { scenarios, state } from "./test-support.ts";
 describe("status rows", () => {
   it("show healthy sensors with their measured numbers", () => {
     expect(rows(state()).map((r) => [r.name, r.word, r.detail])).toEqual([
-      ["Camera", "Healthy", "Ultra-wide · 720p · 30 fps"],
+      ["Camera", "Healthy", "Ultra-wide · 720p · 50 fps"],
       ["IMU", "Healthy", "200 Hz · synced with camera"],
       ["GPS", "Healthy", "±4 m · once a second"],
-      ["Storage", "≈ 14 min left", "23.0 GB free"],
+      ["Storage", "≈ 16 min left", "23.0 GB free"],
     ]);
   });
 
@@ -150,7 +150,7 @@ describe("formatting", () => {
   });
 
   it("sums up the recordings", () => {
-    expect(recordingsSummary(state().recordings)).toBe("5 recordings · 12.9 GB");
+    expect(recordingsSummary(state().recordings)).toBe("5 recordings · 10.9 GB");
     expect(recordingsSummary([])).toBe("");
   });
 });

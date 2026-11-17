@@ -28,7 +28,8 @@ enum class Sensor { CAMERA, IMU, GPS }
 
 enum class Level { WARNING, ERROR }
 
-enum class Setting { IMU, GPS }
+/** The settings that are switches. */
+enum class Setting { IMU, GPS, AUTO_FRAME_RATE }
 
 data class Permissions(
     val camera: CameraAccess = CameraAccess.GRANTED,
@@ -37,16 +38,18 @@ data class Permissions(
     val location: LocationAccess = LocationAccess.GRANTED,
 )
 
-/** What the user turned on. The camera is always recorded. */
-data class Settings(val imu: Boolean = true, val gps: Boolean = true) {
+/** What the user turned on and chose. The camera is always recorded. */
+data class Settings(
+    val imu: Boolean = true,
+    val gps: Boolean = true,
+    /** What the user asked for; the rate in use may differ (see FrameRate.kt). */
+    val frameRate: FrameRateSetting = FrameRateSetting.Auto,
+) {
+    /** Whether a switch is on. */
     operator fun get(s: Setting) = when (s) {
         Setting.IMU -> imu
         Setting.GPS -> gps
-    }
-
-    fun toggle(s: Setting) = when (s) {
-        Setting.IMU -> copy(imu = !imu)
-        Setting.GPS -> copy(gps = !gps)
+        Setting.AUTO_FRAME_RATE -> frameRate == FrameRateSetting.Auto
     }
 }
 
@@ -67,14 +70,19 @@ data class Measurements(
     val imu: Imu = Imu(),
     val gps: Gps = Gps(),
     val freeBytes: Long = 0,
-    /** Bytes written per second of recording. */
+    /** Bytes written per second of recording, at the rate in use. */
     val dataRate: Double = 1.0,
+    /** The local power grid in Hz, guessed from the country. Never shown. */
+    val mainsHz: Int = 50,
 ) {
     data class Camera(
         /** "Ultra-wide" or "Main". */
         val lens: String = "Main",
         val height: Int = 720,
+        /** Frames per second as measured. */
         val fps: Int = 30,
+        /** The rates this camera can do, as reported and checked (behaviour.md, "Frame rate"). */
+        val frameRates: List<Int> = FRAME_RATES,
         val focusLocked: Boolean = true,
         /** False if the phone can't turn the lens's optical stabilisation off. */
         val stabilisationOff: Boolean = true,
@@ -154,6 +162,18 @@ sealed interface Event {
 
     data class ToggleSetting(val setting: Setting) : Event
 
+    /** Tap on a rate of the frame rate control: a manual choice. */
+    data class PickFrameRate(val fps: Int) : Event
+
+    /** A fix that leads to another page: the open page gives way to it. */
+    data class OpenPage(val page: PageId) : Event
+
+    /** The camera's rates changed: a rate failed its check, the settings came from a backup. */
+    data class FrameRatesChanged(val frameRates: List<Int>) : Event
+
+    /** The app started in a country on another power grid. */
+    data class MainsChanged(val mainsHz: Int) : Event
+
     data class SelectRecording(val id: String) : Event
 
     data class DeleteRecording(val id: String) : Event
@@ -202,19 +222,43 @@ data class Context(
     val newRecordingId: String = "r",
     /** Simulate free storage going down while recording (the mock's behaviour; tests only). */
     val simulateStorage: Boolean = false,
+    /**
+     * Simulate the camera following the rate in use: its measured fps and the data rate change
+     * with it (the mock's behaviour; tests only). The app measures instead.
+     */
+    val simulateCamera: Boolean = false,
 )
 
 fun AppState.pageOpen(): Boolean = page?.phase == Page.Phase.OPEN
 
 fun AppState.canRecord(): Boolean =
-    permissions.camera == CameraAccess.GRANTED && (recording != null || !storageFull(measurements))
+    permissions.camera == CameraAccess.GRANTED &&
+        (recording != null || (!storageFull(measurements) && cameraUsable(measurements)))
+
+/** The camera can do at least one of the frame rates. */
+fun cameraUsable(m: Measurements): Boolean = m.camera.frameRates.isNotEmpty()
+
+/** The rate the camera records at now; null if it can do none. */
+fun AppState.frameRate(): Int? = rateInUse(settings.frameRate, measurements.camera.frameRates, measurements.mainsHz)
 
 /** Whether the platform's back does something here; if not, it leaves the app as usual. */
 fun AppState.handlesBack(): Boolean = pageOpen()
 
 fun update(s: AppState, e: Event, ctx: Context): AppState {
     val next = apply(s, e, ctx)
-    return if (next === s) s else announce(s, next, ctx)
+    return if (next === s) s else announce(s, if (ctx.simulateCamera) retime(next) else next, ctx)
+}
+
+/**
+ * A new rate in use: the camera restarts with it and delivers that many frames, and the data
+ * written per second scales with them. Never during a recording, which keeps the rate it started
+ * with; a change found meanwhile takes effect when it stops. (The mock's simulation.)
+ */
+private fun retime(s: AppState): AppState {
+    val to = s.frameRate()
+    val m = s.measurements
+    if (s.recording != null || to == null || to == m.camera.fps) return s
+    return s.copy(measurements = m.copy(camera = m.camera.copy(fps = to), dataRate = m.dataRate * to / m.camera.fps))
 }
 
 /**
@@ -260,7 +304,44 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         )
     }
 
-    is Event.ToggleSetting -> s.copy(settings = s.settings.toggle(e.setting))
+    is Event.ToggleSetting -> when (e.setting) {
+        Setting.IMU -> s.copy(settings = s.settings.copy(imu = !s.settings.imu))
+        Setting.GPS -> s.copy(settings = s.settings.copy(gps = !s.settings.gps))
+        // Off keeps the rate in use, now as a manual choice, so nothing changes until one is picked.
+        Setting.AUTO_FRAME_RATE -> {
+            val choice = if (s.settings.frameRate == FrameRateSetting.Auto) {
+                s.frameRate()?.let { FrameRateSetting.Manual(it) } ?: FrameRateSetting.Auto
+            } else {
+                FrameRateSetting.Auto
+            }
+            s.copy(settings = s.settings.copy(frameRate = choice))
+        }
+    }
+
+    is Event.PickFrameRate -> when {
+        // Only rates the camera can do take taps, and only while automatic is off.
+        s.settings.frameRate == FrameRateSetting.Auto || e.fps !in s.measurements.camera.frameRates -> s
+        s.settings.frameRate == FrameRateSetting.Manual(e.fps) -> s
+        else -> s.copy(settings = s.settings.copy(frameRate = FrameRateSetting.Manual(e.fps)))
+    }
+
+    is Event.OpenPage ->
+        // From one page straight to another: no stack, so closing it leads to the main screen.
+        if (s.recording != null || s.page?.id == e.page) {
+            s
+        } else {
+            forget(s).copy(card = null, page = Page(e.page, Page.Phase.OPEN, ctx.now, null))
+        }
+
+    is Event.FrameRatesChanged ->
+        if (e.frameRates == s.measurements.camera.frameRates) {
+            s
+        } else {
+            s.copy(measurements = s.measurements.copy(camera = s.measurements.camera.copy(frameRates = e.frameRates)))
+        }
+
+    is Event.MainsChanged ->
+        if (e.mainsHz == s.measurements.mainsHz) s else s.copy(measurements = s.measurements.copy(mainsHz = e.mainsHz))
 
     is Event.SelectRecording -> {
         val page = s.page

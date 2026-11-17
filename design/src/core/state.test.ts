@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { T } from "../tokens/index.ts";
 import { overall } from "./content.ts";
-import { forgotten, handlesBack, pageOpen, update } from "./state.ts";
+import { forgotten, frameRate, handlesBack, pageOpen, update } from "./state.ts";
 import { context, run, state } from "./test-support.ts";
 
 const CLOSE = T.motion.pageClose;
@@ -330,5 +330,113 @@ describe("storage full", () => {
     };
     const s = run(low, [[0, { type: "storageFull" }]]);
     expect(s.card).toMatchObject({ level: "error", sticky: true });
+  });
+});
+
+describe("frame rate", () => {
+  const toggleAuto = { type: "toggleSetting", setting: "autoFrameRate" } as const;
+  const pick = (rate: 10 | 25 | 30 | 50 | 60) => ({ type: "pickFrameRate", rate }) as const;
+
+  it("is automatic by default and ignores taps on the rates", () => {
+    const s = run(state(), [[0, pick(25)]]);
+    expect(s.settings.frameRate).toBe("auto");
+    expect(frameRate(s)).toBe(50);
+  });
+
+  it("keeps the rate in use when automatic is turned off", () => {
+    const s = run(state({ frameRates: [10, 25, 30, 60] }), [[0, toggleAuto]]);
+    expect(s.settings.frameRate).toBe(60);
+  });
+
+  it("takes a rate the camera can do, and only such a rate", () => {
+    let s = run(state({ frameRate: 50, frameRates: [10, 25, 30, 50] }), [[0, pick(25)]]);
+    expect(frameRate(s)).toBe(25);
+    s = run(s, [[100, pick(60)]]);
+    expect(s.settings.frameRate).toBe(25);
+  });
+
+  it("keeps a manual choice the camera can no longer do, and uses it again when it can", () => {
+    let s = run(state({ frameRate: 60 }), [
+      [0, { type: "frameRatesChanged", frameRates: [10, 25, 30, 50] }],
+    ]);
+    expect(s.settings.frameRate).toBe(60);
+    expect(frameRate(s)).toBe(50);
+    s = run(s, [[100, { type: "frameRatesChanged", frameRates: [10, 25, 30, 50, 60] }]]);
+    expect(frameRate(s)).toBe(60);
+  });
+
+  it("goes back to automatic, which follows the grid", () => {
+    let s = run(state({ frameRate: 25 }), [[0, toggleAuto]]);
+    expect(s.settings.frameRate).toBe("auto");
+    s = run(s, [[100, { type: "mainsChanged", mainsHz: 60 }]]);
+    expect(frameRate(s)).toBe(60);
+  });
+
+  it("scales the data written per second with the rate", () => {
+    const s0 = state({ frameRate: 50 });
+    const s = run(s0, [[0, pick(25)]]);
+    expect(s.measurements.camera.fps).toBe(25);
+    expect(s.measurements.dataRate).toBe(Math.round(s0.measurements.dataRate / 2));
+  });
+
+  it("can't record with a camera that can do none of the rates", () => {
+    const s = run(state(), [
+      [0, { type: "frameRatesChanged", frameRates: [] }],
+      [100, { type: "tapShutter" }],
+    ]);
+    expect(s.recording).toBeNull();
+    expect(overall(s)).toBe("error");
+  });
+
+  it("keeps the rate a recording started with; a change takes effect when it stops", () => {
+    const s0 = state({ frameRate: 50 });
+    let s = run(s0, [
+      [0, { type: "tapShutter" }],
+      [10_000, { type: "frameRatesChanged", frameRates: [10, 25, 30] }],
+    ]);
+    expect(s.measurements.camera.fps).toBe(50);
+    expect(s.measurements.dataRate).toBe(s0.measurements.dataRate);
+    s = run(s, [[20_000, { type: "tapShutter" }]]);
+    expect(s.recordings[0]?.sizeBytes).toBe(20 * s0.measurements.dataRate);
+    expect(s.measurements.camera.fps).toBe(25);
+  });
+
+  it("warns once when a manual choice becomes unavailable outside the settings page", () => {
+    const s = run(state({ frameRate: 60 }), [
+      [0, { type: "frameRatesChanged", frameRates: [10, 25, 30, 50] }],
+    ]);
+    expect(overall(s)).toBe("warning");
+    expect(s.card?.text).toBe("60 fps not available – recording at 50 fps");
+  });
+
+  it("warns without a card when the choice is made unavailable on the settings page", () => {
+    let s = run(state({ frameRate: 60, page: "settings" }), [
+      [0, { type: "frameRatesChanged", frameRates: [10, 25, 30, 50] }],
+      [100, { type: "tapDrop", drop: "settings" }],
+    ]);
+    s = run(s, [[100 + CLOSE, { type: "tick" }]]);
+    expect(s.page).toBeNull();
+    expect(overall(s)).toBe("warning");
+    expect(s.card).toBeNull();
+  });
+
+  it("stops warning once the choice is available again or automatic is on", () => {
+    const s = run(state({ frameRate: 60, frameRates: [10, 25, 30, 50] }), [
+      [0, { type: "toggleSetting", setting: "autoFrameRate" }],
+    ]);
+    expect(overall(s)).toBe("ok");
+  });
+
+  it("leads from the warning on the status page straight to settings", () => {
+    let s = run(state({ frameRate: 60, frameRates: [10, 25, 30, 50], page: "status" }), [
+      [0, { type: "openPage", page: "settings" }],
+    ]);
+    expect(s.page).toMatchObject({ id: "settings", phase: "open" });
+    // No stack: closing it leads to the main screen.
+    s = run(s, [
+      [500, { type: "back" }],
+      [500 + CLOSE, { type: "tick" }],
+    ]);
+    expect(s.page).toBeNull();
   });
 });

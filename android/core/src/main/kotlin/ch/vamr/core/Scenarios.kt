@@ -31,6 +31,11 @@ class Scenarios(text: String) {
         /** Index of the selected recording on the recordings page. */
         val selected: Int? = null,
         val noRecordings: Boolean = false,
+        val frameRate: FrameRateSetting = FrameRateSetting.Auto,
+        /** The rates the camera can do; null for the fixture's. */
+        val frameRates: List<Int>? = null,
+        /** Null for the fixture's. */
+        val mainsHz: Int? = null,
     )
 
     sealed interface Action {
@@ -43,6 +48,8 @@ class Scenarios(text: String) {
         data class Permissions(override val at: Double, val change: Event.PermissionsChanged) : Action
 
         data class StorageFull(override val at: Double) : Action
+
+        data class FrameRates(override val at: Double, val frameRates: List<Int>) : Action
     }
 
     data class Scenario(
@@ -76,11 +83,15 @@ class Scenarios(text: String) {
         val i = m.obj("imu")
         val g = m.obj("gps")
         measurements = Measurements(
-            Measurements.Camera(c.str("lens"), c.num("height").toInt(), c.num("fps").toInt(), c.bool("focusLocked"), c.bool("stabilisationOff")),
+            Measurements.Camera(
+                c.str("lens"), c.num("height").toInt(), c.num("fps").toInt(), c.rates("frameRates"),
+                c.bool("focusLocked"), c.bool("stabilisationOff"),
+            ),
             Measurements.Imu(i.bool("available"), i.num("rateHz").toInt(), i.bool("onCameraClock")),
             Measurements.Gps(g["accuracyM"]?.jsonPrimitive?.let { if (it.isString || it.content == "null") null else it.double }, g.num("intervalS").toInt()),
             m.getValue("freeBytes").jsonPrimitive.long,
             m.num("dataRate"),
+            m.num("mainsHz").toInt(),
         )
         fixtures = f.getValue("recordings").jsonArray.map {
             val o = it.jsonObject
@@ -97,7 +108,17 @@ class Scenarios(text: String) {
      * clock is the scenarios' fixed `now`.
      */
     fun initialState(spec: StateSpec, now: Double): AppState {
-        val m = measurements.copy(imu = measurements.imu.copy(onCameraClock = spec.imuOnCameraClock))
+        val fixture = measurements
+        val frameRates = spec.frameRates ?: fixture.camera.frameRates
+        val mainsHz = spec.mainsHz ?: fixture.mainsHz
+        // The fixture's data rate is for its own frame rate; the camera records at the rate in use.
+        val fps = rateInUse(spec.frameRate, frameRates, mainsHz) ?: fixture.camera.fps
+        val m = fixture.copy(
+            camera = fixture.camera.copy(fps = fps, frameRates = frameRates),
+            imu = fixture.imu.copy(onCameraClock = spec.imuOnCameraClock),
+            dataRate = (fixture.dataRate * fps / fixture.camera.fps).let { Math.round(it).toDouble() },
+            mainsHz = mainsHz,
+        )
         val recordings = if (spec.noRecordings) {
             emptyList()
         } else {
@@ -113,7 +134,7 @@ class Scenarios(text: String) {
         val selected = spec.selected?.let { recordings.getOrNull(it)?.id }
         return AppState(
             permissions = Permissions(spec.camera, spec.motion, spec.location),
-            settings = Settings(spec.imu, spec.gps),
+            settings = Settings(spec.imu, spec.gps, spec.frameRate),
             measurements = m,
             recordings = recordings,
             recording = spec.recordingFor?.let {
@@ -142,6 +163,11 @@ class Scenarios(text: String) {
             page = enum("page", PageId.entries.toTypedArray()),
             selected = s["selected"]?.jsonPrimitive?.int,
             noRecordings = s["recordings"]?.jsonPrimitive?.content == "none",
+            frameRate = s["frameRate"]?.jsonPrimitive?.let {
+                if (it.content == "auto") FrameRateSetting.Auto else FrameRateSetting.Manual(it.int)
+            } ?: FrameRateSetting.Auto,
+            frameRates = s["frameRates"]?.let { s.rates("frameRates") },
+            mainsHz = s["mainsHz"]?.jsonPrimitive?.int,
         )
         val actions = o["actions"]?.jsonArray.orEmpty().map { a ->
             val ao = a.jsonObject
@@ -150,6 +176,7 @@ class Scenarios(text: String) {
                 "tap" -> Action.Tap(at, ao.str("target"))
                 "back" -> Action.Back(at)
                 "storageFull" -> Action.StorageFull(at)
+                "frameRates" -> Action.FrameRates(at, ao.rates("set"))
                 "permissions" -> {
                     val set = ao.obj("set")
                     fun <E : Enum<E>> e(key: String, values: Array<E>): E? = set[key]?.jsonPrimitive?.content?.let { v -> values.first { it.name.equals(v, ignoreCase = true) } }
@@ -178,5 +205,8 @@ class Scenarios(text: String) {
         private fun JsonObject.num(key: String) = getValue(key).jsonPrimitive.double
         private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
         private fun JsonObject.bool(key: String) = getValue(key).jsonPrimitive.boolean
+        private fun JsonObject.rates(key: String) = getValue(key).jsonArray.map { r ->
+            r.jsonPrimitive.int.also { require(it in FRAME_RATES) { "scenarios.json: no frame rate $it" } }
+        }
     }
 }

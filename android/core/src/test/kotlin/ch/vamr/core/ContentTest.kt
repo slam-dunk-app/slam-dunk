@@ -14,10 +14,10 @@ class ContentTest {
     fun `status rows show healthy sensors with their measured numbers`() {
         assertEquals(
             listOf(
-                listOf("Camera", "Healthy", "Ultra-wide · 720p · 30 fps"),
+                listOf("Camera", "Healthy", "Ultra-wide · 720p · 50 fps"),
                 listOf("IMU", "Healthy", "200 Hz · synced with camera"),
                 listOf("GPS", "Healthy", "±4 m · once a second"),
-                listOf("Storage", "≈ 14 min left", "23.0 GB free"),
+                listOf("Storage", "≈ 16 min left", "23.0 GB free"),
             ),
             rows(state()).map { listOf(it.name, it.word, it.detail) },
         )
@@ -115,7 +115,7 @@ class ContentTest {
 
     @Test
     fun `the recordings are summed up`() {
-        assertEquals("5 recordings · 12.9 GB", recordingsSummary(state().recordings))
+        assertEquals("5 recordings · 10.9 GB", recordingsSummary(state().recordings))
         assertEquals("", recordingsSummary(emptyList()))
     }
 }

@@ -99,15 +99,16 @@ a recording.
 
 There are three kinds:
 
-1. **Can't record** (no camera access, camera in use by another app, storage
-   full). The record button is dimmed to `opacity.disabledShutter` and does
+1. **Can't record** (no camera access, camera in use by another app, a
+   camera that can do none of the frame rates, storage full). The record button is dimmed to `opacity.disabledShutter` and does
    nothing, and the status dot is red. For the camera, the feed gives way to
    the camera message: an icon, a title, one sentence and one action. A full
    storage gets an error card instead, since the feed still works.
 2. **Will record, but worse** (motion sensors or location not allowed while
    turned on, location turned off system-wide, no motion sensors at all, IMU
    timestamps that can't be put on the camera's clock, a lens whose
-   stabilisation can't be turned off, less than two minutes of storage left). The status dot turns amber and a
+   stabilisation can't be turned off, a manual frame rate the camera can't
+   do, less than two minutes of storage left). The status dot turns amber and a
    **warning card** announces the problem once. It goes away after
    `motion.card.autoDismiss`, or earlier when dismissed.
 3. **Fails during recording** (storage full, camera lost, writing failed,
@@ -151,6 +152,13 @@ their drops. They can't be opened while recording.
 - **Close** with the close button, or with the platform's back: Android's back
   gesture or button, the browser's back, or Escape. Back only closes a page;
   with no page open it does what it always does on that platform.
+- **A fix can lead to another page** (Change, on a frame rate the camera can't
+  do, opens settings). The open page gives way to it in one move: its
+  content disappears at once, its close button flies back to its drop's
+  place, and the new page's drop flows to the top right and becomes the close
+  button. The backdrop stays frosted, the new content fades in, and focus
+  moves to its title. Pages don't stack: closing the new page leads to the
+  main screen.
 - On close, the content disappears at once, the drops fly back and the
   backdrop clears. The page counts as closing for `motion.page.closeDuration`;
   during that time a drop can already open another page.
@@ -182,16 +190,16 @@ cards.
 
 1. **Active problems, pinned on top** until they are solved, even after their
    card has gone. Each one is a card with a badge, a title, a detail and its
-   one fix, if there is one (Grant access, Retry, Allow).
+   one fix, if there is one (Grant access, Retry, Allow, Change).
 2. **One row each for camera, IMU, GPS and storage.** Each row shows only the
    measured numbers that tell whether the data will be good:
 
-| Row     | Healthy                                           | Detail                                                           |
-| ------- | ------------------------------------------------- | ---------------------------------------------------------------- |
-| Camera  | check mark and "Healthy" (`color.status.healthy`) | lens, resolution, frame rate; "focus free" if focus isn't locked |
-| IMU     | same                                              | rate, and that it's on the camera's clock                        |
-| GPS     | same                                              | accuracy and how often                                           |
-| Storage | "≈ N min left"                                    | free space                                                       |
+| Row     | Healthy                                           | Detail                                                                       |
+| ------- | ------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Camera  | check mark and "Healthy" (`color.status.healthy`) | lens, resolution, frame rate as measured; "focus free" if focus isn't locked |
+| IMU     | same                                              | rate, and that it's on the camera's clock                                    |
+| GPS     | same                                              | accuracy and how often                                                       |
+| Storage | "≈ N min left"                                    | free space                                                                   |
 
 A sensor turned off in settings is greyed out (`opacity.disabledRow`) and
 says "Off", whatever its permission. A missing permission is an amber dot
@@ -202,16 +210,152 @@ carries its own diagnosis.
 
 ### Settings
 
-IMU and GPS, each on or off, with a footnote that the camera is always
-recorded. Nothing else: one fixed, good default for resolution, frame rate and
-lens means fewer setup assumptions than options would.
+IMU and GPS, each on or off, then the frame rate, with a footnote that the
+camera is always recorded. Lens and resolution aren't settings (yet): one
+fixed, good default means fewer setup assumptions than options would.
 
 The default: the widest back camera the app can use (the ultra-wide where
 there is one, otherwise the main camera), at the sensor's aspect ratio with
-about 720 rows, 30 fps, focus fixed at infinity, stabilisation off, and an
-exposure time of at most 10 ms (brighter images come from a higher ISO, not a
-longer exposure, which would blur them when the phone moves). The status page
-names the lens, so a recording made with the main camera doesn't go unnoticed.
+about 720 rows, the frame rate chosen automatically (see below), focus fixed
+at infinity, stabilisation off, and an exposure time of at most 10 ms
+(brighter images come from a higher ISO, not a longer exposure, which would
+blur them when the phone moves). The status page names the lens, so a
+recording made with the main camera doesn't go unnoticed.
+
+#### Frame rate
+
+The rates are **10, 25, 30, 50 and 60 fps**. Nothing in between and no typed
+value: odd rates are better made afterwards by dropping frames from a
+recording (10, 12, 15, 20 and 30 from 60; 10 and 25 from 50).
+
+The setting is two controls in one block, without a divider between them:
+
+1. **Automatic frame rate**, a switch row like IMU and GPS, on by default. Its
+   detail says what it does, not how it guessed: "Best rate for this camera
+   and the local lights".
+2. **A segmented control** `space.segmented.above` below it, the width of the
+   rows, with one segment per rate (`size.segmented.height`,
+   `typography.segment`, tabular figures). The track is glass
+   (`color.segmented.track`); the rate in use is a solid thumb
+   (`color.segmented.thumb`, `size.segmented.inset` inside the track) with
+   dark figures (`color.segmented.thumbText`), like a switch that is on. The
+   thumb slides to a newly picked rate with `motion.segmented.thumb`.
+3. **A line below**, `space.segmented.below` under the control
+   (`typography.detail`, `color.text.tertiary`), with what a minute of
+   recording takes at the rate in use: "About 1.4 GB per minute". It shows
+   what the choice costs as it's made. The block ends `space.segmented.end`
+   above the next divider.
+
+While Automatic is on, the segmented control shows the rate the app picked but
+is greyed out (`opacity.disabledRow`) and takes no taps. Turning Automatic off
+brings it to full strength (`motion.switch.color`), starting on the rate that
+was in use, so nothing changes until a rate is tapped. Turning it back on
+picks automatically again.
+
+A new rate takes effect at once: the camera restarts with it, so the feed may
+pause for a moment.
+
+The app never shows why it picked a rate (the country it guessed, the power
+grid): a wrong guess would make the app look broken, and the rate itself is
+what matters.
+
+**Rates the camera can't do** are dimmed further (`opacity.unavailableSegment`)
+and take no taps, whether the control is greyed out or not.
+
+**A manual choice the camera can't do.** It can happen: the choice comes back
+from a backup on another phone, a rate turns out not to work (below), or,
+later, another lens is picked. The choice is kept, never changed by the app,
+and the camera records at the nearest rate it can do (the fallback order
+below):
+
+- The chosen segment keeps an outline (`size.segmented.outline`,
+  `color.segmented.outline`) at the unavailable dimness: chosen, but not
+  possible. The thumb sits on the rate actually in use.
+- A note above the size line says so, in `color.status.warning`: "60 fps isn't
+  available on this camera. Recording at 50 fps."
+- When the camera can do the choice again, the note goes and the choice is
+  used, with nothing to repair. Tapping any available rate, or turning
+  Automatic on, replaces the choice.
+- It's also a warning (see Problems): pinned on the status page, the status
+  dot amber, and a card when it comes up outside the settings page (from a
+  backup, a rate that failed its check). Picked on the settings page, it gets
+  no card, as no card appears while a page is open. The camera row stays
+  healthy: the camera works, just not at the rate chosen.
+- Its fix on the status page is **Change**, which leads straight to the
+  settings page (see Opening and closing).
+
+**Fallback order.** The rates fall into tiers: high (50, 60), middle (25, 30)
+and low (10). From the rate that is wanted, the others are tried by
+
+1. tier distance (the same tier first),
+2. the higher tier, where two tiers are equally far,
+3. within a tier, the rate of the same power-grid family as the wanted rate
+   (25 and 50 for 50 Hz, 30 and 60 for 60 Hz). 10 belongs to neither; for 10,
+   the local grid decides.
+
+**Automatic wants 50 on a 50 Hz grid and 60 on a 60 Hz grid** and falls back
+the same way. More frames help tracking most, so the tier comes first; the
+grid breaks ties because a rate that divides the lights' flicker (100 or
+120 Hz) keeps any banding still from frame to frame instead of rolling
+through the image.
+
+| Wanted                | Tried in this order |
+| --------------------- | ------------------- |
+| 60                    | 60, 50, 30, 25, 10  |
+| 50                    | 50, 60, 25, 30, 10  |
+| 30                    | 30, 25, 60, 50, 10  |
+| 25                    | 25, 30, 50, 60, 10  |
+| 10, 50 Hz grid        | 10, 25, 30, 50, 60  |
+| 10, 60 Hz grid        | 10, 30, 25, 60, 50  |
+| Automatic, 50 Hz grid | as 50               |
+| Automatic, 60 Hz grid | as 60               |
+
+**The local grid** is guessed from the country, first found of: the mobile
+network the phone is on, the SIM's home country, the region of the phone's
+language setting. With none, 50 Hz, as in most of the world. On 60 Hz are
+North and Central America and much of the Caribbean; Brazil, Colombia,
+Venezuela, Peru, Ecuador, Guyana and Suriname; South Korea, Taiwan, the
+Philippines, Saudi Arabia and Japan (whose east is in fact on 50 Hz; one guess
+for the whole country); Liberia and the US territories in the Pacific.
+The guess is made again each time the app starts, so
+Automatic follows the user abroad.
+
+**Which rates a camera can do** comes from what the platform reports for it,
+and is then checked: the preview runs before every recording, and when it
+delivers clearly fewer frames than asked (below 95 % over 3 s), that rate
+counts as unavailable for this camera from then on, until the app is updated.
+The next rate in the fallback order takes over. The status page shows the
+rate measured, not the one asked for.
+
+A recording keeps the rate it started with: the camera can't change it
+without restarting. A change that comes up meanwhile (the grid, the camera's
+rates) takes effect when the recording stops.
+
+A camera that can do none of the rates can't record: the record button is
+dimmed, the status dot is red, and an error card says "Camera not supported –
+can't record".
+
+Per platform:
+
+- **Android:** with manual sensor control, every rate whose frame duration
+  lies between the recording stream's minimum frame duration (and the
+  preview's) and the sensor's maximum. Without it, only the fixed ranges the
+  camera lists for its auto-exposure, plus rates made from them by keeping
+  every n-th frame (10 from 30, 25 from 50). Country: network country, then
+  SIM country, then locale.
+- **iOS:** the capture format's supported frame rate ranges. Country: the
+  locale's region (iOS doesn't tell apps the network's country).
+- **Web:** the camera track's frame rate capabilities. Country: the region of
+  the browser's language.
+
+`recording.yaml` records the rate in use (and the rate measured), not why it
+was chosen.
+
+Not offered: rates above 60 fps. Phones reach 120 and 240 fps only through a
+high-speed mode that feeds a video encoder, not the raw frames the recording
+needs, often only on the main camera and at few sizes. Exposure would be
+shorter than 8 ms, so indoor frames would be noisier, and between frames the
+IMU already fills in the motion.
 
 ### Recordings
 
@@ -295,25 +439,27 @@ Where files go, per platform:
 
 All text, as the mock uses it (`src/core/content.ts`).
 
-| Where                        | Text                                                                                                                                                                                                                            |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status drop label            | Status: all fine / Status: recording degraded / Status: cannot record                                                                                                                                                           |
-| Camera message, denied       | **Camera access needed** · Allow camera access to record. · _Grant access_                                                                                                                                                      |
-| Camera message, in use       | **Camera in use** · Another app is using the camera. · _Retry_                                                                                                                                                                  |
-| Pinned: camera denied        | **Camera access needed** · Needed to record. · _Grant access_                                                                                                                                                                   |
-| Pinned: camera in use        | **Camera in use** · Another app is using it. · _Retry_                                                                                                                                                                          |
-| Pinned / card: motion        | **Motion sensors not allowed** · Recording camera only. · _Allow_ — card: "Motion sensors not allowed – recording camera only"                                                                                                  |
-| Pinned / card: location      | **Location not allowed** · Recording without GPS. · _Allow_ — card: "Location not allowed – recording without GPS"                                                                                                              |
-| Pinned / card: no IMU        | **No motion sensors** · Recording camera only. — card: "No motion sensors – recording camera only"                                                                                                                              |
-| Pinned / card: location off  | **Location is off** · Recording without GPS. · _Turn on_ — card: "Location is off – recording without GPS"                                                                                                                      |
-| Pinned / card: stabilisation | **Stabilisation stays on** · This lens can't turn it off; images may wobble. — card: "Stabilisation stays on – images may wobble"                                                                                               |
-| Pinned / card: IMU clock     | **IMU clock doesn't match camera** · Recording camera only. — card: "IMU clock doesn't match camera – recording camera only"                                                                                                    |
-| Pinned / card: storage low   | **Storage almost full** · About N min of recording left. — card: "N min of storage left"                                                                                                                                        |
-| Pinned / card: storage full  | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                                                                                    |
-| Error cards                  | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved.                                    |
-| Status rows                  | Healthy · Stabilised · No access · In use · Missing · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · No fix yet · ≈ N min left · N GB free |
-| Settings                     | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / The camera is always recorded.                                                                                                                        |
-| Recordings                   | N recordings · N GB / Show folder / Share / Folder / Delete / No recordings yet. / Recording deleted · _Undo_                                                                                                                   |
+| Where                        | Text                                                                                                                                                                                                                                                                    |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status drop label            | Status: all fine / Status: recording degraded / Status: cannot record                                                                                                                                                                                                   |
+| Camera message, denied       | **Camera access needed** · Allow camera access to record. · _Grant access_                                                                                                                                                                                              |
+| Camera message, in use       | **Camera in use** · Another app is using the camera. · _Retry_                                                                                                                                                                                                          |
+| Pinned: camera denied        | **Camera access needed** · Needed to record. · _Grant access_                                                                                                                                                                                                           |
+| Pinned: camera in use        | **Camera in use** · Another app is using it. · _Retry_                                                                                                                                                                                                                  |
+| Pinned / card: unsupported   | **Camera not supported** · It can't record at any of the frame rates. — card: "Camera not supported – can't record"                                                                                                                                                     |
+| Pinned / card: motion        | **Motion sensors not allowed** · Recording camera only. · _Allow_ — card: "Motion sensors not allowed – recording camera only"                                                                                                                                          |
+| Pinned / card: location      | **Location not allowed** · Recording without GPS. · _Allow_ — card: "Location not allowed – recording without GPS"                                                                                                                                                      |
+| Pinned / card: no IMU        | **No motion sensors** · Recording camera only. — card: "No motion sensors – recording camera only"                                                                                                                                                                      |
+| Pinned / card: location off  | **Location is off** · Recording without GPS. · _Turn on_ — card: "Location is off – recording without GPS"                                                                                                                                                              |
+| Pinned / card: stabilisation | **Stabilisation stays on** · This lens can't turn it off; images may wobble. — card: "Stabilisation stays on – images may wobble"                                                                                                                                       |
+| Pinned / card: frame rate    | **N fps not available** · This camera records at N fps. · _Change_ — card: "N fps not available – recording at N fps"                                                                                                                                                   |
+| Pinned / card: IMU clock     | **IMU clock doesn't match camera** · Recording camera only. — card: "IMU clock doesn't match camera – recording camera only"                                                                                                                                            |
+| Pinned / card: storage low   | **Storage almost full** · About N min of recording left. — card: "N min of storage left"                                                                                                                                                                                |
+| Pinned / card: storage full  | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                                                                                                                            |
+| Error cards                  | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved.                                                                            |
+| Status rows                  | Healthy · Stabilised · No access · In use · Unsupported · None of the frame rates · Missing · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · No fix yet · ≈ N min left · N GB free |
+| Settings                     | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / Automatic frame rate · Best rate for this camera and the local lights / About N GB per minute / N fps isn't available on this camera. Recording at N fps. / The camera is always recorded.    |
+| Recordings                   | N recordings · N GB / Show folder / Share / Folder / Delete / No recordings yet. / Recording deleted · _Undo_                                                                                                                                                           |
 
 Sizes use decimal units (MB, GB), as phones show storage. Times are local and
 24-hour.
@@ -326,6 +472,10 @@ Sizes use decimal units (MB, GB), as phones show storage. Times are local and
   the title; closing it returns focus to the drop that opened it. While a page
   is open, only the page and its close button can be reached.
 - Switches are switches (role and checked state), labelled by their row.
+- The frame rates are a radio group labelled "Frame rate", each rate a radio
+  ("50 frames per second"), checked on the rate in use. While Automatic is on
+  the group is disabled. An unavailable rate is disabled; the chosen one says
+  "chosen, not available on this camera".
 - A recording row offers Delete as an accessibility action, so it can be
   deleted without the swipe.
 - Cards are announced politely as status messages.
@@ -340,5 +490,6 @@ Sizes use decimal units (MB, GB), as phones show storage. Times are local and
   the scene has enough texture for SLAM.
 - **Laptop connection indicator,** once upload and streaming exist.
 - **Haptics**, apart from the tick when a swipe would delete.
-- **Choosing the lens, resolution and frame rate** in settings. Until then,
-  the fixed default above.
+- **Choosing the lens and resolution** in settings. Until then, the fixed
+  default above. The frame rate's handling of an unavailable choice is meant
+  to carry over to both.

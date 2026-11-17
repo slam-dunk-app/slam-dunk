@@ -39,6 +39,9 @@ function run(action: Action, target: App): void {
     case "storageFull":
       target.dispatch({ type: "storageFull" });
       break;
+    case "frameRates":
+      target.dispatch({ type: "frameRatesChanged", frameRates: action.set });
+      break;
   }
 }
 

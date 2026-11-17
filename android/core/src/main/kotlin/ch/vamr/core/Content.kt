@@ -22,6 +22,8 @@ data class Issue(
     val action: String?,
     /** Text of the card that announces it on the main screen. Null if it never gets a card. */
     val card: String?,
+    /** The fix opens this page instead of asking the system for something. */
+    val opens: PageId? = null,
 )
 
 enum class RowState { HEALTHY, WARNING, ERROR, OFF, INFO }
@@ -47,12 +49,25 @@ fun issues(s: AppState): List<Issue> {
     when (p.camera) {
         CameraAccess.DENIED -> list += Issue(Sensor.CAMERA, Level.ERROR, "Camera access needed", "Needed to record.", "Grant access", null)
         CameraAccess.BUSY -> list += Issue(Sensor.CAMERA, Level.ERROR, "Camera in use", "Another app is using it.", "Retry", null)
-        CameraAccess.GRANTED -> {}
+        CameraAccess.GRANTED -> if (!cameraUsable(m)) {
+            list += Issue(
+                Sensor.CAMERA, Level.ERROR, "Camera not supported", "It can't record at any of the frame rates.",
+                null, "Camera not supported – can't record",
+            )
+        }
     }
     if (!m.camera.stabilisationOff) {
         list += Issue(
             Sensor.CAMERA, Level.WARNING, "Stabilisation stays on", "This lens can't turn it off; images may wobble.",
             null, "Stabilisation stays on – images may wobble",
+        )
+    }
+    val chosen = unavailableChoice(on.frameRate, m.camera.frameRates)
+    val used = s.frameRate()
+    if (chosen != null && used != null) {
+        list += Issue(
+            Sensor.CAMERA, Level.WARNING, "$chosen fps not available", "This camera records at $used fps.",
+            "Change", "$chosen fps not available – recording at $used fps", opens = PageId.SETTINGS,
         )
     }
     if (on.imu && !m.imu.available) {
@@ -102,7 +117,9 @@ fun rows(s: AppState): List<Row> {
     val p = s.permissions
     val on = s.settings
     val m = s.measurements
-    val camera = if (p.camera == CameraAccess.GRANTED) {
+    val camera = if (p.camera == CameraAccess.GRANTED && !cameraUsable(m)) {
+        Row(Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.ERROR, "Unsupported", "None of the frame rates")
+    } else if (p.camera == CameraAccess.GRANTED) {
         // Focus is locked by design; only a free focus is worth a word.
         val detail = "${m.camera.lens} · ${m.camera.height}p · ${m.camera.fps} fps${if (m.camera.focusLocked) "" else " · focus free"}"
         if (m.camera.stabilisationOff) {
@@ -161,7 +178,9 @@ object Text {
     val settings = mapOf(
         Setting.IMU to SettingText("IMU", "Gyroscope and accelerometer"),
         Setting.GPS to SettingText("GPS", "Position, about once a second"),
+        Setting.AUTO_FRAME_RATE to SettingText("Automatic frame rate", "Best rate for this camera and the local lights"),
     )
+    const val FRAME_RATE_GROUP = "Frame rate"
     val pageTitle = mapOf(PageId.STATUS to "Status", PageId.SETTINGS to "Settings", PageId.RECORDINGS to "Recordings")
     const val SETTINGS_FOOTNOTE = "The camera is always recorded."
     const val SHOW_FOLDER = "Show folder"
@@ -181,6 +200,20 @@ object Text {
         Overall.ERROR to "Status: cannot record",
     )
 }
+
+/** "About 1.4 GB per minute": what a minute takes at the rate in use. */
+fun perMinute(m: Measurements): String = "About ${formatSize(jsRound(m.dataRate * 60))} per minute"
+
+/** The note while a manual choice can't be used on this camera, else null. */
+fun frameRateNote(s: AppState): String? {
+    val chosen = unavailableChoice(s.settings.frameRate, s.measurements.camera.frameRates) ?: return null
+    val used = s.frameRate() ?: return null
+    return "$chosen fps isn't available on this camera. Recording at $used fps."
+}
+
+/** What a screen reader says for a rate of the frame rate control. */
+fun frameRateLabel(fps: Int, chosenButUnavailable: Boolean): String =
+    "$fps frames per second${if (chosenButUnavailable) ", chosen, not available on this camera" else ""}"
 
 fun recordingsSummary(list: List<Recording>): String {
     if (list.isEmpty()) return ""
