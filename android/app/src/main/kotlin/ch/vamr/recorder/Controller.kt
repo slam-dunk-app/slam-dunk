@@ -513,14 +513,14 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             main.post {
                 if (calibrationSession !== session) return@post
                 // Moving again must not lose what moving the first time found: the better of the two stays.
-                val kept = if (result != null && before != null && before.imu.better(result.imu)) result.with(before) else result
+                val kept = if (result != null && before != null && before.saysMoreAboutTheImuThan(result)) result.with(before) else result
                 computed = kept
                 dispatch(
                     Event.CalibrationComputed(
                         kept?.let {
                             CalibrationResult(
                                 it.testErrorPx ?: it.errorPx, it.ownErrorPx,
-                                values(it.parameters, it.views, it.testViews, it.errorPx, it.imu?.distanceMeasured, it.squareM), it.moved,
+                                values(it.parameters, it.views, it.testViews, it.errorPx, it.distanceMeasured, it.squareM), it.moved,
                                 it.imuProblem?.let { problem -> ImuProblem.valueOf(problem.name) },
                                 comparison(it),
                             )
@@ -531,14 +531,14 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         }
     }
 
-    /** Whether this fit says more than [other]: it is there at all, or it has the distance too. */
-    private fun ImuAlignment.Fit?.better(other: ImuAlignment.Fit?): Boolean =
-        this != null && (other == null || (distanceMeasured && !other.distanceMeasured))
+    /** Whether this result says more of the IMU than [other]: it found how the camera sits to it at all, or the distance too. */
+    private fun CalibrationSession.Computed.saysMoreAboutTheImuThan(other: CalibrationSession.Computed): Boolean =
+        parameters.tImuCamera != null && (other.parameters.tImuCamera == null || (distanceMeasured && !other.distanceMeasured))
 
     /** This result with the IMU's part of [other]. */
     private fun CalibrationSession.Computed.with(other: CalibrationSession.Computed) = CalibrationSession.Computed(
         parameters.copy(tImuCamera = other.parameters.tImuCamera, timeOffsetS = other.parameters.timeOffsetS),
-        errorPx, testErrorPx, testViews, views, ownErrorPx, other.imu, moved, null, other.squareM, other.spline, other.kalibr,
+        errorPx, testErrorPx, testViews, views, ownErrorPx, other.imu, moved, null, other.squareM, other.spline, other.kalibr, other.distanceMeasured,
     )
 
     /**
@@ -607,7 +607,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 testErrorPx = result.testErrorPx,
                 testViews = result.testViews,
                 deviceErrorPx = result.ownErrorPx,
-                imuDistanceMeasured = result.imu?.distanceMeasured,
+                imuDistanceMeasured = result.distanceMeasured.takeIf { result.parameters.tImuCamera != null },
                 gyroResidual = result.imu?.gyroResidual,
                 boardSquareM = result.squareM,
             ),

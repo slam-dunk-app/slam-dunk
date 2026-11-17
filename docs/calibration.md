@@ -124,24 +124,36 @@ Deleting a calibration asks first. Recordings made with it keep their values.
 
 ### Camera to IMU
 
-While the phone is moved about, every frame that shows the board gives the
-camera's position and rotation against it (now that the camera is
-calibrated), and the IMU's samples are kept alongside. Two least-squares
-fits follow, each run twice, the second time without what missed the first
-(a flat board is sometimes seen flipped):
+While the phone is moved about, every frame's board corners and every IMU
+sample are kept. Three fits are made of them; the first is what a
+calibration keeps, the other two are shown beside it on the result page
+while the methods are compared:
 
-- **Rotation and time offset**, from turning. How far the camera turned
-  between two frames a tenth of a second apart must be what the gyroscope's
-  rates add up to meanwhile, seen in the camera's frame. The shift in time
-  that makes the two agree best is the offset between the clocks; the
-  rotation and the gyroscope's bias then follow directly. It takes enough
-  frames with the board, turning about every axis, and a fit that explains
-  the turning well; otherwise nothing is reported, with the reason.
-- **Distance**, from accelerating. The accelerometer, summed up twice
-  between frames, must give the path of a point at a fixed place beside the
-  camera: the IMU. The board's path is in squares; the square size entered
-  makes it metres. The distance is only kept if the fit explains the path
-  well and pins the place down; otherwise it is left at zero.
+- **Kalibr-faithful fit** (`KalibrFit`, `SplineCalibration.Settings.kalibr()`),
+  the one kept. The method of Kalibr's camera–IMU calibration (Furgale,
+  Rehder, Siegwart 2013) with rolling shutter (Huai et al. 2022, the
+  JzHuai0108/kalibr fork), written from the papers and the fork's
+  description: one smooth path of the phone through the whole run (a
+  B-spline of order 6, 100 control points a second), slowly drifting IMU
+  biases, every IMU sample, and every board corner at its own time (its
+  image row, for the rolling shutter, whose readout time is estimated too).
+  It finds the rotation, the time offset and the distance at once, each with
+  its uncertainty; the distance is only kept where it is pinned down. About
+  half a minute on a Pixel 9 Pro for a minute of moving. If it finds
+  nothing, the pose fit's values are kept instead.
+- **Spline fit**, the same idea made fast: a coarser path, every fourth IMU
+  sample, constant biases.
+- **Pose fit** (`ImuAlignment`): the camera's rotation in each frame from
+  the board, against the gyroscope over the whole run. Rotation and time
+  offset only; it also gives the others their start.
+
+On a Pixel 9 Pro with an A4 board the three agree on the rotation within a
+few tenths of a degree (and lie 0.7–0.8° from the phone's own value) and on
+the time offset within 0.2 ms (about 1.4 ms). The distance is the weakest
+value: with a printed board it came out 1–2 cm too far along the optical
+axis, which a board bent by a millimetre or so explains (the still views
+take the bend for a slightly shorter focal length). **Show the board on a
+screen, or mount the print on glass.**
 
 A frame's time is taken as the middle of its exposure in the rows the board
 is in (the sensor reads its rows out one after another), using the frame's
@@ -153,7 +165,8 @@ The code is in [`android/calibration`](../android/calibration). Its tests
 calibrate cameras with known values, find the board the app prints in
 pictures where its place is known, and move a phone with a known camera–IMU
 transform along a made-up path, with and without noise, to find the
-transform again.
+transform again. No code of Kalibr's was copied, so its licence doesn't
+apply; the papers are cited above.
 
 ## The file
 
@@ -306,11 +319,11 @@ phone.
 - Tested on the emulator's rendered camera, an ideal lens. On real phones,
   and on an ultra-wide in particular, it hasn't been measured yet how large
   the board has to appear to be found.
-- The camera–IMU distance is the weakest result. In simulation with noise as
-  a sharp picture gives it, it comes out within a few millimetres; rougher
-  positions pull it off by a centimetre and more, which is why it is only
-  kept when the fit is good. It has not been compared with Kalibr on a real
-  phone.
+- The camera–IMU distance is the weakest result: in simulation within a
+  millimetre, on a real phone off by a centimetre or two with a board that
+  isn't flat. It hasn't been compared with Kalibr, or with a measurement of
+  the phone, on a real phone. For SLAM it matters least of the camera–IMU
+  values: a centimetre off costs little, and VINS-Mono and OpenVINS refine it.
 - The rotation and distance are those of the IMU as Android reports it: if
   the phone turns the IMU's axes itself, that is what is measured.
 - On a phone that reports no camera-to-IMU rotation, a recording made with a

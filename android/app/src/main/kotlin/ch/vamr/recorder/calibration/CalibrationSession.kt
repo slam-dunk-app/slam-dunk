@@ -43,11 +43,16 @@ class CalibrationSession(
     private val onProgress: (views: Int, sight: BoardSight, coverage: Coverage) -> Unit,
 ) {
     /**
-     * What was worked out: the camera's [parameters] (with the IMU's, if [imu] was found), their
-     * error on the views they were fitted to ([errorPx]) and on the [testViews] kept out of the
-     * fit ([testErrorPx]), the number of [views] in all, the error of the phone's own values (on
-     * the views kept out, or on all if none were), whether the phone was moved about for the IMU
-     * and, if that told nothing, why. [squareM] is the board's square as measured, if the IMU was found.
+     * What was worked out: the camera's [parameters], with how it sits to the IMU if that was found
+     * ([distanceMeasured]: with the distance, else the translation is zero), their error on the
+     * views they were fitted to ([errorPx]) and on the [testViews] kept out of the fit
+     * ([testErrorPx]), the number of [views] in all, the error of the phone's own values (on the
+     * views kept out, or on all if none were), whether the phone was moved about for the IMU and,
+     * if that told nothing, why. [squareM] is the board's square as measured, if the IMU was found.
+     *
+     * How the camera sits to the IMU comes from the Kalibr-faithful fit ([kalibr]); only if that
+     * found nothing, from the pose fit ([imu]). [spline] is the fast fit, shown beside the others
+     * while the methods are compared.
      */
     class Computed(
         val parameters: RecordingInfo.CameraParameters,
@@ -60,10 +65,9 @@ class CalibrationSession(
         val moved: Boolean,
         val imuProblem: ImuAlignment.Problem?,
         val squareM: Double?,
-        /** For comparison, while the methods are tried out: the Kalibr-style fit on the same run, if it came to anything. */
         val spline: SplineCalibration.Result?,
-        /** Likewise, the fit made as the JzHuai0108/kalibr fork makes it (slow; for checking the spline fit). */
-        val kalibr: SplineCalibration.Result? = null,
+        val kalibr: SplineCalibration.Result?,
+        val distanceMeasured: Boolean,
     )
 
     /**
@@ -174,10 +178,12 @@ class CalibrationSession(
             val kalibr = if (fit != null && moved) runCatching { spline(fit.parameters, poses, own, imu?.fit, squareM, SplineCalibration.Settings.kalibr()) }.getOrNull() else null
             // A folder of its own each time: Android doesn't let a reinstalled app overwrite what an earlier install wrote.
             log?.let { runs -> runCatching { writeLog(File(runs, RUN_NAME.format(java.time.LocalDateTime.now())), views, fit, poses, imu, spline, kalibr, own, squareM) } }
+            // The Kalibr-faithful fit is what is kept; its distance only where it pins it down.
+            val main = kalibr?.let { k -> if (k.translationObservable) k.tImuCamera else k.tImuCamera.mapIndexed { r, row -> if (r < 3) row.take(3) + 0.0 else row } }
             done(
                 fit?.let {
                     Computed(
-                        it.parameters.copy(tImuCamera = imu?.fit?.tImuCamera, timeOffsetS = imu?.fit?.timeOffsetS),
+                        it.parameters.copy(tImuCamera = main ?: imu?.fit?.tImuCamera, timeOffsetS = kalibr?.timeOffsetS ?: imu?.fit?.timeOffsetS),
                         it.errorPx,
                         it.testErrorPx,
                         it.testViews,
@@ -185,10 +191,11 @@ class CalibrationSession(
                         own?.let { values -> Calibrator.error(Calibrator.split(views).second.ifEmpty { views }, values) },
                         imu?.fit,
                         moved,
-                        imu?.problem,
-                        squareM.takeIf { imu?.fit != null },
+                        imu?.problem.takeIf { kalibr == null },
+                        squareM.takeIf { kalibr != null || imu?.fit != null },
                         spline,
                         kalibr,
+                        kalibr?.translationObservable ?: (imu?.fit?.distanceMeasured == true),
                     )
                 },
             )
