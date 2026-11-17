@@ -346,7 +346,7 @@ fun resultSummary(r: CalibrationResult): Pair<String, List<String>> {
     val own = r.ownErrorPx?.let { "With the phone's own values: ${formatError(it)}" }
     val noImu = r.imuProblem?.let(Text.imuProblem::getValue)
     val on = if (r.values.testViews > 0) " on the test views" else ""
-    return verdict to listOfNotNull("Accuracy: ${formatError(r.errorPx)}$on (below $GOOD_ERROR_PX is good)", own) + calibrationValues(r.values) + listOfNotNull(noImu)
+    return verdict to listOfNotNull("Accuracy: ${formatError(r.errorPx)}$on (below $GOOD_ERROR_PX is good)", own) + calibrationValues(r.values) + listOfNotNull(noImu) + r.comparison
 }
 
 fun recordingsSummary(list: List<Recording>): String {

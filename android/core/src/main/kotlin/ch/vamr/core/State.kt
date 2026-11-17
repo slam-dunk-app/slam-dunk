@@ -206,6 +206,11 @@ data class CalibrationResult(
     val moved: Boolean = false,
     /** If that told nothing of the IMU, why. */
     val imuProblem: ImuProblem? = null,
+    /**
+     * While camera–IMU methods are tried out: lines setting what was found against the phone's own
+     * values and against the other methods, shown after the rest.
+     */
+    val comparison: List<String> = emptyList(),
 )
 
 data class Card(

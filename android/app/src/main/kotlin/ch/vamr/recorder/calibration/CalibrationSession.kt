@@ -5,6 +5,7 @@ import ch.vamr.calibration.BoardDetector
 import ch.vamr.calibration.CameraPose
 import ch.vamr.calibration.Calibrator
 import ch.vamr.calibration.ImuAlignment
+import ch.vamr.calibration.SplineCalibration
 import ch.vamr.calibration.View
 import ch.vamr.calibration.ViewSelector
 import ch.vamr.core.BoardSight
@@ -15,6 +16,7 @@ import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 /**
  * Where the board's corners lie in the camera's image: those of the views taken so far, and those
@@ -58,6 +60,8 @@ class CalibrationSession(
         val moved: Boolean,
         val imuProblem: ImuAlignment.Problem?,
         val squareM: Double?,
+        /** For comparison, while the methods are tried out: the Kalibr-style fit on the same run, if it came to anything. */
+        val spline: SplineCalibration.Result?,
     )
 
     /**
@@ -164,7 +168,8 @@ class CalibrationSession(
             // The camera's path from the board, now that the camera is known, against the IMU.
             val poses = fit?.let { movingFrames.map { frame -> Calibrator.pose(frame.view, frame.sawBoardAt, it.parameters) } }.orEmpty()
             val imu = if (fit != null && moved) ImuAlignment.align(poses.filterNotNull(), synchronized(samples) { samples.toList() }) else null
-            log?.let { dir -> runCatching { writeLog(dir, views, fit, poses, imu, own, squareM) } }
+            val spline = if (fit != null && moved) runCatching { spline(fit.parameters, poses, own, imu?.fit, squareM) }.getOrNull() else null
+            log?.let { dir -> runCatching { writeLog(dir, views, fit, poses, imu, spline, own, squareM) } }
             done(
                 fit?.let {
                     Computed(
@@ -178,9 +183,44 @@ class CalibrationSession(
                         moved,
                         imu?.problem,
                         squareM.takeIf { imu?.fit != null },
+                        spline,
                     )
                 },
             )
+        }
+    }
+
+    /**
+     * The Kalibr-style fit of the same run: every corner and every IMU sample at once. It starts
+     * from the camera's axes along the IMU's as the phone reports them, or else as the frame-pair
+     * fit found them, rounded to a plain exchange of axes either way, so that what it finds is its own.
+     */
+    private fun spline(
+        camera: RecordingInfo.CameraParameters,
+        poses: List<CameraPose?>,
+        own: RecordingInfo.CameraParameters?,
+        imu: ImuAlignment.Fit?,
+        squareM: Double,
+    ): SplineCalibration.Result? {
+        val start = (own?.tImuCamera ?: imu?.tImuCamera)?.let(::axisSwap) ?: return null
+        val frames = movingFrames.withIndex().map { (i, m) ->
+            val exposure = m.exposureS.takeIf { it.isFinite() } ?: 0.0
+            SplineCalibration.Frame(m.frameNs + (exposure / 2 * 1e9).toLong(), m.view, poses.getOrNull(i), m.row)
+        }
+        val first = movingFrames.firstOrNull() ?: return null
+        val input = SplineCalibration.Input(
+            frames, synchronized(samples) { samples.toList() }, camera,
+            readoutS = first.readoutS.takeIf { it.isFinite() } ?: 0.0, rows = first.rows,
+            imuFromCamera = start, timeOffsetS = imu?.timeOffsetS ?: 0.0, squareM = squareM,
+        )
+        return SplineCalibration.calibrate(input)
+    }
+
+    /** The exchange of axes nearest to T_imu_camera's rotation: each camera axis along the IMU axis it is closest to. */
+    private fun axisSwap(t: List<List<Double>>): DoubleArray = DoubleArray(9).also { r ->
+        for (c in 0 until 3) {
+            val along = (0 until 3).maxBy { abs(t[it][c]) }
+            r[3 * along + c] = if (t[along][c] < 0) -1.0 else 1.0
         }
     }
 
@@ -199,6 +239,7 @@ class CalibrationSession(
         fit: Calibrator.Fit?,
         poses: List<CameraPose?>,
         imu: ImuAlignment.Outcome?,
+        spline: SplineCalibration.Result?,
         own: RecordingInfo.CameraParameters?,
         squareM: Double,
     ) {
@@ -230,7 +271,12 @@ class CalibrationSession(
                 "error_px ${fit?.errorPx}\ntest_error_px ${fit?.testErrorPx}\ntest_views ${fit?.testViews}\n" +
                 "phone_T_imu_camera ${own?.tImuCamera}\nphone_time_offset_s ${own?.timeOffsetS}\nsquare_m $squareM\n" +
                 "imu_outcome $outcome\nT_imu_camera ${imu?.fit?.tImuCamera}\ntime_offset_s ${imu?.fit?.timeOffsetS}\n" +
-                "gyro_residual ${imu?.fit?.gyroResidual}\ndistance_measured ${imu?.fit?.distanceMeasured}\n",
+                "gyro_residual ${imu?.fit?.gyroResidual}\ndistance_measured ${imu?.fit?.distanceMeasured}\n" +
+                "spline_T_imu_camera ${spline?.tImuCamera}\nspline_time_offset_s ${spline?.timeOffsetS} ± ${spline?.timeOffsetStdS}\n" +
+                "spline_rotation_std_deg ${spline?.rotationStdDeg?.toList()}\nspline_translation_std_m ${spline?.translationStdM?.toList()}\n" +
+                "spline_translation_observable ${spline?.translationObservable}\nspline_reprojection_rms_px ${spline?.reprojectionRmsPx}\n" +
+                "spline_gyro_rms ${spline?.gyroRms}\nspline_accel_rms ${spline?.accelRms}\nspline_frames ${spline?.frames}\n" +
+                "spline_corners ${spline?.corners}\nspline_iterations ${spline?.iterations}\nspline_seconds ${spline?.seconds}\n",
         )
     }
 

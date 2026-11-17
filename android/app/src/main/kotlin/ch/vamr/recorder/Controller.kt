@@ -62,7 +62,9 @@ import java.io.File
 import java.time.Instant
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlin.math.acos
+import kotlin.math.hypot
 
 /**
  * Connects the design's state machine to the phone: the camera, the IMU and GPS, permissions,
@@ -504,6 +506,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                                 it.testErrorPx ?: it.errorPx, it.ownErrorPx,
                                 values(it.parameters, it.views, it.testViews, it.errorPx, it.imu?.distanceMeasured, it.squareM), it.moved,
                                 it.imuProblem?.let { problem -> ImuProblem.valueOf(problem.name) },
+                                comparison(it),
                             )
                         },
                     ),
@@ -519,8 +522,51 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** This result with the IMU's part of [other]. */
     private fun CalibrationSession.Computed.with(other: CalibrationSession.Computed) = CalibrationSession.Computed(
         parameters.copy(tImuCamera = other.parameters.tImuCamera, timeOffsetS = other.parameters.timeOffsetS),
-        errorPx, testErrorPx, testViews, views, ownErrorPx, other.imu, moved, null, other.squareM,
+        errorPx, testErrorPx, testViews, views, ownErrorPx, other.imu, moved, null, other.squareM, other.spline,
     )
+
+    /**
+     * While the camera–IMU methods are tried out: what a calibration found against what the phone
+     * reports (a rough check that it isn't far off), and what each method found on the same run.
+     */
+    private fun comparison(c: CalibrationSession.Computed): List<String> {
+        fun f(value: Double, decimals: Int) = "%.${decimals}f".format(java.util.Locale.ROOT, value)
+        val lines = ArrayList<String>()
+        val own = deviceParameters
+        val (fx, fy, cx, cy) = c.parameters.intrinsics!!
+        own?.intrinsics?.let { (ofx, ofy, ocx, ocy) ->
+            val change = ((fx + fy) / (ofx + ofy) - 1) * 100
+            lines += "Focal length against the phone's: ${if (change >= 0) "+" else ""}${f(change, 1)} % (phone: ${f(ofx, 1)} × ${f(ofy, 1)} px)"
+            lines += "Optical centre against the phone's: ${f(hypot(cx - ocx, cy - ocy), 1)} px apart (phone: ${f(ocx, 1)}, ${f(ocy, 1)} px)"
+        }
+        if (!c.moved) return lines
+        val reference = own?.tImuCamera
+        fun rotation(t: List<List<Double>>) =
+            if (reference != null) "${f(degreesApart(t, reference), 1)}° from the phone's rotation" else "${f(degreesFromSquare(t), 1)}° from square"
+        fun cm(t: List<List<Double>>) = (0 until 3).joinToString(", ") { f(t[it][3] * 100, 1) }
+        lines += c.imu?.let {
+            "Frame-pair fit: ${rotation(it.tImuCamera)} · offset ${f(it.timeOffsetS * 1000, 1)} ms · " +
+                if (it.distanceMeasured) "distance ${cm(it.tImuCamera)} cm" else "distance not found"
+        } ?: "Frame-pair fit: nothing found"
+        lines += c.spline?.let {
+            val std = it.translationStdM.maxOrNull() ?: 0.0
+            "Spline fit: ${rotation(it.tImuCamera)} (± ${f(it.rotationStdDeg.maxOrNull() ?: 0.0, 1)}°) · " +
+                "offset ${f(it.timeOffsetS * 1000, 1)} ± ${f(it.timeOffsetStdS * 1000, 1)} ms · " +
+                (if (it.translationObservable) "distance ${cm(it.tImuCamera)} cm ± ${f(std * 100, 1)}" else "distance not pinned down (± ${f(std * 100, 1)} cm)") +
+                " · ${f(it.seconds, 0)} s"
+        } ?: "Spline fit: nothing found"
+        return lines
+    }
+
+    /** How far T_imu_camera's rotation is from the nearest plain exchange of axes, in degrees. */
+    private fun degreesFromSquare(t: List<List<Double>>): Double {
+        val square = List(3) { r -> MutableList(4) { 0.0 } }
+        for (c in 0 until 3) {
+            val along = (0 until 3).maxBy { abs(t[it][c]) }
+            square[along][c] = if (t[along][c] < 0) -1.0 else 1.0
+        }
+        return degreesApart(t, square)
+    }
 
     private fun endCalibration() {
         calibrationSession?.close()
