@@ -502,6 +502,39 @@ describe("a calibration tested on views kept out of the fit", () => {
 });
 
 describe("a calibration's values", () => {
+  it("are each shown beside what the phone reports for it", () => {
+    // A phone that reports its lens and how the camera is turned, but not where it is.
+    const turnedOnly = imu.transform.map((row, r) => (r < 3 ? [...row.slice(0, 3), 0] : row));
+    const own: OwnValues = {
+      intrinsics: [357.43, 357.43, 512.19, 384.77],
+      distortion: [-0.0007, -0.0003, 0.0003, -0.0006, 0.0004],
+      transform: turnedOnly,
+    };
+    expect(calibrationValues({ ...lens, imu }, own)).toEqual([
+      "Lens model: fisheye (equidistant)",
+      "Focal length: 358.2 × 357.9 px (phone: 357.4 × 357.4)",
+      "Optical centre: 511.6, 383.1 px (phone: 512.2, 384.8, 1.7 px apart)",
+      "Distortion: 0.0120, -0.0041, 0.0013, -0.0002 (phone: -0.0007, -0.0003, 0.0003, -0.0006, 0.0004)",
+      "Views: 30",
+      "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
+      "Against the phone's rotation: 0.4° apart",
+      "Camera from IMU: 1.2, -3.4, 0.2 cm (phone: not reported)",
+      "Time offset: 3.1 ms (phone: not reported)",
+      "Board squares: 35.1 mm",
+    ]);
+    // A phone that reports nothing: nothing to set beside the values.
+    expect(calibrationValues({ ...lens, imu }, NOTHING)).toEqual(
+      calibrationValues({ ...lens, imu }),
+    );
+    // One that reports its lens only.
+    expect(
+      calibrationValues(
+        { ...lens, imu: { ...imu, phoneDiffDeg: null } },
+        { ...own, transform: null },
+      )[6],
+    ).toBe("Against the phone's rotation: not reported");
+  });
+
   it("are shown a line each", () => {
     expect(calibrationValues(lens)).toEqual([
       "Lens model: fisheye (equidistant)",

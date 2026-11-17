@@ -336,6 +336,9 @@ export const formatError = (px: number): string => `${px.toFixed(2)} px`;
 export const calibrationDetail = (c: Calibration, now: number): string =>
   `${formatWhen(c.createdAt, now)} · ${formatError(c.errorPx)}${c.values.imu ? " · with IMU" : ""}`;
 
+/** What a phone that reports nothing of its own gives. */
+const NOTHING_OWN: OwnValues = { intrinsics: null, distortion: null, transform: null };
+
 function lensLines(intrinsics: readonly number[]): string[] {
   const [fx = 0, fy = 0, cx = 0, cy = 0] = intrinsics;
   return [
@@ -368,11 +371,24 @@ function axesLine(transform: readonly (readonly number[])[]): string {
 }
 
 /** What a calibration found, a line each: the lens, then how the camera sits to the IMU. */
-export function calibrationValues(v: CalibrationValues): string[] {
+export function calibrationValues(v: CalibrationValues, own: OwnValues = NOTHING_OWN): string[] {
+  // Beside each value, what the phone reports for it: a rough check that the calibration isn't far off.
+  const reports = !reportsNothing(own);
+  const phone = (value: string | null) => (reports ? ` (phone: ${value ?? "not reported"})` : "");
+  const [fx = 0, fy = 0, cx = 0, cy = 0] = v.intrinsics;
+  const k = own.intrinsics;
   const lines = [
     `Lens model: ${v.model === "equidistant" ? "fisheye (equidistant)" : "standard (radtan)"}`,
-    ...lensLines(v.intrinsics),
-    distortionLine(v.distortion),
+    `Focal length: ${fx.toFixed(1)} × ${fy.toFixed(1)} px` +
+      phone(k ? `${(k[0] ?? 0).toFixed(1)} × ${(k[1] ?? 0).toFixed(1)}` : null),
+    `Optical centre: ${cx.toFixed(1)}, ${cy.toFixed(1)} px` +
+      phone(
+        k
+          ? `${(k[2] ?? 0).toFixed(1)}, ${(k[3] ?? 0).toFixed(1)}, ${Math.hypot(cx - (k[2] ?? 0), cy - (k[3] ?? 0)).toFixed(1)} px apart`
+          : null,
+      ),
+    distortionLine(v.distortion) +
+      phone(own.distortion ? own.distortion.map((d) => d.toFixed(4)).join(", ") : null),
     v.testViews > 0
       ? `Views: ${v.views - v.testViews} to calibrate, ${v.testViews} to test`
       : `Views: ${v.views}`,
@@ -385,12 +401,19 @@ export function calibrationValues(v: CalibrationValues): string[] {
   lines.push(axesLine(imu.transform));
   if (imu.phoneDiffDeg !== null) {
     lines.push(`Against the phone's rotation: ${imu.phoneDiffDeg.toFixed(1)}° apart`);
+  } else if (reports && !own.transform) {
+    lines.push("Against the phone's rotation: not reported");
   }
+  const ownCm = own.transform ? placeCm(own.transform) : null;
+  const ownPlace = ownCm?.some((v) => v !== 0)
+    ? `${ownCm.map((v) => v.toFixed(1)).join(", ")} cm`
+    : null;
   lines.push(
-    imu.distanceMeasured
+    (imu.distanceMeasured
       ? placeLine(imu.transform)
-      : "Camera from IMU: distance not found – shift the phone further, to and fro",
-    `Time offset: ${imu.timeOffsetMs.toFixed(1)} ms`,
+      : "Camera from IMU: distance not found – shift the phone further, to and fro") +
+      phone(ownPlace),
+    `Time offset: ${imu.timeOffsetMs.toFixed(1)} ms` + phone(null),
   );
   if (imu.squareM !== null) lines.push(`Board squares: ${(imu.squareM * 1000).toFixed(1)} mm`);
   return lines;
@@ -456,7 +479,10 @@ export const GOOD_ERROR_PX = 0.5;
 export const USABLE_ERROR_PX = 1;
 
 /** A calibration that was worked out, in a headline and what is known about it. */
-export function resultSummary(r: CalibrationResult): { verdict: string; facts: string[] } {
+export function resultSummary(
+  r: CalibrationResult,
+  own: OwnValues = NOTHING_OWN,
+): { verdict: string; facts: string[] } {
   const verdict =
     r.errorPx < GOOD_ERROR_PX
       ? "Good calibration"
@@ -467,7 +493,7 @@ export function resultSummary(r: CalibrationResult): { verdict: string; facts: s
   const facts = [`Accuracy: ${formatError(r.errorPx)}${on} (below ${GOOD_ERROR_PX} is good)`];
   if (r.ownErrorPx !== null)
     facts.push(`With the phone's own values: ${formatError(r.ownErrorPx)}`);
-  facts.push(...calibrationValues(r.values));
+  facts.push(...calibrationValues(r.values, own));
   if (r.imuProblem) facts.push(TEXT.imuProblem[r.imuProblem]);
   facts.push(...(r.comparison ?? []));
   return { verdict, facts };

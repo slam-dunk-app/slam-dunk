@@ -270,18 +270,27 @@ private fun axesLine(transform: List<List<Double>>): String {
 }
 
 /** What a calibration found, a line each: the lens, then how the camera sits to the IMU. */
-fun calibrationValues(v: CalibrationValues): List<String> {
+fun calibrationValues(v: CalibrationValues, own: OwnValues = OwnValues()): List<String> {
+    // Beside each value, what the phone reports for it: a rough check that the calibration isn't far off.
+    val reports = own != OwnValues()
+    fun phone(value: String?) = if (reports) " (phone: ${value ?: "not reported"})" else ""
+    val (fx, fy, cx, cy) = v.intrinsics
     val lens = listOf("Lens model: ${if (v.model == "equidistant") "fisheye (equidistant)" else "standard (radtan)"}") +
-        lensLines(v.intrinsics) +
-        distortionLine(v.distortion) +
+        ("Focal length: ${fixed(fx, 1)} × ${fixed(fy, 1)} px" + phone(own.intrinsics?.let { "${fixed(it[0], 1)} × ${fixed(it[1], 1)}" })) +
+        (
+            "Optical centre: ${fixed(cx, 1)}, ${fixed(cy, 1)} px" +
+                phone(own.intrinsics?.let { "${fixed(it[2], 1)}, ${fixed(it[3], 1)}, ${fixed(kotlin.math.hypot(cx - it[2], cy - it[3]), 1)} px apart" })
+            ) +
+        (distortionLine(v.distortion) + phone(own.distortion?.joinToString(", ") { fixed(it, 4) })) +
         (if (v.testViews > 0) "Views: ${v.views - v.testViews} to calibrate, ${v.testViews} to test" else "Views: ${v.views}") +
         listOfNotNull(v.fitErrorPx?.takeIf { v.testViews > 0 }?.let { "Fit to the views calibrated with: ${formatError(it)}" })
     val imu = v.imu ?: return lens
+    val ownPlace = own.transform?.let { t -> placeCm(t).takeUnless { cm -> cm.all { it == 0.0 } }?.joinToString(", ") { fixed(it, 1) } }
     return lens + listOfNotNull(
         axesLine(imu.transform),
-        imu.phoneDiffDeg?.let { "Against the phone's rotation: ${fixed(it, 1)}° apart" },
-        if (imu.distanceMeasured) placeLine(imu.transform) else "Camera from IMU: distance not found – shift the phone further, to and fro",
-        "Time offset: ${fixed(imu.timeOffsetMs, 1)} ms",
+        imu.phoneDiffDeg?.let { "Against the phone's rotation: ${fixed(it, 1)}° apart" } ?: if (reports && own.transform == null) "Against the phone's rotation: not reported" else null,
+        (if (imu.distanceMeasured) placeLine(imu.transform) else "Camera from IMU: distance not found – shift the phone further, to and fro") + phone(ownPlace?.let { "$it cm" }),
+        "Time offset: ${fixed(imu.timeOffsetMs, 1)} ms" + phone(null),
         imu.squareM?.let { "Board squares: ${fixed(it * 1000, 1)} mm" },
     )
 }
@@ -337,16 +346,16 @@ const val GOOD_ERROR_PX = 0.5
 const val USABLE_ERROR_PX = 1.0
 
 /** A calibration that was worked out, in a headline and what is known about it. */
-fun resultSummary(r: CalibrationResult): Pair<String, List<String>> {
+fun resultSummary(r: CalibrationResult, own: OwnValues = OwnValues()): Pair<String, List<String>> {
     val verdict = when {
         r.errorPx < GOOD_ERROR_PX -> "Good calibration"
         r.errorPx < USABLE_ERROR_PX -> "Usable calibration"
         else -> "Poor calibration – better try again"
     }
-    val own = r.ownErrorPx?.let { "With the phone's own values: ${formatError(it)}" }
+    val ownError = r.ownErrorPx?.let { "With the phone's own values: ${formatError(it)}" }
     val noImu = r.imuProblem?.let(Text.imuProblem::getValue)
     val on = if (r.values.testViews > 0) " on the test views" else ""
-    return verdict to listOfNotNull("Accuracy: ${formatError(r.errorPx)}$on (below $GOOD_ERROR_PX is good)", own) + calibrationValues(r.values) + listOfNotNull(noImu) + r.comparison
+    return verdict to listOfNotNull("Accuracy: ${formatError(r.errorPx)}$on (below $GOOD_ERROR_PX is good)", ownError) + calibrationValues(r.values, own) + listOfNotNull(noImu) + r.comparison
 }
 
 fun recordingsSummary(list: List<Recording>): String {

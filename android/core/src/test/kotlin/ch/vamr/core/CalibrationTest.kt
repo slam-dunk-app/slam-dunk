@@ -205,6 +205,32 @@ class CalibrationTest {
     }
 
     @Test
+    fun `each value is shown beside what the phone reports for it`() {
+        // A phone that reports its lens and how the camera is turned, but not where it is.
+        val turnedOnly = imu.transform.mapIndexed { r, row -> if (r < 3) row.take(3) + 0.0 else row }
+        val own = OwnValues(listOf(357.43, 357.43, 512.19, 384.77), listOf(-0.0007, -0.0003, 0.0003, -0.0006, 0.0004), turnedOnly)
+        assertEquals(
+            listOf(
+                "Lens model: fisheye (equidistant)",
+                "Focal length: 358.2 × 357.9 px (phone: 357.4 × 357.4)",
+                "Optical centre: 511.6, 383.1 px (phone: 512.2, 384.8, 1.7 px apart)",
+                "Distortion: 0.0120, -0.0041, 0.0013, -0.0002 (phone: -0.0007, -0.0003, 0.0003, -0.0006, 0.0004)",
+                "Views: 30",
+                "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
+                "Against the phone's rotation: 0.4° apart",
+                "Camera from IMU: 1.2, -3.4, 0.2 cm (phone: not reported)",
+                "Time offset: 3.1 ms (phone: not reported)",
+                "Board squares: 35.1 mm",
+            ),
+            calibrationValues(lens.copy(imu = imu), own),
+        )
+        // A phone that reports nothing: nothing to set beside the values.
+        assertEquals(calibrationValues(lens.copy(imu = imu)), calibrationValues(lens.copy(imu = imu), OwnValues()))
+        // One that reports its lens only.
+        assertEquals("Against the phone's rotation: not reported", calibrationValues(lens.copy(imu = imu.copy(phoneDiffDeg = null)), own.copy(transform = null))[6])
+    }
+
+    @Test
     fun `a calibration's values are shown a line each`() {
         assertEquals(
             listOf(

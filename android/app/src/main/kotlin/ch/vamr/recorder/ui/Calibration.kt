@@ -86,7 +86,7 @@ fun CalibrationChoice(s: AppState, wallNow: Long, actions: PageActions, reducedM
                     actions.send(Event.ChooseCalibration(c.id))
                 }
                 // The chosen calibration shows what it found.
-                if (c == chosen) Facts(calibrationValues(c.values), Modifier.padding(bottom = Tokens.space.page.rowGap.dp))
+                if (c == chosen) Facts(calibrationValues(c.values, s.measurements.camera.own), Modifier.padding(bottom = Tokens.space.page.rowGap.dp))
                 if (s.page?.selected == c.id) {
                     BasicText(Text.DELETE_CALIBRATION_QUESTION, style = Tokens.typography.detail.onFeed(Tokens.color.text.secondary.color))
                     Pills {
@@ -194,7 +194,7 @@ fun CalibrationPage(s: AppState, actions: PageActions, reducedMotion: Boolean) {
             }
         }
     } else {
-        val (verdict, facts) = resultSummary(result)
+        val (verdict, facts) = resultSummary(result, s.measurements.camera.own)
         var name by rememberSaveable { mutableStateOf(actions.calibrationName) }
         BasicText(verdict, style = Tokens.typography.rowTitle.onFeed())
         Facts(facts)

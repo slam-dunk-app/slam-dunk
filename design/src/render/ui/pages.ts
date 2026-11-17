@@ -254,7 +254,7 @@ function calibrationChoice(s: AppState, ctx: PageContext): HTMLElement[] {
           {},
           choice(c.id, c.name, calibrationDetail(c, ctx.wall())),
           // The chosen calibration shows what it found.
-          c.id === chosen && facts(calibrationValues(c.values)),
+          c.id === chosen && facts(calibrationValues(c.values, s.measurements.camera.own)),
           s.page?.selected === c.id &&
             h(
               "div",
@@ -330,7 +330,7 @@ function calibration(s: AppState, ctx: PageContext): HTMLElement {
           ]),
     );
   }
-  const summary = resultSummary(result);
+  const summary = resultSummary(result, s.measurements.camera.own);
   return h(
     "div",
     {},

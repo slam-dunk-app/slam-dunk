@@ -536,20 +536,14 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     )
 
     /**
-     * While the camera–IMU methods are tried out: what a calibration found against what the phone
-     * reports (a rough check that it isn't far off), and what each method found on the same run.
+     * While the camera–IMU methods are tried out: what each method found on the same run, against
+     * the phone's own rotation where it reports one.
      */
     private fun comparison(c: CalibrationSession.Computed): List<String> {
         fun f(value: Double, decimals: Int) = "%.${decimals}f".format(java.util.Locale.ROOT, value)
         val lines = ArrayList<String>()
-        val own = deviceParameters
-        val (fx, fy, cx, cy) = c.parameters.intrinsics!!
-        own?.intrinsics?.let { (ofx, ofy, ocx, ocy) ->
-            val change = ((fx + fy) / (ofx + ofy) - 1) * 100
-            lines += "Focal length against the phone's: ${if (change >= 0) "+" else ""}${f(change, 1)} % (phone: ${f(ofx, 1)} × ${f(ofy, 1)} px)"
-            lines += "Optical centre against the phone's: ${f(hypot(cx - ocx, cy - ocy), 1)} px apart (phone: ${f(ocx, 1)}, ${f(ocy, 1)} px)"
-        }
         if (!c.moved) return lines
+        val own = deviceParameters
         val reference = own?.tImuCamera
         fun rotation(t: List<List<Double>>) =
             if (reference != null) "${f(degreesApart(t, reference), 1)}° from the phone's rotation" else "${f(degreesFromSquare(t), 1)}° from square"
