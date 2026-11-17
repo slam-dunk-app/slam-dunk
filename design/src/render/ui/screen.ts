@@ -515,7 +515,7 @@ export class Screen {
     const since = s.recording?.startedAt ?? s.calibrating?.startedAt;
     if (since !== undefined) {
       const elapsed = now - since;
-      const text = s.calibrating ? calibrationCount(s.calibrating) : formatTimer(elapsed);
+      const text = s.calibrating ? calibrationCount(s.calibrating, now) : formatTimer(elapsed);
       if (text !== this.#lastTimer) this.#timerText.textContent = this.#lastTimer = text;
       const dim = elapsed % T.motion.blinkPeriod >= T.motion.blinkPeriod / 2;
       this.#timerDot.style.opacity = String(dim && !reducedMotion ? T.opacity.blinkDim : 1);

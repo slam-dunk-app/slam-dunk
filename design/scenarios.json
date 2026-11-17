@@ -42,7 +42,19 @@
           "distortion": [0.012, -0.0041, 0.0013, -0.0002],
           "views": 30,
           "testViews": 5,
-          "fitErrorPx": 0.19
+          "fitErrorPx": 0.19,
+          "imu": {
+            "transform": [
+              [0.002, -0.99999, -0.004, 0.0118],
+              [-0.99999, -0.002, -0.001, -0.0342],
+              [0.001, 0.004, -0.99999, 0.0021],
+              [0, 0, 0, 1]
+            ],
+            "timeOffsetMs": 3.1,
+            "distanceMeasured": true,
+            "squareM": 0.0351,
+            "phoneDiffDeg": 0.4
+          }
         }
       },
       {
@@ -55,7 +67,8 @@
           "distortion": [0.0098, -0.0035, 0.0011, -0.0001],
           "views": 22,
           "testViews": 0,
-          "fitErrorPx": null
+          "fitErrorPx": null,
+          "imu": null
         }
       }
     ],

@@ -69,13 +69,20 @@ describe("calibration", () => {
     const facts = render("settings", { calibration: 0 }).querySelectorAll(".facts");
     expect(facts).toHaveLength(1);
     expect(facts[0]?.textContent).toContain("Focal length: 358.2 × 357.9 px");
-    expect(facts[0]?.textContent).toContain("Views: 25 to calibrate, 5 to test");
+    expect(facts[0]?.textContent).toContain("Board squares: 35.1 mm");
   });
 
-  it("starts from a page with the steps, the board to print and Start", () => {
+  it("starts from a page with the steps, the board to print, the square size and two options", () => {
     const el = render("calibration");
-    expect(el.querySelectorAll(".step")).toHaveLength(5);
-    expect(actions(el)).toEqual(["print", "start-calibration"]);
+    expect(el.querySelectorAll(".step")).toHaveLength(6);
+    expect(el.querySelector<HTMLInputElement>('[data-key="board-square"]')?.value).toBe("35");
+    expect(actions(el)).toEqual(["print", "start-calibration:camera", "start-calibration:imu"]);
+  });
+
+  it("offers the camera alone without a usable IMU", () => {
+    const el = render("calibration", { motion: "denied" });
+    expect(el.querySelector('[data-key="board-square"]')).toBeNull();
+    expect(actions(el)).toEqual(["print", "start-calibration:camera"]);
   });
 });
 

@@ -219,23 +219,28 @@ Below the switches, under the heading **Camera calibration**
 recordings carry ([docs/calibration.md](../docs/calibration.md)):
 
 - **One row for the phone's own values**, then one per saved calibration that
-  fits the camera, newest first, with its name and, below, when it was made
-  and its error ("Today, 12:41 · 0.21 px"). Tapping a row chooses it; the
+  fits the camera, newest first, with its name and, below, when it was made,
+  its error, and whether it knows how the camera sits to the IMU ("Today,
+  12:41 · 0.21 px · with IMU"). Tapping a row chooses it; the
   chosen row has the check mark (`color.status.healthy`). Below a chosen
   calibration, in small print (`typography.detail`, `color.text.tertiary`),
   is what it found, a line each: the lens model, focal length, optical
   centre, distortion, the number of views it was calibrated with and tested
-  on, and its fit to the former. A calibration is of the lens only: how the
-  camera sits to the IMU comes from the phone. The row of the
+  on, and its fit to the former; and, if it knows the IMU, which of
+  the IMU's axes the camera's lie along and how far off them (camera and IMU
+  are mounted square to the phone, so anything but a fraction of a degree
+  means the calibration is wrong), how far its rotation is from the one the
+  phone reports, if it reports one, where the camera is from the IMU, the
+  time offset, and the board's squares as measured. What a calibration
+  doesn't know of the IMU, recordings take from the phone. The row of the
   phone's own values is greyed out (`opacity.disabledRow`) if the phone
   reports no intrinsics, and says "This phone reports none" or, if it reports
   other values, "This phone reports no intrinsics"; chosen, it then means
   recordings carry no calibration. Chosen, it shows below it what the phone
   reports, in the same small print as a saved calibration, and names what it
   doesn't ("Intrinsics: not reported"): its lens values; which of the IMU's
-  axes the camera's lie along and how far off them (camera and IMU are
-  mounted square to the phone); and where the camera is from the IMU, if the
-  phone says.
+  axes the camera's lie along and how far off them; and where the camera is
+  from the IMU, if the phone says.
 - **A saved calibration has a trash** at its right end. It doesn't delete: it
   opens a question below the row, "Delete this calibration? Recordings made
   with it keep their values.", with two glass pills, **Delete** (red) and
@@ -256,10 +261,21 @@ problem (a warning: the app still records).
 Opened by Calibrate on the settings page. The settings drop stays its
 close button; the content fades over as when a page opens.
 
-**Before:** five numbered steps (`typography.rowTitle`), each one thing to do,
-in the order it is done, with
-two glass pills below: **Print board** hands the board to the system's print
-dialog, **Start** closes the page and begins.
+**Before:** six numbered steps (`typography.rowTitle`), each one thing to do,
+in the order it is done, the last but one for the IMU option only. Below
+them, if the IMU can be used (it is on, there, allowed, and on the camera's
+clock), a text field **Square size (mm)**, styled as the name field after,
+with the size of the board's squares as measured on the print (35 until
+measured; printers scale a little, and the IMU needs the board's true size to
+tell the distance between it and the camera). It is kept for the next
+calibration, and shows red (`color.text.danger`) while it doesn't hold a size
+(a number above 0, with a point or a comma). Then glass pills: **Print
+board** hands the board to the system's print dialog; **Camera** closes the
+page and begins a calibration of the camera alone; **Camera and IMU**, there
+only if the IMU can be used, does the same, and then the phone is moved about
+to find how the camera sits to the IMU. While the field doesn't hold a size,
+Camera and IMU does nothing. With both options, Print board has a row of its
+own: three pills don't fit one.
 
 **While calibrating** the main screen looks like a recording, with these
 differences:
@@ -271,12 +287,19 @@ differences:
 - **The pill counts views** ("12 / 30") where a recording shows its time. The
   record button ends the views: with at least 15 the calibration goes on, with
   fewer it is dropped. Back gives it up, as does leaving the app or losing
-  the camera. At 30 views they end by themselves, and the calibration is
-  worked out.
+  the camera. At 30 views they end by themselves.
+- **Then, with Camera and IMU, the phone is moved about** for 60 seconds, if
+  the IMU can still be used: the pill counts the seconds down ("00:14"), and
+  no more views are taken. For the first 3 seconds it is held still: that
+  tells the IMU's bias and which way gravity points. The record button ends
+  this early; either way the calibration is then worked out. With Camera, or
+  without a usable IMU, it is worked out right after the views.
 - **A hint** (`typography.rowTitle`, centred, `space.edge.top` below the top
   of the safe area) says what to do next: "Point the camera at the board",
-  "Hold still", "Now another place or angle"; and "Working it out…" at the
-  end.
+  "Hold still", "Now another place or angle"; while the phone is moved about
+  "Hold still" for the first seconds, then "Keep moving: turn and shift the
+  phone", or "Board lost: slow down, keep it in view" when the camera has
+  lost it; and "Working it out…" at the end.
 - **A dot** (`size.coverageDot`) lies over the feed on every corner of the
   board in the views taken (`color.text.primary`) and in the current frame
   (`color.status.healthy`), so the parts of the image the board hasn't been
@@ -287,7 +310,13 @@ differences:
 otherwise "Poor calibration – better try again"), the error (measured on the
 views kept out of the calibration, every sixth), the error of
 the phone's own values on the same views if it reports any, and what was
-found, in the same lines as on the settings page. Below, a text
+found, in the same lines as on the settings page. If the phone was moved
+about and that told nothing of the IMU, a last line says why, and what to do
+differently. After moving about, a glass pill **Move again** (with the IMU
+icon) sits above Save and Discard: it does only the moving about again, with
+the views as they are, held still at first as before. Given up (back), the
+result so far comes back; done,
+its result replaces the IMU's part only if it found more. Below, a text
 field with the name, filled in with the phone's model, and two glass pills:
 **Save** lists and chooses the calibration and goes back to the settings
 page; **Discard** (red) closes the page, as the close button and back do. If
@@ -375,31 +404,31 @@ Where files go, per platform:
 
 All text, as the mock uses it (`src/core/content.ts`).
 
-| Where                        | Text                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status drop label            | Status: all fine / Status: recording degraded / Status: cannot record                                                                                                                                                                                                                                                                                                                                           |
-| Camera message, denied       | **Camera access needed** · Allow camera access to record. · _Grant access_                                                                                                                                                                                                                                                                                                                                      |
-| Camera message, in use       | **Camera in use** · Another app is using the camera. · _Retry_                                                                                                                                                                                                                                                                                                                                                  |
-| Pinned: camera denied        | **Camera access needed** · Needed to record. · _Grant access_                                                                                                                                                                                                                                                                                                                                                   |
-| Pinned: camera in use        | **Camera in use** · Another app is using it. · _Retry_                                                                                                                                                                                                                                                                                                                                                          |
-| Pinned / card: motion        | **Motion sensors not allowed** · Recording camera only. · _Allow_ — card: "Motion sensors not allowed – recording camera only"                                                                                                                                                                                                                                                                                  |
-| Pinned / card: location      | **Location not allowed** · Recording without GPS. · _Allow_ — card: "Location not allowed – recording without GPS"                                                                                                                                                                                                                                                                                              |
-| Pinned / card: no IMU        | **No motion sensors** · Recording camera only. — card: "No motion sensors – recording camera only"                                                                                                                                                                                                                                                                                                              |
-| Pinned / card: location off  | **Location is off** · Recording without GPS. · _Turn on_ — card: "Location is off – recording without GPS"                                                                                                                                                                                                                                                                                                      |
-| Pinned / card: stabilisation | **Stabilisation stays on** · This lens can't turn it off; images may wobble. — card: "Stabilisation stays on – images may wobble"                                                                                                                                                                                                                                                                               |
-| Pinned / card: IMU clock     | **IMU clock doesn't match camera** · Recording camera only. — card: "IMU clock doesn't match camera – recording camera only"                                                                                                                                                                                                                                                                                    |
-| Pinned / card: storage low   | **Storage almost full** · About N min of recording left. — card: "N min of storage left"                                                                                                                                                                                                                                                                                                                        |
-| Pinned / card: storage full  | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                                                                                                                                                                                                                                                                    |
-| Error cards                  | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved.                                                                                                                                                                                                                    |
-| Status rows                  | Healthy · Stabilised · No access · In use · Missing · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · No fix yet · ≈ N min left · N GB free                                                                                                                                                                                 |
-| Settings                     | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / The camera is always recorded.                                                                                                                                                                                                                                                                                                        |
-| Settings: calibration        | Camera calibration / Phone's own values · As the phone reports them · This phone reports none · This phone reports no intrinsics · Intrinsics: not reported · Distortion: not reported · Camera to IMU: not reported · Camera axes along the IMU's: x = -y, y = -x, z = -z (N° off) · Camera from IMU: N, N, N cm · Camera from IMU: not reported / Calibrate / Import / Delete this calibration? Recordings made with it keep their values. · _Delete_ · _Keep_                                                                             |
-| Calibration page             | New calibration / the five steps (see `content.ts`) / Print board / Start / Good calibration · Usable calibration · Poor calibration – better try again / Accuracy: N px on the test views (below 0.5 is good) / With the phone's own values: N px / Name / Save / Discard                                                                                                                                  |
-| A calibration's values       | Lens model: standard (radtan) · fisheye (equidistant) / Focal length: N × N px / Optical centre: N, N px / Distortion: N, N, N, N / Views: N to calibrate, N to test / Fit to the views calibrated with: N px                                                                                                                                                                                                                 |
-| While calibrating            | N / 30 / Point the camera at the board / Hold still / Now another place or angle / Working it out… / label of the record button: Finish calibration                                                                                                                                                                                                                                                            |
-| Pinned / card: calibration   | **Camera not calibrated** · SLAM needs a calibration. Make one in Settings. — card: "Camera not calibrated – see Settings"                                                                                                                                                                                                                                                                                      |
-| Warning cards                | Calibration failed – try again with more varied views / That file isn't a calibration of this camera                                                                                                                                                                                                                                                                                                            |
-| Recordings                   | N recordings · N GB / Show folder / Share / Folder / Delete / No recordings yet. / Recording deleted · _Undo_                                                                                                                                                                                                                                                                                                   |
+| Where                        | Text                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status drop label            | Status: all fine / Status: recording degraded / Status: cannot record                                                                                                                                                                                                                                                                                                                                                                                            |
+| Camera message, denied       | **Camera access needed** · Allow camera access to record. · _Grant access_                                                                                                                                                                                                                                                                                                                                                                                       |
+| Camera message, in use       | **Camera in use** · Another app is using the camera. · _Retry_                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Pinned: camera denied        | **Camera access needed** · Needed to record. · _Grant access_                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Pinned: camera in use        | **Camera in use** · Another app is using it. · _Retry_                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Pinned / card: motion        | **Motion sensors not allowed** · Recording camera only. · _Allow_ — card: "Motion sensors not allowed – recording camera only"                                                                                                                                                                                                                                                                                                                                   |
+| Pinned / card: location      | **Location not allowed** · Recording without GPS. · _Allow_ — card: "Location not allowed – recording without GPS"                                                                                                                                                                                                                                                                                                                                               |
+| Pinned / card: no IMU        | **No motion sensors** · Recording camera only. — card: "No motion sensors – recording camera only"                                                                                                                                                                                                                                                                                                                                                               |
+| Pinned / card: location off  | **Location is off** · Recording without GPS. · _Turn on_ — card: "Location is off – recording without GPS"                                                                                                                                                                                                                                                                                                                                                       |
+| Pinned / card: stabilisation | **Stabilisation stays on** · This lens can't turn it off; images may wobble. — card: "Stabilisation stays on – images may wobble"                                                                                                                                                                                                                                                                                                                                |
+| Pinned / card: IMU clock     | **IMU clock doesn't match camera** · Recording camera only. — card: "IMU clock doesn't match camera – recording camera only"                                                                                                                                                                                                                                                                                                                                     |
+| Pinned / card: storage low   | **Storage almost full** · About N min of recording left. — card: "N min of storage left"                                                                                                                                                                                                                                                                                                                                                                         |
+| Pinned / card: storage full  | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                                                                                                                                                                                                                                                                                                                     |
+| Error cards                  | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved.                                                                                                                                                                                                                                                                     |
+| Status rows                  | Healthy · Stabilised · No access · In use · Missing · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · No fix yet · ≈ N min left · N GB free                                                                                                                                                                                                                                  |
+| Settings                     | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / The camera is always recorded.                                                                                                                                                                                                                                                                                                                                                         |
+| Settings: calibration        | Camera calibration / Phone's own values · As the phone reports them · This phone reports none · This phone reports no intrinsics · Intrinsics: not reported · Distortion: not reported · Camera to IMU: not reported · Camera axes along the IMU's: x = -y, y = -x, z = -z (N° off) · Camera from IMU: N, N, N cm · Camera from IMU: not reported / Calibrate / Import / Delete this calibration? Recordings made with it keep their values. · _Delete_ · _Keep_ |
+| Calibration page             | New calibration / the six steps (see `content.ts`) / Square size (mm) / Print board / Camera / Camera and IMU / Good calibration · Usable calibration · Poor calibration – better try again / Accuracy: N px on the test views (below 0.5 is good) / With the phone's own values: N px / Camera to IMU: not found. … (three reasons, see `content.ts`) / Move again / Name / Save / Discard                                                                      |
+| A calibration's values       | Lens model: standard (radtan) · fisheye (equidistant) / Focal length: N × N px / Optical centre: N, N px / Distortion: N, N, N, N / Views: N to calibrate, N to test / Fit to the views calibrated with: N px / Camera axes along the IMU's: x = -y, y = -x, z = -z (N° off) / Against the phone's rotation: N° apart / Camera from IMU: N, N, N cm · distance not found – shift the phone further, to and fro / Time offset: N ms / Board squares: N mm         |
+| While calibrating            | N / 30 / 00:14 / Point the camera at the board / Hold still / Now another place or angle / Keep moving: turn and shift the phone / Board lost: slow down, keep it in view / Working it out… / label of the record button: Finish calibration                                                                                                                                                                                                                     |
+| Pinned / card: calibration   | **Camera not calibrated** · SLAM needs a calibration. Make one in Settings. — card: "Camera not calibrated – see Settings"                                                                                                                                                                                                                                                                                                                                       |
+| Warning cards                | Calibration failed – try again with more varied views / That file isn't a calibration of this camera                                                                                                                                                                                                                                                                                                                                                             |
+| Recordings                   | N recordings · N GB / Show folder / Share / Folder / Delete / No recordings yet. / Recording deleted · _Undo_                                                                                                                                                                                                                                                                                                                                                    |
 
 Sizes use decimal units (MB, GB), as phones show storage. Times are local and
 24-hour.

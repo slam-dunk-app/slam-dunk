@@ -5,6 +5,7 @@
  * (feed.ts); everything else behaves as behaviour.md describes.
  */
 
+import { boardSquareMm } from "../core/content.ts";
 import { layout, type Viewport } from "../core/layout.ts";
 import { Stage } from "../core/stage.ts";
 import {
@@ -61,6 +62,19 @@ const SIMULATED_LENS = {
   distortion: [0.012, -0.0041, 0.0013, -0.0002],
   fitErrorPx: 0.27,
 } as const;
+const SIMULATED_IMU = {
+  transform: [
+    [0.002, -0.99999, -0.004, 0.0118],
+    [-0.99999, -0.002, -0.001, -0.0342],
+    [0.001, 0.004, -0.99999, 0.0021],
+    [0, 0, 0, 1],
+  ],
+  timeOffsetMs: 3.1,
+  distanceMeasured: true,
+} as const;
+/** How far SIMULATED_IMU's rotation is from the exchange of axes the mock's phone reports, in degrees. */
+const SIMULATED_PHONE_DIFF_DEG = 0.3;
+
 /** The name the mock gives a new calibration: a phone's model. */
 const CALIBRATION_NAME = "Pixel 9 Pro";
 
@@ -295,7 +309,10 @@ export class App {
         this.dispatch({ type: "newCalibration" });
         break;
       case "start-calibration":
-        this.dispatch({ type: "startCalibration" });
+        this.#startCalibration(arg === "imu");
+        break;
+      case "move-again":
+        this.dispatch({ type: "moveAgain" });
         break;
       case "save-calibration":
         this.#saveCalibration();
@@ -308,6 +325,22 @@ export class App {
         this.#o.onSystemAction?.(kind);
         break;
     }
+  }
+
+  /** Camera and IMU takes the square size with it; while the field holds none, it doesn't start. */
+  #startCalibration(withImu: boolean): void {
+    if (withImu) {
+      const input = this.#screen.element.querySelector<HTMLInputElement>(
+        '[data-key="board-square"]',
+      );
+      const mm = boardSquareMm(input?.value ?? "");
+      if (mm === null) {
+        input?.focus();
+        return;
+      }
+      this.dispatch({ type: "setBoardSquare", mm });
+    }
+    this.dispatch({ type: "startCalibration", withImu });
   }
 
   /** Save on the calibration page: the platforms write a file, the mock only lists it. */
@@ -330,21 +363,39 @@ export class App {
 
   /**
    * The mock has no camera to see a board with: while calibrating, a view comes every
-   * VIEW_EVERY ms, the board moving in between, and the result comes as soon as that is over.
+   * VIEW_EVERY ms, the board moving in between; while the phone is moved about the board stays in
+   * view; and the result comes as soon as all that is over.
    */
   #simulateCalibration(now: number): void {
     const c = this.#state.calibrating;
     if (!c) return;
     if (c.computing) {
+      const s = this.#state;
+      const imu =
+        c.movingSince === null
+          ? null
+          : {
+              ...SIMULATED_IMU,
+              squareM: s.settings.boardSquareMm / 1000,
+              phoneDiffDeg: s.measurements.camera.own.transform ? SIMULATED_PHONE_DIFF_DEG : null,
+            };
       this.dispatch({
         type: "calibrationComputed",
         result: {
           errorPx: 0.31,
           ownErrorPx: null,
           // Every sixth view is kept out of the fit, to test it on.
-          values: { ...SIMULATED_LENS, views: c.views, testViews: Math.floor(c.views / 6) },
+          values: { ...SIMULATED_LENS, views: c.views, testViews: Math.floor(c.views / 6), imu },
+          moved: imu !== null,
+          imuProblem: null,
         },
       });
+      return;
+    }
+    if (c.movingSince !== null) {
+      if (c.sight === "none") {
+        this.dispatch({ type: "calibrationProgress", views: c.views, sight: "seen" });
+      }
       return;
     }
     const elapsed = now - c.startedAt;

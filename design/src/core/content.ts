@@ -4,6 +4,8 @@
  */
 
 import {
+  CALIBRATION_MOTION_MS,
+  CALIBRATION_STILL_MS,
   CALIBRATION_VIEWS,
   chosenCalibration,
   type AppState,
@@ -330,9 +332,9 @@ export function feedMessage(s: AppState): FeedMessage | null {
 /** "0.31 px": a reprojection error. */
 export const formatError = (px: number): string => `${px.toFixed(2)} px`;
 
-/** "Today, 14:32 · 0.31 px": a saved calibration, on the settings page. */
+/** "Today, 14:32 · 0.31 px · with IMU": a saved calibration, on the settings page. */
 export const calibrationDetail = (c: Calibration, now: number): string =>
-  `${formatWhen(c.createdAt, now)} · ${formatError(c.errorPx)}`;
+  `${formatWhen(c.createdAt, now)} · ${formatError(c.errorPx)}${c.values.imu ? " · with IMU" : ""}`;
 
 function lensLines(intrinsics: readonly number[]): string[] {
   const [fx = 0, fy = 0, cx = 0, cy = 0] = intrinsics;
@@ -365,7 +367,7 @@ function axesLine(transform: readonly (readonly number[])[]): string {
   return `Camera axes along the IMU's: ${axes.join(", ")} (${off.toFixed(1)}° off)`;
 }
 
-/** What a calibration found, a line each. */
+/** What a calibration found, a line each: the lens, then how the camera sits to the IMU. */
 export function calibrationValues(v: CalibrationValues): string[] {
   const lines = [
     `Lens model: ${v.model === "equidistant" ? "fisheye (equidistant)" : "standard (radtan)"}`,
@@ -378,16 +380,34 @@ export function calibrationValues(v: CalibrationValues): string[] {
   if (v.testViews > 0 && v.fitErrorPx !== null) {
     lines.push(`Fit to the views calibrated with: ${formatError(v.fitErrorPx)}`);
   }
+  const imu = v.imu;
+  if (!imu) return lines;
+  lines.push(axesLine(imu.transform));
+  if (imu.phoneDiffDeg !== null) {
+    lines.push(`Against the phone's rotation: ${imu.phoneDiffDeg.toFixed(1)}° apart`);
+  }
+  lines.push(
+    imu.distanceMeasured
+      ? placeLine(imu.transform)
+      : "Camera from IMU: distance not found – shift the phone further, to and fro",
+    `Time offset: ${imu.timeOffsetMs.toFixed(1)} ms`,
+  );
+  if (imu.squareM !== null) lines.push(`Board squares: ${(imu.squareM * 1000).toFixed(1)} mm`);
   return lines;
 }
 
-/** The camera's place from the IMU, in cm; zero if the phone doesn't report it (or not from the IMU). */
-function distanceLine(transform: readonly (readonly number[])[]): string {
-  const cm = [0, 1, 2].map((r) => (transform[r]?.[3] ?? 0) * 100);
-  return cm.every((v) => v === 0)
-    ? "Camera from IMU: not reported"
-    : `Camera from IMU: ${cm.map((v) => v.toFixed(1)).join(", ")} cm`;
-}
+/** The camera's place from the IMU, in cm. */
+const placeCm = (transform: readonly (readonly number[])[]): number[] =>
+  [0, 1, 2].map((r) => (transform[r]?.[3] ?? 0) * 100);
+
+const placeLine = (transform: readonly (readonly number[])[]): string =>
+  `Camera from IMU: ${placeCm(transform)
+    .map((v) => v.toFixed(1))
+    .join(", ")} cm`;
+
+/** The camera's place from the IMU as the phone reports it; zero if it doesn't (or not from the IMU). */
+const distanceLine = (transform: readonly (readonly number[])[]): string =>
+  placeCm(transform).every((v) => v === 0) ? "Camera from IMU: not reported" : placeLine(transform);
 
 const reportsNothing = (o: OwnValues): boolean => !o.intrinsics && !o.distortion && !o.transform;
 
@@ -409,12 +429,27 @@ export function ownValuesDetail(o: OwnValues): string {
   return reportsNothing(o) ? TEXT.noOwnValues : TEXT.noOwnIntrinsics;
 }
 
-/** In place of the timer: "12 / 30", the views taken. */
-export const calibrationCount = (c: Calibrating): string => `${c.views} / ${CALIBRATION_VIEWS}`;
+/** In place of the timer: "12 / 30", the views taken; then "00:14", how long to keep moving. */
+export const calibrationCount = (c: Calibrating, now: number): string =>
+  c.movingSince === null
+    ? `${c.views} / ${CALIBRATION_VIEWS}`
+    : formatTimer(CALIBRATION_MOTION_MS - (now - c.movingSince) + 999);
 
 /** What to do next while calibrating. */
-export const calibrationHint = (c: Calibrating): string =>
-  c.computing ? TEXT.computing : TEXT.boardSight[c.sight];
+export function calibrationHint(c: Calibrating): string {
+  if (c.computing) return TEXT.computing;
+  if (c.movingSince === null) return TEXT.boardSight[c.sight];
+  if (c.still) return TEXT.holdStill;
+  return c.sight === "none" ? TEXT.keepInView : TEXT.keepMoving;
+}
+
+/** The square size typed on the calibration page, in mm, with a point or a comma; null if it isn't one. */
+export function boardSquareMm(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^(\d+([.,]\d*)?|[.,]\d+)$/.test(trimmed)) return null;
+  const mm = Number(trimmed.replace(",", "."));
+  return mm > 0 ? mm : null;
+}
 
 /** Below this error a calibration is good; up to USABLE_ERROR_PX it will do. */
 export const GOOD_ERROR_PX = 0.5;
@@ -433,6 +468,7 @@ export function resultSummary(r: CalibrationResult): { verdict: string; facts: s
   if (r.ownErrorPx !== null)
     facts.push(`With the phone's own values: ${formatError(r.ownErrorPx)}`);
   facts.push(...calibrationValues(r.values));
+  if (r.imuProblem) facts.push(TEXT.imuProblem[r.imuProblem]);
   return { verdict, facts };
 }
 
@@ -442,9 +478,10 @@ export function resultSummary(r: CalibrationResult): { verdict: string; facts: s
  */
 export const calibrationSteps = (): string[] => [
   "Print the board. Tape it flat to a table or a wall.",
-  "Tap Start. Hold the phone about 30 cm from the board.",
+  "Tap Camera, or Camera and IMU. Hold the phone about 30 cm from the board.",
   "Hold still until the count goes up. Then move to a new spot.",
   `Repeat ${CALIBRATION_VIEWS} times: near, far, tilted, and with the board at the picture's edges.`,
+  `Camera and IMU only: before you start, measure a square and enter its size. When the ${CALIBRATION_MOTION_MS / 1000}-second countdown starts, hold still for ${CALIBRATION_STILL_MS / 1000} seconds, then keep moving with the board in view: turn the phone about each axis and shift it to and fro, briskly but smoothly. If the dots go, slow down.`,
   "Name the calibration and tap Save.",
 ];
 
@@ -483,12 +520,26 @@ export const TEXT = {
   deleteCalibrationQuestion: "Delete this calibration? Recordings made with it keep their values.",
   keep: "Keep",
   printBoard: "Print board",
-  start: "Start",
+  startCamera: "Camera",
+  startCameraAndImu: "Camera and IMU",
+  boardSquare: "Square size (mm)",
   finishCalibration: "Finish calibration",
   boardSight: {
     none: "Point the camera at the board",
     moving: "Hold still",
     seen: "Now another place or angle",
+  },
+  holdStill: "Hold still",
+  keepMoving: "Keep moving: turn and shift the phone",
+  keepInView: "Board lost: slow down, keep it in view",
+  moveAgain: "Move again",
+  imuProblem: {
+    fewFrames:
+      "Camera to IMU: not found. The board was seen in too few frames: move slower and keep it in view.",
+    littleTurning:
+      "Camera to IMU: not found. Turn the phone more, each way: tilt it, swing it and twist it.",
+    noMatch:
+      "Camera to IMU: not found. The camera and the motion sensors didn't agree: move more smoothly.",
   },
   computing: "Working it out…",
   calibrationName: "Name",

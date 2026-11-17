@@ -17,6 +17,7 @@ import type {
   Recording,
   Thumbnail,
 } from "../core/state.ts";
+import { BOARD_SQUARE_MM } from "../core/state.ts";
 import type { Viewport } from "../core/layout.ts";
 
 export interface StateSpec {
@@ -150,6 +151,7 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
       imu: spec.imu ?? true,
       gps: spec.gps ?? true,
       calibration: spec.calibration === undefined ? null : `c${spec.calibration}`,
+      boardSquareMm: BOARD_SQUARE_MM,
     },
     measurements: m,
     recordings,

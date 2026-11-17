@@ -688,6 +688,11 @@
   font: var(--font-row-title);
 }
 
+/* The square size while it doesn't hold a size. */
+.name input:invalid {
+  color: var(--color-text-danger);
+}
+
 .calibration-hint {
   position: absolute;
   left: var(--space-page-side);

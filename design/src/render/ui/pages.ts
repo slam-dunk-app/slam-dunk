@@ -20,6 +20,7 @@ import {
 } from "../../core/content.ts";
 import {
   chosenCalibration,
+  imuUsable,
   type AppState,
   type PageId,
   type Setting,
@@ -296,10 +297,37 @@ function calibration(s: AppState, ctx: PageContext): HTMLElement {
           ),
         ),
       ),
-      pills(
-        pill("print", "share", TEXT.printBoard),
-        pill("start-calibration", "camera", TEXT.start),
-      ),
+      // The square size matters only to the IMU, and the IMU option needs a usable IMU.
+      imuUsable(s) &&
+        h(
+          "label",
+          { class: "name" },
+          h("small", {}, TEXT.boardSquare),
+          h("input", {
+            type: "number",
+            min: "0.1",
+            step: "any",
+            required: true,
+            inputmode: "decimal",
+            value: String(s.settings.boardSquareMm),
+            "data-key": "board-square",
+          }),
+        ),
+      // Three pills don't fit a row: the board to print gets one of its own.
+      ...(imuUsable(s)
+        ? [
+            pills(pill("print", "share", TEXT.printBoard)),
+            pills(
+              pill("start-calibration:camera", "camera", TEXT.startCamera),
+              pill("start-calibration:imu", "imu", TEXT.startCameraAndImu),
+            ),
+          ]
+        : [
+            pills(
+              pill("print", "share", TEXT.printBoard),
+              pill("start-calibration:camera", "camera", TEXT.startCamera),
+            ),
+          ]),
     );
   }
   const summary = resultSummary(result);
@@ -318,6 +346,8 @@ function calibration(s: AppState, ctx: PageContext): HTMLElement {
         "data-key": "calibration-name",
       }),
     ),
+    // Only the moving about again, for what it didn't tell about the IMU the first time.
+    result.moved && imuUsable(s) && pills(pill("move-again", "imu", TEXT.moveAgain)),
     pills(
       pill("save-calibration", "check", TEXT.save),
       pill("discard", "close", TEXT.discard, " danger"),
