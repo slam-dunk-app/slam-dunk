@@ -86,8 +86,18 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     }.getOrNull()
     private val deviceModel = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
 
-    /** What the phone itself reports about the camera's lens. */
-    private val deviceParameters = choice?.deviceParameters()
+    /**
+     * What the phone itself reports about the camera's lens. Android hides these values from an
+     * app without the camera permission (CameraCharacteristics.getKeysNeedingPermission), so
+     * they are read again once it is granted: after a fresh install the app starts without it.
+     */
+    @Volatile
+    private var deviceParameters = readDeviceParameters()
+
+    private fun readDeviceParameters(): RecordingInfo.CameraParameters? = choice?.let { c ->
+        runCatching { c.copy(characteristics = cameraManager.getCameraCharacteristics(c.physicalId ?: c.logicalId)).deviceParameters() }
+            .getOrElse { c.deviceParameters() }
+    }
 
     /** How far the camera's images are turned from upright, in degrees clockwise. */
     val cameraRotation: Int = choice?.characteristics?.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
@@ -708,6 +718,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         }
         val location = locationAccess()
         if (cameraNow != current.camera || location != current.location) {
+            if (cameraNow == CameraAccess.GRANTED && current.camera == CameraAccess.DENIED) deviceParameters = readDeviceParameters()
             dispatch(Event.PermissionsChanged(camera = cameraNow, location = location))
             applySensors()
             if (cameraNow == CameraAccess.GRANTED) openCamera()
