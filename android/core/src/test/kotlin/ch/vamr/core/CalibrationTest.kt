@@ -205,6 +205,20 @@ class CalibrationTest {
     }
 
     @Test
+    fun `a new calibration is named by what it calibrated and when`() {
+        val at = java.time.ZonedDateTime.of(2026, 11, 17, 16, 11, 0, 0, TestSupport.zone).toInstant().toEpochMilli()
+        assertEquals("Camera, 17 Nov 16:11", calibrationName(result, at, TestSupport.zone))
+        assertEquals("Camera and IMU, 17 Nov 16:11", calibrationName(result.copy(moved = true), at, TestSupport.zone))
+    }
+
+    @Test
+    fun `while recording it says which calibration the recording carries`() {
+        assertEquals("Calibration: phone's own values", recordingCalibration(state()))
+        assertEquals("Calibration: Desk", recordingCalibration(state().copy(calibrations = listOf(desk)).let { run(it, 0 to Event.ChooseCalibration(desk.id)) }))
+        assertEquals("Calibration: none", recordingCalibration(uncalibrated()))
+    }
+
+    @Test
     fun `each value is shown beside what the phone reports for it`() {
         // A phone that reports its lens and how the camera is turned, but not where it is.
         val turnedOnly = imu.transform.mapIndexed { r, row -> if (r < 3) row.take(3) + 0.0 else row }

@@ -47,7 +47,9 @@ import ch.vamr.core.Viewport
 import ch.vamr.core.boardSquareMm
 import ch.vamr.core.calibrationDetail
 import ch.vamr.core.calibrationHint
+import ch.vamr.core.calibrationName
 import ch.vamr.core.calibrationValues
+import ch.vamr.core.recordingCalibration
 import ch.vamr.core.chosenCalibration
 import ch.vamr.core.imuUsable
 import ch.vamr.core.ownValues
@@ -157,7 +159,7 @@ private fun Choice(name: String, detail: String, chosen: Boolean, dimmed: Boolea
  * came out, to name and save.
  */
 @Composable
-fun CalibrationPage(s: AppState, actions: PageActions, reducedMotion: Boolean) {
+fun CalibrationPage(s: AppState, wallNow: Long, actions: PageActions, reducedMotion: Boolean) {
     val result = s.calibrationResult
     val primary = Tokens.color.text.primary.color
     if (result == null) {
@@ -195,7 +197,7 @@ fun CalibrationPage(s: AppState, actions: PageActions, reducedMotion: Boolean) {
         }
     } else {
         val (verdict, facts) = resultSummary(result, s.measurements.camera.own)
-        var name by rememberSaveable { mutableStateOf(actions.calibrationName) }
+        var name by rememberSaveable { mutableStateOf(calibrationName(result, wallNow)) }
         BasicText(verdict, style = Tokens.typography.rowTitle.onFeed())
         Facts(facts)
         Field(Text.CALIBRATION_NAME, name, { name = it }, primary)
@@ -246,6 +248,22 @@ fun CalibrationOverlay(c: Calibrating, coverage: Coverage?, rotation: Int, v: Vi
                 .padding(top = (v.safe.top + Tokens.space.edge.top).dp, start = Tokens.space.page.side.dp, end = Tokens.space.page.side.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
             style = Tokens.typography.rowTitle.onFeed().copy(textAlign = TextAlign.Center),
+        )
+    }
+}
+
+/** Over the feed while recording, just above the record pill: which calibration the recording carries. */
+@Composable
+fun RecordingCalibrationLabel(s: AppState, v: Viewport) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        BasicText(
+            recordingCalibration(s),
+            Modifier.padding(
+                bottom = (v.safe.bottom + 2 * Tokens.space.edge.bottom + Tokens.size.recordingPill.height).dp,
+                start = Tokens.space.page.side.dp,
+                end = Tokens.space.page.side.dp,
+            ),
+            style = Tokens.typography.detail.onFeed(Tokens.color.text.secondary.color).copy(textAlign = TextAlign.Center),
         )
     }
 }

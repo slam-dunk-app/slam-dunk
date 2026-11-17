@@ -116,8 +116,6 @@ class ScreenHost(
     val printBoard: () -> Unit,
     val importCalibration: () -> Unit,
     val saveCalibration: (String) -> Unit,
-    /** The name a new calibration gets unless the user gives another. */
-    val calibrationName: String,
     /** Where the board was seen while calibrating; read in composition. */
     val coverage: () -> Coverage?,
     /** How far the camera's images are turned from upright, in degrees clockwise. */
@@ -202,6 +200,7 @@ fun RecorderScreen(state: AppState, host: ScreenHost) {
 
         FeedMessageView(state, motion, { frameNow }, viewport, host)
         state.calibrating?.let { CalibrationOverlay(it, host.coverage(), host.cameraRotation, viewport) }
+        if (state.recording != null) RecordingCalibrationLabel(state, viewport)
         PageView(state, motion, { frameNow }, viewport, host)
         for (id in listOf(DropId.STATUS, DropId.RECORDINGS, DropId.SETTINGS)) {
             DropView(id, state, stage, { frameNow }, host)
@@ -417,7 +416,6 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
             printBoard = host.printBoard,
             importCalibration = host.importCalibration,
             saveCalibration = host.saveCalibration,
-            calibrationName = host.calibrationName,
         )
     }
     val scroll = rememberScrollState()

@@ -341,6 +341,25 @@ fun boardSquareMm(text: String): Double? {
     return trimmed.replace(',', '.').toDouble().takeIf { it > 0 }
 }
 
+/**
+ * The name a calibration that was just worked out gets unless the user gives another: what it
+ * calibrated and when, "Camera and IMU, 17 Nov 16:11", so that saved ones tell apart.
+ */
+fun calibrationName(r: CalibrationResult, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    val d = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowMs), zone)
+    return "${if (r.moved) "Camera and IMU" else "Camera"}, ${d.dayOfMonth} ${MONTHS[d.monthValue - 1]} ${pad(d.hour.toLong())}:${pad(d.minute.toLong())}"
+}
+
+/**
+ * Above the record button while recording: which calibration the recording carries, the chosen
+ * one or the phone's own values, or none if the phone reports no lens values either.
+ */
+fun recordingCalibration(s: AppState): String = "Calibration: " + when {
+    s.chosenCalibration() != null -> s.chosenCalibration()!!.name
+    s.measurements.camera.ownCalibration -> "phone's own values"
+    else -> "none"
+}
+
 /** Below this error a calibration is good; up to [USABLE_ERROR_PX] it will do. */
 const val GOOD_ERROR_PX = 0.5
 const val USABLE_ERROR_PX = 1.0

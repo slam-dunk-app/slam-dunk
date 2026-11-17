@@ -693,6 +693,17 @@
   color: var(--color-text-danger);
 }
 
+.recording-calibration {
+  position: absolute;
+  left: var(--space-page-side);
+  right: var(--space-page-side);
+  z-index: 1;
+  text-align: center;
+  font: var(--font-detail);
+  color: var(--color-text-secondary);
+  text-shadow: var(--shadow-text);
+}
+
 .calibration-hint {
   position: absolute;
   left: var(--space-page-side);

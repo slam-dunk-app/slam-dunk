@@ -90,7 +90,6 @@ class MainActivity : ComponentActivity() {
             printBoard = ::printBoard,
             importCalibration = { calibrationFile.launch(arrayOf("application/json")) },
             saveCalibration = { name -> controller?.saveCalibration(name) },
-            calibrationName = controller?.defaultCalibrationName.orEmpty(),
             coverage = { controller?.coverage?.value },
             cameraRotation = controller?.cameraRotation ?: 0,
         )

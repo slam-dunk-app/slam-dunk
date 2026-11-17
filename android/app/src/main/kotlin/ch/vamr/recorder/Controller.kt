@@ -28,6 +28,7 @@ import ch.vamr.core.CalibrationResult
 import ch.vamr.core.CalibrationValues
 import ch.vamr.core.CameraAccess
 import ch.vamr.core.ImuProblem
+import ch.vamr.core.calibrationName
 import ch.vamr.core.ImuValues
 import ch.vamr.core.Context as StateContext
 import ch.vamr.core.Event
@@ -393,18 +394,22 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     "manual_exposure" to (c.hasManualSensor && ch.vamr.recorder.capture.Overrides.manualExposure),
                     "stabilisation" to if (c.hasOis && !c.canDisableOis) "on" else "off",
                 ),
-            ) + calibration?.let {
-                mapOf(
-                    "calibration" to mapOf(
-                        "name" to it.name,
-                        "created" to Instant.ofEpochMilli(it.createdAt).toString(),
-                        "error_px" to it.errorPx,
-                        "views" to it.views,
-                        "test_error_px" to it.testErrorPx,
-                        "imu_distance_measured" to it.imuDistanceMeasured,
-                    ).filterValues { v -> v != null },
-                )
-            }.orEmpty(),
+                // Which calibration the recording carries, also when it is none of the saved ones.
+                "calibration" to (
+                    calibration?.let {
+                        mapOf(
+                            "source" to "calibration",
+                            "name" to it.name,
+                            "kind" to if (it.parameters.tImuCamera != null) "camera and imu" else "camera",
+                            "created" to Instant.ofEpochMilli(it.createdAt).toString(),
+                            "error_px" to it.errorPx,
+                            "views" to it.views,
+                            "test_error_px" to it.testErrorPx,
+                            "imu_distance_measured" to it.imuDistanceMeasured,
+                        ).filterValues { v -> v != null }
+                    } ?: mapOf("source" to if (deviceParameters?.intrinsics != null) "phone" else "none")
+                    ),
+            ),
         )
         recordingFrames.set(0)
         thumbnail.set(null)
@@ -582,11 +587,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** Saves the calibration that was just worked out under [name]. */
     fun saveCalibration(name: String) {
         val c = choice ?: return
-        val result = computed?.takeIf { state.value.calibrationResult != null } ?: return
+        val shown = state.value.calibrationResult ?: return
+        val result = computed ?: return
+        val now = System.currentTimeMillis()
         store(
             SavedCalibration(
-                name = name.trim().ifEmpty { deviceModel },
-                createdAt = System.currentTimeMillis(),
+                name = name.trim().ifEmpty { calibrationName(shown, now) },
+                createdAt = now,
                 device = deviceModel,
                 camera = c.datasetId,
                 width = c.size.width,
@@ -621,10 +628,6 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             }
         }
     }
-
-    /** The name a new calibration gets unless the user gives another. */
-    val defaultCalibrationName: String
-        get() = deviceModel
 
     private fun fitsCamera(c: SavedCalibration): Boolean =
         choice?.let { c.fits(deviceModel, it.datasetId, it.size.width, it.size.height) } == true

@@ -72,8 +72,6 @@ class PageActions(
     val printBoard: () -> Unit,
     val importCalibration: () -> Unit,
     val saveCalibration: (String) -> Unit,
-    /** The name a new calibration gets unless the user gives another. */
-    val calibrationName: String,
 )
 
 /**
@@ -108,7 +106,7 @@ fun PageContent(
                 CalibrationChoice(s, wallNow, actions, reducedMotion)
             }
             PageId.RECORDINGS -> RecordingsPage(s, wallNow, thumbnail, actions, reducedMotion)
-            PageId.CALIBRATION -> CalibrationPage(s, actions, reducedMotion)
+            PageId.CALIBRATION -> CalibrationPage(s, wallNow, actions, reducedMotion)
         }
     }
 }

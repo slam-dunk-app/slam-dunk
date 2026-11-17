@@ -19,7 +19,12 @@ import {
   type DropId,
   type PageId,
 } from "../../core/state.ts";
-import { calibrationCount, calibrationHint, formatTimer } from "../../core/content.ts";
+import {
+  calibrationCount,
+  calibrationHint,
+  formatTimer,
+  recordingCalibration,
+} from "../../core/content.ts";
 import type { Transition } from "../../tokens/dtcg.ts";
 import { T } from "../../tokens/index.ts";
 import { h, icon } from "./dom.ts";
@@ -60,6 +65,8 @@ export class Screen {
   readonly #timer: HTMLElement;
   readonly #hint: HTMLElement;
   readonly #hintText: HTMLElement;
+  /** Above the record pill while recording: which calibration the recording carries. */
+  readonly #recordingCalibration: HTMLElement;
   readonly #coverage: HTMLElement;
   readonly #timerDot: HTMLElement;
   readonly #timerText: HTMLElement;
@@ -149,6 +156,7 @@ export class Screen {
     this.#drops.shutter.append(this.#disc, this.#timer);
     this.#hintText = h("b", {});
     this.#coverage = h("div", { class: "coverage", "aria-hidden": "true", hidden: true });
+    this.#recordingCalibration = h("div", { class: "recording-calibration", hidden: true });
     this.#hint = h(
       "div",
       { class: "calibration-hint", role: "status", "aria-live": "polite", hidden: true },
@@ -181,6 +189,7 @@ export class Screen {
       this.#message,
       this.#coverage,
       this.#hint,
+      this.#recordingCalibration,
       this.#page,
       this.#drops.status,
       this.#drops.recordings,
@@ -200,6 +209,7 @@ export class Screen {
     this.#card.style.left = `${v.safe.left + T.space.card.side}px`;
     this.#card.style.right = `${v.safe.right + T.space.card.side}px`;
     this.#undo.style.bottom = `${v.safe.bottom + T.space.edge.bottom}px`;
+    this.#recordingCalibration.style.bottom = `${v.safe.bottom + 2 * T.space.edge.bottom + T.size.recordingPill.height}px`;
     this.#undo.style.left = `${v.safe.left + T.space.card.side}px`;
     this.#undo.style.right = `${v.safe.right + T.space.card.side}px`;
     const s = this.#pageScroll.style;
@@ -220,6 +230,8 @@ export class Screen {
     this.#renderDrops(s);
     this.#renderMessage(s, now);
     this.#renderCalibrating(s);
+    this.#recordingCalibration.hidden = !s.recording;
+    if (s.recording) this.#recordingCalibration.textContent = recordingCalibration(s);
     this.#renderPage(s, previous, now);
     this.#renderCard(s, now);
   }

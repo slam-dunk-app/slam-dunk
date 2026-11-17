@@ -83,6 +83,10 @@ as in camera apps. (The mock doesn't do this yet.)
    the left (`size.timer.inset`) during the second half of the stretch: a red
    dot that blinks with `motion.blink.period` and the elapsed time as `mm:ss`
    in tabular figures.
+   Just above the pill (`space.edge.bottom` above it), centred in small print
+   (`typography.detail`, `color.text.secondary`), is which calibration the
+   recording carries: "Calibration: " and the chosen calibration's name,
+   "phone's own values", or "none" if the phone reports no lens values either.
 3. **Tap again to stop.** The pill shrinks back and the drops drip back out.
    The recording appears at the top of the recordings page.
 
@@ -317,7 +321,8 @@ icon) sits above Save and Discard: it does only the moving about again, with
 the views as they are, held still at first as before. Given up (back), the
 result so far comes back; done,
 its result replaces the IMU's part only if it found more. Below, a text
-field with the name, filled in with the phone's model, and two glass pills:
+field with the name, filled in with what was calibrated and when ("Camera and
+IMU, 17 Nov 16:11"), so that saved calibrations tell apart, and two glass pills:
 **Save** lists and chooses the calibration and goes back to the settings
 page; **Discard** (red) closes the page, as the close button and back do. If
 the views allow no calibration, a warning card says so instead.
@@ -426,6 +431,7 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Calibration page             | New calibration / the six steps (see `content.ts`) / Square size (mm) / Print board / Camera / Camera and IMU / Good calibration · Usable calibration · Poor calibration – better try again / Accuracy: N px on the test views (below 0.5 is good) / With the phone's own values: N px / Camera to IMU: not found. … (three reasons, see `content.ts`) / Move again / Name / Save / Discard                                                                      |
 | A calibration's values       | Lens model: standard (radtan) · fisheye (equidistant) / Focal length: N × N px / Optical centre: N, N px / Distortion: N, N, N, N / Views: N to calibrate, N to test / Fit to the views calibrated with: N px / Camera axes along the IMU's: x = -y, y = -x, z = -z (N° off) / Against the phone's rotation: N° apart / Camera from IMU: N, N, N cm · distance not found – shift the phone further, to and fro / Time offset: N ms / Board squares: N mm         |
 | While calibrating            | N / 30 / 00:14 / Point the camera at the board / Hold still / Now another place or angle / Keep moving: turn and shift the phone / Board lost: slow down, keep it in view / Working it out… / label of the record button: Finish calibration                                                                                                                                                                                                                     |
+| While recording              | Calibration: <name> · Calibration: phone's own values · Calibration: none                                                                                                                                                                                                                                                                                                                                                                                        |
 | Pinned / card: calibration   | **Camera not calibrated** · SLAM needs a calibration. Make one in Settings. — card: "Camera not calibrated – see Settings"                                                                                                                                                                                                                                                                                                                                       |
 | Warning cards                | Calibration failed – try again with more varied views / That file isn't a calibration of this camera                                                                                                                                                                                                                                                                                                                                                             |
 | Recordings                   | N recordings · N GB / Show folder / Share / Folder / Delete / No recordings yet. / Recording deleted · _Undo_                                                                                                                                                                                                                                                                                                                                                    |

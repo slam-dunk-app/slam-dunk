@@ -5,6 +5,7 @@
 
 import {
   calibrationDetail,
+  calibrationName,
   calibrationSteps,
   calibrationValues,
   issues,
@@ -36,8 +37,6 @@ export interface PageContext {
   readonly thumbnail: (t: Thumbnail) => HTMLElement;
   /** Runs a data-action, for what isn't a click (a swipe). */
   readonly act?: (action: string) => void;
-  /** The name a new calibration gets unless the user gives another: the phone's model. */
-  readonly calibrationName?: string;
 }
 
 export const PAGE_TITLE_ID = "page-title";
@@ -342,7 +341,7 @@ function calibration(s: AppState, ctx: PageContext): HTMLElement {
       h("small", {}, TEXT.calibrationName),
       h("input", {
         type: "text",
-        value: ctx.calibrationName ?? "",
+        value: calibrationName(result, ctx.wall()),
         "data-key": "calibration-name",
       }),
     ),

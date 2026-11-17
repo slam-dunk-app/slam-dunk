@@ -5,7 +5,7 @@
  * (feed.ts); everything else behaves as behaviour.md describes.
  */
 
-import { boardSquareMm } from "../core/content.ts";
+import { boardSquareMm, calibrationName } from "../core/content.ts";
 import { layout, type Viewport } from "../core/layout.ts";
 import { Stage } from "../core/stage.ts";
 import {
@@ -75,9 +75,6 @@ const SIMULATED_IMU = {
 /** How far SIMULATED_IMU's rotation is from the exchange of axes the mock's phone reports, in degrees. */
 const SIMULATED_PHONE_DIFF_DEG = 0.3;
 
-/** The name the mock gives a new calibration: a phone's model. */
-const CALIBRATION_NAME = "Pixel 9 Pro";
-
 /** Thumbnail of a recording that stops now: a crop around the middle of the frame. */
 const STOP_THUMBNAIL = { x: 0.5, y: 0.5, zoom: 2.4 } as const;
 
@@ -103,7 +100,6 @@ export class App {
 
     this.#screen = new Screen({
       wall: () => options.wall(options.clock.now()),
-      calibrationName: CALIBRATION_NAME,
       thumbnail: (t: Thumbnail) => thumbnailElement(options.feeds.get(t.feed), t),
       act: (action) => {
         this.#act(action);
@@ -353,7 +349,7 @@ export class App {
       type: "calibrationSaved",
       calibration: {
         id: `c${createdAt}`,
-        name: (input?.value ?? "").trim() || CALIBRATION_NAME,
+        name: (input?.value ?? "").trim() || calibrationName(result, createdAt),
         createdAt,
         errorPx: result.errorPx,
         values: result.values,

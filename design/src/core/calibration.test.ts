@@ -5,12 +5,14 @@ import {
   boardSquareMm,
   calibrationCount,
   calibrationDetail,
+  calibrationName,
   calibrationHint,
   calibrationValues,
   issues,
   ownValues,
   ownValuesDetail,
   overall,
+  recordingCalibration,
   resultSummary,
   TEXT,
 } from "./content.ts";
@@ -498,6 +500,26 @@ describe("a calibration tested on views kept out of the fit", () => {
       "Views: 25 to calibrate, 5 to test",
       "Fit to the views calibrated with: 0.19 px",
     ]);
+  });
+});
+
+describe("naming and showing a calibration", () => {
+  it("names a new one by what it calibrated and when", () => {
+    const at = new Date(2026, 10, 17, 16, 11).getTime();
+    expect(calibrationName(result, at)).toBe("Camera, 17 Nov 16:11");
+    expect(calibrationName({ ...result, moved: true }, at)).toBe("Camera and IMU, 17 Nov 16:11");
+  });
+
+  it("says while recording which calibration the recording carries", () => {
+    expect(recordingCalibration(state())).toBe("Calibration: phone's own values");
+    expect(recordingCalibration(withCalibrations([desk], desk.id))).toBe("Calibration: Desk");
+    const m = state().measurements;
+    expect(
+      recordingCalibration({
+        ...state(),
+        measurements: { ...m, camera: { ...m.camera, own: NOTHING } },
+      }),
+    ).toBe("Calibration: none");
   });
 });
 

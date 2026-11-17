@@ -474,6 +474,26 @@ export function boardSquareMm(text: string): number | null {
   return mm > 0 ? mm : null;
 }
 
+/**
+ * The name a calibration that was just worked out gets unless the user gives another: what it
+ * calibrated and when, "Camera and IMU, 17 Nov 16:11", so that saved ones tell apart.
+ */
+export function calibrationName(r: CalibrationResult, now: number): string {
+  const d = new Date(now);
+  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return `${r.moved ? "Camera and IMU" : "Camera"}, ${d.getDate()} ${MONTHS[d.getMonth()] ?? ""} ${time}`;
+}
+
+/**
+ * Above the record button while recording: which calibration the recording carries, the chosen
+ * one or the phone's own values, or none if the phone reports no lens values either.
+ */
+export function recordingCalibration(s: AppState): string {
+  const chosen = chosenCalibration(s);
+  if (chosen) return `Calibration: ${chosen.name}`;
+  return `Calibration: ${s.measurements.camera.own.intrinsics ? "phone's own values" : "none"}`;
+}
+
 /** Below this error a calibration is good; up to USABLE_ERROR_PX it will do. */
 export const GOOD_ERROR_PX = 0.5;
 export const USABLE_ERROR_PX = 1;
