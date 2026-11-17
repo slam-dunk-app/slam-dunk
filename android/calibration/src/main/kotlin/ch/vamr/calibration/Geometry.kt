@@ -25,6 +25,8 @@ internal operator fun Vector.times(k: Double): Vector = DoubleArray(size) { this
 
 internal fun norm(v: Vector): Double = sqrt(v.sumOf { it * it })
 
+internal fun dot(a: Vector, b: Vector): Double = a.indices.sumOf { a[it] * b[it] }
+
 internal fun transpose(m: Matrix): Matrix = DoubleArray(9) { m[it % 3 * 3 + it / 3] }
 
 internal fun multiply(a: Matrix, b: Matrix): Matrix = DoubleArray(9) { i -> (0 until 3).sumOf { a[i / 3 * 3 + it] * b[it * 3 + i % 3] } }
@@ -75,6 +77,9 @@ internal fun smallestEigenvalue(m: Matrix): Double {
     val angle = acos((determinant(scaled) / 2).coerceIn(-1.0, 1.0)) / 3
     return mean + 2 * spread * cos(angle + 2 * Math.PI / 3)
 }
+
+/** The largest eigenvalue of the symmetric matrix [m]. */
+internal fun largestEigenvalue(m: Matrix): Double = -smallestEigenvalue(m * -1.0)
 
 /**
  * The rotation nearest to [m]: its orthogonal factor, by Newton's iteration for the polar

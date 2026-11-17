@@ -268,8 +268,6 @@ internal fun logRotation(m: Matrix): Vector {
 
 internal fun cross(a: Vector, b: Vector): Vector = doubleArrayOf(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
-internal fun dot(a: Vector, b: Vector): Double = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
 /** [a] · [b] for a rotation [a] given transposed: aᵀ b. */
 internal fun transformTransposed(a: Matrix, v: Vector): Vector =
     DoubleArray(3) { i -> a[i] * v[0] + a[3 + i] * v[1] + a[6 + i] * v[2] }

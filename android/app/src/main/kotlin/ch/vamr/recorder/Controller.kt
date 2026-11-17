@@ -545,9 +545,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             if (reference != null) "${f(degreesApart(t, reference), 1)}° from the phone's rotation" else "${f(degreesFromSquare(t), 1)}° from square"
         fun cm(t: List<List<Double>>) = (0 until 3).joinToString(", ") { f(t[it][3] * 100, 1) }
         lines += c.imu?.let {
-            "Frame-pair fit: ${rotation(it.tImuCamera)} · offset ${f(it.timeOffsetS * 1000, 1)} ms · " +
+            "Pose fit: ${rotation(it.tImuCamera)} · offset ${f(it.timeOffsetS * 1000, 1)} ms · " +
                 if (it.distanceMeasured) "distance ${cm(it.tImuCamera)} cm" else "distance not found"
-        } ?: "Frame-pair fit: nothing found"
+        } ?: "Pose fit: nothing found"
         lines += c.spline?.let {
             val std = it.translationStdM.maxOrNull() ?: 0.0
             "Spline fit: ${rotation(it.tImuCamera)} (± ${f(it.rotationStdDeg.maxOrNull() ?: 0.0, 1)}°) · " +
