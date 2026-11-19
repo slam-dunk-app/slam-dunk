@@ -41,6 +41,12 @@ DEFAULT_IMU_CALIBRATION = {
     "gyro_random_walk": 0.0002,  # rad/s^2/sqrt(Hz)
 }
 
+# Disparity (as an angle) below which OpenVINS considers the camera still during
+# initialization. OpenVINS's EuRoC config uses 10 px at fx = 458 px, which is
+# this angle; we convert it to pixels with the recording's focal length, so that
+# the threshold means the same for every camera.
+INIT_STILL_DISPARITY_RAD = 10.0 / 458.0
+
 @dataclass(frozen=True)
 class OpenVinsConfigResult:
     """Paths to generated OpenVINS configs plus resolved T_imu_camera and warnings."""
@@ -197,6 +203,7 @@ def _estimator_config(
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """OpenVINS's estimator config: every key it requires, with OpenVINS's defaults
     except where a comment says otherwise."""
+    init_max_disparity = round(fx * INIT_STILL_DISPARITY_RAD, 1)
     config: dict[str, Any] = {
         "verbosity": "INFO",
         # State and estimator
@@ -226,11 +233,11 @@ def _estimator_config(
         "zupt_max_disparity": 1.0,
         "zupt_only_at_beginning": False,
         # Initialization
-        "init_window_time": 1.0,
+        "init_window_time": 2.0,
         "init_imu_thresh": 1.0,
-        "init_max_disparity": 1.0,
+        "init_max_disparity": init_max_disparity,
         "init_max_features": 50,
-        "init_dyn_use": False,
+        "init_dyn_use": True,
         "init_dyn_mle_opt_calib": False,
         "init_dyn_mle_max_iter": 20,
         "init_dyn_mle_max_time": 5.0,
@@ -281,6 +288,21 @@ def _estimator_config(
         "calib_cam_timeoffset": (
             "Not default (false): phone camera and IMU timestamps aren't calibrated\n"
             "against each other, and a rolling shutter shifts the effective image time."
+        ),
+        "init_window_time": (
+            "Not default (1 s): the dynamic initializer only uses features seen at least\n"
+            "int(init_window_time) times; with 1 s that is once, which leaves features\n"
+            "unconstrained and makes it fail on NaNs. 2 s as in OpenVINS's EuRoC config.\n"
+            "Also gives the initializer more motion to work with."
+        ),
+        "init_max_disparity": (
+            "Not default (1 px): a hand-held phone is never perfectly still. The same\n"
+            "angle as OpenVINS's EuRoC config (10 px at fx = 458 px), in this camera's pixels."
+        ),
+        "init_dyn_use": (
+            "Not default (false): the static initializer needs the phone to rest and\n"
+            "then move off with a jolt. Hand-held recordings often start in motion,\n"
+            "so also allow the dynamic initializer."
         ),
         "use_aruco": "Not default (true): there are no ArUco tags in our recordings.",
     }
