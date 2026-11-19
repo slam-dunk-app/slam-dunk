@@ -1,31 +1,27 @@
-"""Generate OpenVINS YAML configuration files from VAMR recording.yaml."""
+"""Generate OpenVINS YAML configuration files from VAMR recording.yaml.
+
+OpenVINS reads three files: an estimator config and two Kalibr-style files for the
+IMU and the camera. Every value comes either from the recording (recording.yaml and
+the image size) or from a default that is explained where it is set. Estimator
+settings that differ from OpenVINS's own defaults carry a comment saying why.
+
+OpenVINS parses the files with OpenCV's YAML reader, which only understands a
+subset of YAML (no flow-style mappings, for example), so they are written by
+``_emit`` below rather than by a YAML library.
+"""
 
 from __future__ import annotations
 
-import io
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-try:
-    import yaml
-
-    def _yaml_dump(data: dict[str, Any]) -> str:
-        return yaml.safe_dump(data, sort_keys=False, default_flow_style=None)
-except ModuleNotFoundError:  # pragma: no cover - fallback for repo .venv using ruamel.yaml
-    from ruamel.yaml import YAML
-
-    def _yaml_dump(data: dict[str, Any]) -> str:
-        y = YAML()
-        y.default_flow_style = False
-        buf = io.StringIO()
-        y.dump(data, buf)
-        return buf.getvalue()
-
-# Default portrait phone orientation: camera (x right, y down, z forward)
-# to phone IMU (x right, y up, z out of screen).
+# Used only if recording.yaml has no T_imu_camera: an Android phone's back camera
+# in its natural (portrait) orientation, camera (x right, y down, z forward) to the
+# phone's sensor axes (x right, y up, z out of the screen).
 DEFAULT_T_IMU_CAMERA = [
     [1.0, 0.0, 0.0, 0.0],
     [0.0, -1.0, 0.0, 0.0],
@@ -33,13 +29,17 @@ DEFAULT_T_IMU_CAMERA = [
     [0.0, 0.0, 0.0, 1.0],
 ]
 
+# Used only if recording.yaml has no imu.calibration. Phones don't report their IMU
+# noise. These are roughly 10 to 40 times the white noise in the datasheets of
+# current phone IMUs (e.g. 2.8 mdps/sqrt(Hz) gyro, 70 ug/sqrt(Hz) accelerometer),
+# because a filter needs to cover more than sensor noise: vibration, scale and
+# axis errors that aren't calibrated, and timestamp jitter.
 DEFAULT_IMU_CALIBRATION = {
-    "accel_noise_density": 0.02,
-    "accel_random_walk": 0.003,
-    "gyro_noise_density": 0.002,
-    "gyro_random_walk": 0.0002,
+    "accel_noise_density": 0.02,  # m/s^2/sqrt(Hz)
+    "accel_random_walk": 0.003,  # m/s^3/sqrt(Hz)
+    "gyro_noise_density": 0.002,  # rad/s/sqrt(Hz)
+    "gyro_random_walk": 0.0002,  # rad/s^2/sqrt(Hz)
 }
-
 
 @dataclass(frozen=True)
 class OpenVinsConfigResult:
@@ -63,8 +63,148 @@ def _resolve_camera_field(cam: dict[str, Any], key: str) -> tuple[Any, str | Non
     return None, None
 
 
-def _yaml_with_opencv_header(data: dict[str, Any]) -> str:
-    return "%YAML:1.0\n\n" + _yaml_dump(data)
+# --- OpenCV-compatible YAML ---------------------------------------------------
+
+
+def _scalar(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, np.integer)):
+        return str(int(value))
+    if isinstance(value, (float, np.floating)):
+        return repr(float(value))
+    if isinstance(value, str):
+        return '"' + value + '"'
+    raise TypeError(f"Unsupported YAML scalar: {value!r}")
+
+
+def _emit(data: dict[str, Any], comments: dict[str, str] | None = None, indent: int = 0) -> str:
+    """Write a mapping as block-style YAML that OpenCV's FileStorage can read.
+
+    Lists of scalars are written inline (``[1.0, 2.0]``), lists of lists as one
+    inline row per item, mappings as nested blocks. ``comments`` adds a comment
+    line above a top-level key.
+    """
+    pad = " " * indent
+    lines: list[str] = []
+    for key, value in data.items():
+        if comments and key in comments:
+            for line in comments[key].splitlines():
+                lines.append(f"{pad}# {line}")
+        if isinstance(value, dict):
+            lines.append(f"{pad}{key}:")
+            lines.append(_emit(value, indent=indent + 2).rstrip("\n"))
+        elif isinstance(value, (list, tuple)) and value and isinstance(value[0], (list, tuple)):
+            lines.append(f"{pad}{key}:")
+            for row in value:
+                lines.append(f"{pad}  - [" + ", ".join(_scalar(v) for v in row) + "]")
+        elif isinstance(value, (list, tuple)):
+            lines.append(f"{pad}{key}: [" + ", ".join(_scalar(v) for v in value) + "]")
+        else:
+            lines.append(f"{pad}{key}: {_scalar(value)}")
+    return "\n".join(lines) + "\n"
+
+
+def _write_opencv_yaml(path: Path, data: dict[str, Any], comments: dict[str, str] | None = None) -> None:
+    path.write_text("%YAML:1.0\n\n" + _emit(data, comments), encoding="utf-8")
+
+
+# --- Config generation ----------------------------------------------------------
+
+
+def _estimator_config(
+    fx: float, extrinsics_calibrated: bool
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """OpenVINS's estimator config: every key it requires, with OpenVINS's defaults
+    except where a comment says otherwise."""
+    config: dict[str, Any] = {
+        "verbosity": "INFO",
+        # State and estimator
+        "use_fej": True,
+        "integration": "rk4",
+        "use_stereo": False,
+        "max_cameras": 1,
+        "calib_cam_extrinsics": not extrinsics_calibrated,
+        "calib_cam_intrinsics": False,
+        "calib_cam_timeoffset": True,
+        "calib_imu_intrinsics": False,
+        "calib_imu_g_sensitivity": False,
+        "max_clones": 11,
+        "max_slam": 25,
+        "max_slam_in_update": 1000,
+        "max_msckf_in_update": 1000,
+        "dt_slam_delay": 2.0,
+        "gravity_mag": 9.81,
+        "feat_rep_msckf": "GLOBAL_3D",
+        "feat_rep_slam": "GLOBAL_3D",
+        "feat_rep_aruco": "GLOBAL_3D",
+        # Zero-velocity updates
+        "try_zupt": False,
+        "zupt_chi2_multipler": 5.0,
+        "zupt_max_velocity": 1.0,
+        "zupt_noise_multiplier": 1.0,
+        "zupt_max_disparity": 1.0,
+        "zupt_only_at_beginning": False,
+        # Initialization
+        "init_window_time": 1.0,
+        "init_imu_thresh": 1.0,
+        "init_max_disparity": 1.0,
+        "init_max_features": 50,
+        "init_dyn_use": False,
+        "init_dyn_mle_opt_calib": False,
+        "init_dyn_mle_max_iter": 20,
+        "init_dyn_mle_max_time": 5.0,
+        "init_dyn_mle_max_threads": 20,
+        "init_dyn_num_pose": 5,
+        "init_dyn_min_deg": 45.0,
+        "init_dyn_inflation_ori": 10.0,
+        "init_dyn_inflation_vel": 10.0,
+        "init_dyn_inflation_bg": 100.0,
+        "init_dyn_inflation_ba": 100.0,
+        "init_dyn_min_rec_cond": 1e-15,
+        "init_dyn_bias_g": [0.0, 0.0, 0.0],
+        "init_dyn_bias_a": [0.0, 0.0, 0.0],
+        "record_timing_information": False,
+        "record_timing_filepath": "/tmp/ov_timing.txt",
+        # Feature tracking
+        "use_klt": True,
+        "num_pts": 150,
+        "fast_threshold": 20,
+        "grid_x": 5,
+        "grid_y": 5,
+        "min_px_dist": 10,
+        "knn_ratio": 0.85,
+        "track_frequency": 20.0,
+        "downsample_cameras": False,
+        "num_opencv_threads": 4,
+        "histogram_method": "HISTOGRAM",
+        "use_aruco": False,
+        "num_aruco": 1024,
+        "downsize_aruco": True,
+        # Measurement noise
+        "up_msckf_sigma_px": 1.0,
+        "up_msckf_chi2_multipler": 5.0,
+        "up_slam_sigma_px": 1.0,
+        "up_slam_chi2_multipler": 5.0,
+        "up_aruco_sigma_px": 1.0,
+        "up_aruco_chi2_multipler": 5.0,
+        "use_mask": False,
+        "relative_config_imu": "kalibr_imu_chain.yaml",
+        "relative_config_imucam": "kalibr_imucam_chain.yaml",
+    }
+    comments = {
+        "use_stereo": "Not default (true): our recordings have one camera.",
+        "calib_cam_extrinsics": (
+            "Not default (false) unless T_imu_camera comes from a calibration: the\n"
+            "phone's own value has no lever arm and a rounded rotation, so refine it online."
+        ),
+        "calib_cam_timeoffset": (
+            "Not default (false): phone camera and IMU timestamps aren't calibrated\n"
+            "against each other, and a rolling shutter shifts the effective image time."
+        ),
+        "use_aruco": "Not default (true): there are no ArUco tags in our recordings.",
+    }
+    return config, comments
 
 
 def generate_openvins_configs(
@@ -99,6 +239,7 @@ def generate_openvins_configs(
         )
     elif intr_src == "device":
         warnings.append("Using uncalibrated camera.device.intrinsics.")
+    intrinsics = [float(v) for v in intrinsics]
 
     # 2. Distortion
     dist, dist_src = _resolve_camera_field(cam, "distortion")
@@ -127,10 +268,12 @@ def generate_openvins_configs(
         warnings.append("Using uncalibrated camera.device.T_imu_camera.")
     t_imu_camera = np.asarray(t_ic_raw, dtype=np.float64)
 
-    # 4. Time offset
-    time_offset_s, _ = _resolve_camera_field(cam, "time_offset_s")
+    # 4. Time offset (t_imu = t_camera + offset, as Kalibr's timeshift_cam_imu)
+    time_offset_s, offset_src = _resolve_camera_field(cam, "time_offset_s")
     if time_offset_s is None:
         time_offset_s = 0.0
+    elif offset_src == "device":
+        warnings.append("Using uncalibrated camera.device.time_offset_s.")
 
     # 5. IMU rate and noise parameters
     imu_rate_hz = float(imu.get("rate_hz", 200.0))
@@ -142,14 +285,10 @@ def generate_openvins_configs(
         imu_calib = DEFAULT_IMU_CALIBRATION
         warnings.append("No imu.calibration noise values; using generic smartphone defaults.")
 
+    identity3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
     imu_chain = {
         "imu0": {
-            "T_i_b": [
-                [1.0, 0.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0, 0.0],
-                [0.0, 0.0, 1.0, 0.0],
-                [0.0, 0.0, 0.0, 1.0],
-            ],
+            "T_i_b": [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
             "accelerometer_noise_density": float(imu_calib["accel_noise_density"]),
             "accelerometer_random_walk": float(imu_calib["accel_random_walk"]),
             "gyroscope_noise_density": float(imu_calib["gyro_noise_density"]),
@@ -157,23 +296,14 @@ def generate_openvins_configs(
             "rostopic": "/imu/data_raw",
             "time_offset": 0.0,
             "update_rate": imu_rate_hz,
+            # IMU intrinsics (not estimated, calib_imu_intrinsics is false): an ideal
+            # IMU, and no gravity sensitivity of the gyroscope.
             "model": "kalibr",
-            # Keep gyro g-sensitivity matrix strictly zero to prevent ROS 2 Humble divergence.
-            "Tg": [
-                [0.0, 0.0, 0.0],
-                [0.0, 0.0, 0.0],
-                [0.0, 0.0, 0.0],
-            ],
-            "Tw": [
-                [1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-                [0.0, 0.0, 1.0],
-            ],
-            "Ta": [
-                [1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-                [0.0, 0.0, 1.0],
-            ],
+            "Tw": identity3,
+            "R_IMUtoGYRO": identity3,
+            "Ta": identity3,
+            "R_IMUtoACC": identity3,
+            "Tg": [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
         }
     }
 
@@ -184,59 +314,28 @@ def generate_openvins_configs(
             "camera_model": "pinhole",
             "distortion_coeffs": [float(v) for v in dist_coeffs],
             "distortion_model": dist_model,
-            "intrinsics": [float(v) for v in intrinsics],
+            "intrinsics": intrinsics,
             "resolution": [int(image_width), int(image_height)],
             "rostopic": "/camera/image_raw",
             "timeshift_cam_imu": float(time_offset_s),
         }
     }
 
-    estimator_config = {
-        "verbosity": "INFO",
-        "use_fej": True,
-        "integration": "rk4",
-        "use_stereo": False,
-        "max_cameras": 1,
-        "calib_cam_extrinsics": True,
-        "calib_cam_intrinsics": False,
-        "calib_cam_timeoffset": True,
-        "calib_imu_intrinsics": False,
-        "calib_imu_g_sensitivity": False,
-        "max_clones": 11,
-        "max_slam": 50,
-        "max_slam_in_update": 25,
-        "max_msckf_in_update": 40,
-        "dt_slam_delay": 2.0,
-        "gravity_mag": 9.81,
-        "feat_rep_msckf": "GLOBAL_3D",
-        "feat_rep_slam": "ANCHORED_MSCKF_INVERSE_DEPTH",
-        "init_window_time": 1.0,
-        "init_imu_thresh": 1.0,
-        "init_max_disparity": 10.0,
-        "init_max_features": 50,
-        "try_zupt": False,
-        "use_klt": True,
-        "num_pts": 200,
-        "fast_threshold": 15,
-        "grid_x": 5,
-        "grid_y": 5,
-        "min_px_dist": 10,
-        "knn_ratio": 0.70,
-        "downsample_cameras": False,
-        "num_opencv_threads": 2,
-        "histogram_method": "CLAHE",
-        "use_aruco": False,
-        "relative_config_imu": "kalibr_imu_chain.yaml",
-        "relative_config_imucam": "kalibr_imucam_chain.yaml",
-    }
+    estimator_config, comments = _estimator_config(
+        fx=intrinsics[0], extrinsics_calibrated=(t_src == "calibration")
+    )
 
     imu_path = out_path / "kalibr_imu_chain.yaml"
     imucam_path = out_path / "kalibr_imucam_chain.yaml"
     est_path = out_path / "estimator_config.yaml"
 
-    imu_path.write_text(_yaml_with_opencv_header(imu_chain), encoding="utf-8")
-    imucam_path.write_text(_yaml_with_opencv_header(imucam_chain), encoding="utf-8")
-    est_path.write_text(_yaml_with_opencv_header(estimator_config), encoding="utf-8")
+    _write_opencv_yaml(imu_path, imu_chain)
+    _write_opencv_yaml(imucam_path, imucam_chain)
+    _write_opencv_yaml(est_path, estimator_config, comments)
+
+    for v in intrinsics + dist_coeffs + [float(time_offset_s)]:
+        if not math.isfinite(v):
+            raise ValueError(f"Non-finite camera parameter in generated config: {v}")
 
     return OpenVinsConfigResult(
         estimator_config_path=est_path,

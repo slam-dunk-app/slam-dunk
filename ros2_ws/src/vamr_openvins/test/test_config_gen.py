@@ -108,3 +108,52 @@ def test_transform_imu_pose_to_camera() -> None:
     # Round-trip quaternion check
     q_back = rot_to_quat(r_wc)
     assert np.allclose(quat_to_rot(*q_back), expected_r, atol=1e-6)
+
+
+# Keys that OpenVINS 2.7 requires in estimator_config.yaml (parse_config without
+# required=false); OpenVINS exits if any is missing.
+OPENVINS_REQUIRED_KEYS = """
+verbosity use_fej integration use_stereo max_cameras calib_cam_extrinsics
+calib_cam_intrinsics calib_cam_timeoffset calib_imu_intrinsics
+calib_imu_g_sensitivity max_clones max_slam max_slam_in_update max_msckf_in_update
+dt_slam_delay gravity_mag feat_rep_msckf feat_rep_slam feat_rep_aruco try_zupt
+zupt_chi2_multipler zupt_max_velocity zupt_noise_multiplier zupt_max_disparity
+zupt_only_at_beginning init_window_time init_imu_thresh init_max_disparity
+init_max_features init_dyn_use init_dyn_mle_opt_calib init_dyn_mle_max_iter
+init_dyn_mle_max_time init_dyn_mle_max_threads init_dyn_num_pose init_dyn_min_deg
+init_dyn_inflation_ori init_dyn_inflation_vel init_dyn_inflation_bg
+init_dyn_inflation_ba init_dyn_min_rec_cond init_dyn_bias_g init_dyn_bias_a
+record_timing_information record_timing_filepath use_klt track_frequency
+downsample_cameras num_opencv_threads use_aruco downsize_aruco up_msckf_sigma_px
+up_msckf_chi2_multipler up_slam_sigma_px up_slam_chi2_multipler up_aruco_sigma_px
+up_aruco_chi2_multipler use_mask relative_config_imu relative_config_imucam
+""".split()
+
+
+def test_configs_are_readable_by_opencv(tmp_path: Path) -> None:
+    """OpenVINS reads its configs with OpenCV's YAML parser, which is stricter than PyYAML."""
+    cv2 = pytest.importorskip("cv2")
+    rec = _yaml_load(
+        (REPO_ROOT / "docs" / "examples" / "recording-android.yaml").read_text(encoding="utf-8")
+    )
+    res = generate_openvins_configs(rec, 1024, 768, tmp_path)
+
+    est = cv2.FileStorage(str(res.estimator_config_path), cv2.FILE_STORAGE_READ)
+    missing = [k for k in OPENVINS_REQUIRED_KEYS if est.getNode(k).empty()]
+    assert missing == []
+    assert est.getNode("max_cameras").real() == 1
+    assert est.getNode("relative_config_imu").string() == "kalibr_imu_chain.yaml"
+
+    # Keep each FileStorage alive while its nodes are used.
+    cam_fs = cv2.FileStorage(str(res.imucam_chain_path), cv2.FILE_STORAGE_READ)
+    cam = cam_fs.getNode("cam0")
+    t_imu_cam = cam.getNode("T_imu_cam")
+    assert t_imu_cam.size() == 4
+    assert t_imu_cam.at(1).at(3).real() == pytest.approx(-0.009)
+    assert cam.getNode("distortion_model").string() == "radtan"
+    assert cam.getNode("resolution").at(0).real() == 1024
+
+    imu_fs = cv2.FileStorage(str(res.imu_chain_path), cv2.FILE_STORAGE_READ)
+    imu = imu_fs.getNode("imu0")
+    assert imu.getNode("gyroscope_noise_density").real() == pytest.approx(0.002)
+    assert imu.getNode("rostopic").string() == "/imu/data_raw"
