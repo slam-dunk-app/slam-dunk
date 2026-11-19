@@ -5,10 +5,12 @@ export interface RunInfo {
   id: string;
   name: string;
   created: number;
-  status: "uploading" | "queued" | "processing" | "done" | "failed";
+  status: "uploading" | "checking" | "queued" | "processing" | "done" | "failed";
   phase: "playing" | "finishing" | "preparing" | null;
   progress: number | null;
   message: string | null;
+  /** Whether the backend's log exists (once processing has started). */
+  has_log: boolean;
   recording: { device?: string | null; duration_s?: number; images?: number; imu?: boolean; warnings?: string[] };
   stats: {
     images?: number;

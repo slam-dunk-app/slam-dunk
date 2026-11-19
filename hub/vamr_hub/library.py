@@ -45,7 +45,7 @@ class Run:
     id: str
     name: str
     created: float
-    # uploading -> queued -> processing -> done, or failed
+    # uploading -> checking -> queued -> processing -> done, or failed
     status: str = "uploading"
     # While processing: "playing", "finishing" (backend catching up), "preparing"
     # (making the viewer file).
@@ -54,6 +54,8 @@ class Run:
     message: str | None = None
     recording: dict[str, Any] = field(default_factory=dict)
     stats: dict[str, Any] = field(default_factory=dict)
+    # Whether log.txt exists; set when read, not stored.
+    has_log: bool = False
 
 
 class Library:
@@ -77,9 +79,11 @@ class Library:
     def get(self, run_id: str) -> Run:
         path = self.dir(run_id) / "run.json"
         try:
-            return Run(**json.loads(path.read_text(encoding="utf-8")))
+            run = Run(**json.loads(path.read_text(encoding="utf-8")))
         except FileNotFoundError:
             raise KeyError(run_id) from None
+        run.has_log = (path.parent / "log.txt").is_file()
+        return run
 
     def list(self) -> list[Run]:
         runs = []
@@ -112,8 +116,8 @@ class Library:
         for run in self.list():
             if run.status == "queued":
                 self._queue.put(run.id)
-            elif run.status in ("uploading", "processing"):
-                what = "upload" if run.status == "uploading" else "processing"
+            elif run.status in ("uploading", "checking", "processing"):
+                what = "processing" if run.status == "processing" else "upload"
                 self._update(
                     run.id, status="failed", phase=None, progress=None,
                     message=f"The hub stopped during the {what}.",
@@ -142,8 +146,13 @@ class Library:
 
     def start(self, run_id: str) -> Run:
         """The upload is complete: find the recording in it, check it and queue it."""
-        if self.get(run_id).status != "uploading":
-            raise PermissionError("This run isn't being uploaded.")
+        with self._lock:
+            # Atomically, so that a second start (or a late upload) is refused.
+            run = self.get(run_id)
+            if run.status != "uploading":
+                raise PermissionError("This run isn't being uploaded.")
+            run.status = "checking"
+            self._save(run)
         run_dir = self.dir(run_id)
         upload = run_dir / "upload"
         try:
@@ -189,12 +198,15 @@ class Library:
                 self._process_run(run_id)
             except KeyError:
                 pass  # deleted meanwhile
-            except Exception:  # noqa: BLE001 - keep the worker alive
-                traceback.print_exc()
+            except Exception as exc:  # noqa: BLE001 - keep the worker alive
+                trace = traceback.format_exc()
+                print(trace, flush=True)
                 try:
+                    with open(self.dir(run_id) / "log.txt", "a", encoding="utf-8") as log:
+                        log.write("\nThe hub failed:\n" + trace)
                     self._update(run_id, status="failed", phase=None, progress=None,
-                                 message="The hub failed while processing this run (see its log).")
-                except KeyError:
+                                 message=f"The hub failed: {exc}")
+                except (KeyError, OSError):
                     pass
             finally:
                 self._processing = None

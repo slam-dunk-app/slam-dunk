@@ -155,7 +155,7 @@ async function refresh(openRun: (id: string) => void): Promise<void> {
   } catch {
     showError("Can't reach the hub. Is it still running?");
   }
-  const busy = uploads.size > 0 || runs.some((r) => r.status === "queued" || r.status === "processing");
+  const busy = uploads.size > 0 || runs.some((r) => ["checking", "queued", "processing"].includes(r.status));
   setTimeout(() => refresh(openRun), busy ? 1000 : 5000);
 }
 
@@ -197,7 +197,7 @@ function card(run: RunInfo): HTMLElement {
   const upload = uploads.get(run.id);
   if (run.status === "uploading" && upload) {
     state.append(bar(upload.total ? upload.sent / upload.total : 0), text(`Uploading ${mb(upload.sent)} of ${mb(upload.total)}`));
-  } else if (run.status === "uploading") {
+  } else if (run.status === "uploading" || run.status === "checking") {
     state.append(text("Checking…"));
   } else if (run.status === "queued") {
     state.append(text("Waiting for the run before it"));
@@ -217,6 +217,8 @@ function card(run: RunInfo): HTMLElement {
     const msg = text(run.message ?? "Failed.");
     msg.classList.add("run-error");
     state.append(msg);
+  }
+  if (run.status === "failed" && run.has_log) {
     const log = document.createElement("a");
     log.href = `api/runs/${encodeURIComponent(run.id)}/log`;
     log.target = "_blank";

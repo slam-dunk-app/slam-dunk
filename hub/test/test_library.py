@@ -122,3 +122,13 @@ def test_interrupted_runs_are_marked_failed_on_restart(tmp_path: Path) -> None:
     lib._update(run.id, status="processing")
     again = Library(tmp_path / "library")
     assert again.get(run.id).status == "failed"
+
+
+def test_a_run_starts_only_once(lib: Library) -> None:
+    run = lib.create("x")
+    _upload(lib, run.id, _recording())
+    assert lib.start(run.id).status == "queued"
+    with pytest.raises(PermissionError):
+        lib.start(run.id)
+    with pytest.raises(PermissionError):
+        lib.upload_path(run.id, "late.txt")

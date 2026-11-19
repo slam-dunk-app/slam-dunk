@@ -98,32 +98,11 @@ def make_viewer_file(
     topic("/recording/info", "std_msgs/msg/String")
     topic("/camera/image_raw/compressed", "sensor_msgs/msg/CompressedImage")
 
-    # The run's messages go in by their stamps, which are on the recording's
-    # clock, so that they line up with the images.
-    out: list[tuple[int, str, bytes]] = []
-    image_type = get_message("sensor_msgs/msg/Image")
-    first_ns: int | None = None
-    for _, data, _, _ in _messages(recording_dir / "bag", ["/camera/image_raw"]):
-        msg = deserialize_message(data, image_type)
-        ok, jpg = cv2.imencode(".jpg", _to_bgr(msg), [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
-        if not ok:
-            raise ValueError("JPEG encoding failed.")
-        c = CompressedImage()
-        c.header = msg.header
-        c.format = "jpeg"
-        c.data = jpg.tobytes()
-        t = _stamp_ns(msg.header)
-        first_ns = t if first_ns is None else min(first_ns, t)
-        out.append((t, "/camera/image_raw/compressed", serialize_message(c)))
-        image_count += 1
-        if progress and image_count % 50 == 0:
-            progress(0.9 * image_count / max(1, total_images))
-
-    info_type = get_message("std_msgs/msg/String")
-    info = info_type()
-    info.data = recording_yaml
-    out.append(((first_ns or 0) - 1, "/recording/info", serialize_message(info)))
-
+    # The run's output is small (poses, features, landmarks); it is read first
+    # and sorted by stamp. The images are then streamed through, with the
+    # output merged in by stamp (on the recording's clock, so they line up),
+    # so that memory doesn't grow with the length of the recording.
+    run: list[tuple[int, str, bytes]] = []
     positions: list[tuple[int, np.ndarray]] = []
     _, run_types = _open_reader(run_bag_dir, OUTPUT_TOPICS)
     for name in OUTPUT_TOPICS:
@@ -133,14 +112,39 @@ def make_viewer_file(
     for name, data, _, type_ in _messages(run_bag_dir, OUTPUT_TOPICS):
         msg = deserialize_message(data, get_message(type_))
         t = _stamp_ns(msg.header)
-        out.append((t, name, data))
+        run.append((t, name, data))
         counts[name] += 1
         if name == "/slam/pose" and type_ == "geometry_msgs/msg/PoseStamped":
             p = msg.pose.position
             positions.append((t, np.array([p.x, p.y, p.z])))
+    run.sort(key=lambda m: m[0])
+    next_run = 0
 
-    out.sort(key=lambda m: m[0])
-    for t, name, data in out:
+    image_type = get_message("sensor_msgs/msg/Image")
+    first_ns: int | None = None
+    for _, data, _, _ in _messages(recording_dir / "bag", ["/camera/image_raw"]):
+        msg = deserialize_message(data, image_type)
+        t = _stamp_ns(msg.header)
+        if first_ns is None:
+            first_ns = t
+            info = get_message("std_msgs/msg/String")()
+            info.data = recording_yaml
+            writer.write("/recording/info", serialize_message(info), t - 1)
+        while next_run < len(run) and run[next_run][0] <= t:
+            writer.write(run[next_run][1], run[next_run][2], run[next_run][0])
+            next_run += 1
+        ok, jpg = cv2.imencode(".jpg", _to_bgr(msg), [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+        if not ok:
+            raise ValueError("JPEG encoding failed.")
+        c = CompressedImage()
+        c.header = msg.header
+        c.format = "jpeg"
+        c.data = jpg.tobytes()
+        writer.write("/camera/image_raw/compressed", serialize_message(c), t)
+        image_count += 1
+        if progress and image_count % 50 == 0:
+            progress(image_count / max(1, total_images))
+    for t, name, data in run[next_run:]:
         writer.write(name, data, t)
     del writer
     if progress:
