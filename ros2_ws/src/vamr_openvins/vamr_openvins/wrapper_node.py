@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
+import signal
 import subprocess
 import sys
 import time
@@ -11,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import rclpy
+from ament_index_python.packages import get_package_prefix
 import yaml
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, TransformStamped
 from nav_msgs.msg import Path as NavPath
@@ -31,6 +34,10 @@ IDLE_S = 3.0
 MAX_DRAIN_S = 120.0
 
 
+# prctl option: a signal for the child when its parent dies (linux/prctl.h).
+PR_SET_PDEATHSIG = 1
+
+
 class Done(Exception):
     """Raised from a callback to stop spinning; carries the exit code and why."""
 
@@ -38,6 +45,16 @@ class Done(Exception):
         super().__init__(message)
         self.code = code
         self.message = message
+
+
+def _die_with_parent() -> None:
+    """In the child, before it starts: have the kernel stop it if the wrapper dies,
+    however the wrapper ends (Linux only; elsewhere shutdown() has to do)."""
+    try:
+        libc = ctypes.CDLL("libc.so.6", use_errno=True)
+        libc.prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
+    except OSError:
+        pass
 
 
 class OpenVinsWrapperNode(Node):
@@ -147,11 +164,12 @@ class OpenVinsWrapperNode(Node):
         for warning in result.warnings:
             self.get_logger().warn(warning)
 
+        # The executable itself rather than `ros2 run`, which would start it as
+        # a child of its own: stopping `ros2 run` leaves OpenVINS running, still
+        # subscribed to the input topics.
+        executable = Path(get_package_prefix("ov_msckf")) / "lib" / "ov_msckf" / "run_subscribe_msckf"
         cmd = [
-            "ros2",
-            "run",
-            "ov_msckf",
-            "run_subscribe_msckf",
+            str(executable),
             "--ros-args",
             "-p",
             f"config_path:={result.estimator_config_path}",
@@ -165,7 +183,7 @@ class OpenVinsWrapperNode(Node):
             "__ns:=/ov_msckf",
         ]
         self.get_logger().info(f"Starting OpenVINS: {' '.join(cmd)}")
-        self._ov_proc = subprocess.Popen(cmd)
+        self._ov_proc = subprocess.Popen(cmd, preexec_fn=_die_with_parent)
         self.create_timer(1.0, self._check_openvins)
 
     def _check_openvins(self) -> None:
