@@ -16,8 +16,11 @@ dataset), see [`docs/backend-tutorial.md`](../docs/backend-tutorial.md).
 ## Running a dataset
 
 ```sh
-./scripts/run_demo.sh /path/to/your/recording
+./scripts/run_demo.sh /path/to/your/recording [playback-rate] [--record [<output-dir>]]
 ```
+
+`--record` saves the output topics to an MCAP bag (default `./runs/`) and stops
+when the recording has been played.
 
 The first run builds the ROS 2 Humble + OpenVINS container image (which takes a
 few minutes on first build and is cached afterward).
@@ -30,11 +33,11 @@ few minutes on first build and is cached afterward).
    - **3D** (`world` frame, `/slam/pose`, `/slam/path`, `/slam/landmarks`)
    - **Image** (`/camera/image_raw` or `/ov_msckf/trackhist`)
 
-## Running unit tests locally
-
-The config-generation and dataset-validation unit tests do not require ROS 2 or Docker:
+## Running unit tests
 
 ```sh
-PYTHONPATH=ros2_ws/src/vamr_player:ros2_ws/src/vamr_openvins \
-  pytest ros2_ws/src/vamr_player/test ros2_ws/src/vamr_openvins/test
+./scripts/run_tests.sh
 ```
+
+runs the config-generation and dataset-validation tests inside the image, with
+the Python packages the nodes actually use.
