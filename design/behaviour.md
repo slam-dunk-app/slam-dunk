@@ -422,8 +422,11 @@ Per platform:
   logical multi-camera (where phones hide their ultra-wide and telephoto). A
   logical multi-camera itself is never offered: it switches between its
   lenses on its own as the zoom changes, which would change the calibration
-  in the middle of a recording. The 1× of a side is its first logical camera.
-  Field of view from the focal length and the sensor's active array.
+  in the middle of a recording. Only where none of its lenses can be used is
+  it offered, rather than no camera at all. A lens that has an id of its own
+  too is listed once, by that id. The 1× of a side is its first logical
+  camera, or the lens behind it closest to its view. Field of view from the
+  focal length and the sensor's active array.
 - **iOS:** the built-in ultra-wide, wide and telephoto cameras of each side,
   never the virtual dual or triple cameras, for the same reason. The 1× is the
   wide camera. Field of view from the format's field of view.

@@ -37,7 +37,8 @@ data class Row(
     val detail: String,
 )
 
-data class FeedMessage(val title: String, val body: String, val action: String)
+/** [action] is the one fix; null where there is none (no camera at all). */
+data class FeedMessage(val title: String, val body: String, val action: String?)
 
 enum class Overall { OK, WARNING, ERROR }
 
@@ -46,22 +47,33 @@ fun issues(s: AppState): List<Issue> {
     val p = s.permissions
     val on = s.settings
     val m = s.measurements
+    val used = s.camera()
     when (p.camera) {
         CameraAccess.DENIED -> list += Issue(Sensor.CAMERA, Level.ERROR, "Camera access needed", "Needed to record.", "Grant access", null)
         CameraAccess.BUSY -> list += Issue(Sensor.CAMERA, Level.ERROR, "Camera in use", "Another app is using it.", "Retry", null)
-        CameraAccess.GRANTED -> if (!cameraUsable(m)) {
+        CameraAccess.GRANTED -> if (used == null) {
+            list += Issue(Sensor.CAMERA, Level.ERROR, "No camera", "This device has none the app can use.", null, null)
+        } else if (!usable(used)) {
             list += Issue(
                 Sensor.CAMERA, Level.ERROR, "Camera not supported", "It can't record at any of the frame rates.",
                 null, "Camera not supported – can't record",
             )
         }
     }
-    val chosen = unavailableChoice(on.frameRate, m.camera.frameRates)
-    val used = s.frameRate()
-    if (chosen != null && used != null) {
+    val missing = unavailableCamera(on.camera, m.cameras)
+    if (missing != null && used != null && usable(used)) {
+        val instead = phrase(cameraName(s).orEmpty())
         list += Issue(
-            Sensor.CAMERA, Level.WARNING, "$chosen fps not available", "This camera records at $used fps.",
-            "Change", "$chosen fps not available – recording at $used fps", opens = PageId.SETTINGS,
+            Sensor.CAMERA, Level.WARNING, "${missing.name} not available", "Recording with $instead.",
+            "Change", "${missing.name} not available – recording with $instead", opens = PageId.SETTINGS,
+        )
+    }
+    val chosen = unavailableChoice(on.frameRate, s.cameraRates())
+    val rate = s.frameRate()
+    if (chosen != null && rate != null) {
+        list += Issue(
+            Sensor.CAMERA, Level.WARNING, "$chosen fps not available", "This camera records at $rate fps.",
+            "Change", "$chosen fps not available – recording at $rate fps", opens = PageId.SETTINGS,
         )
     }
     // Missing motion sensors and an IMU clock that can't be matched are limitations, not problems:
@@ -106,11 +118,14 @@ fun rows(s: AppState): List<Row> {
     val p = s.permissions
     val on = s.settings
     val m = s.measurements
-    val camera = if (p.camera == CameraAccess.GRANTED && !cameraUsable(m)) {
+    val used = s.camera()
+    val camera = if (p.camera == CameraAccess.GRANTED && used == null) {
+        Row(Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.ERROR, "Missing", "None on this device")
+    } else if (p.camera == CameraAccess.GRANTED && used != null && !usable(used)) {
         Row(Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.ERROR, "Unsupported", "None of the frame rates")
     } else if (p.camera == CameraAccess.GRANTED) {
         // What the camera can't do shows in its capability lines, not here.
-        Row(Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.HEALTHY, "Healthy", "${m.camera.lens} · ${m.camera.height}p · ${m.camera.fps} fps")
+        Row(Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.HEALTHY, "Healthy", "${cameraName(s).orEmpty()} · ${m.camera.height}p · ${m.camera.fps} fps")
     } else {
         Row(
             Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.ERROR,
@@ -159,8 +174,8 @@ data class Capability(val id: String, val name: String, val has: Has, val value:
 fun capabilities(s: AppState): Map<Sensor?, List<Capability>> {
     val p = s.permissions
     val m = s.measurements
-    val c = m.camera
-    val camera = if (p.camera == CameraAccess.GRANTED && c.frameRates.isNotEmpty()) {
+    val c = s.cameraCapabilities()
+    val camera = if (p.camera == CameraAccess.GRANTED && s.cameraUsable()) {
         listOf(
             line("exposure", "Manual exposure", c.manualExposure, "Set by the app", "Automatic"),
             when (c.focus) {
@@ -204,7 +219,7 @@ private fun every(seconds: Int) = if (seconds == 1) "once a second" else "every 
 
 /** The message in place of the feed when recording is impossible. */
 fun feedMessage(s: AppState): FeedMessage? = when (s.permissions.camera) {
-    CameraAccess.GRANTED -> null
+    CameraAccess.GRANTED -> if (s.camera() != null) null else FeedMessage("No camera", "This device has none the app can use.", null)
     CameraAccess.DENIED -> FeedMessage("Camera access needed", "Allow camera access to record.", "Grant access")
     CameraAccess.BUSY -> FeedMessage("Camera in use", "Another app is using the camera.", "Retry")
 }
@@ -213,11 +228,15 @@ data class SettingText(val name: String, val detail: String)
 
 object Text {
     val settings = mapOf(
+        Setting.AUTO_CAMERA to SettingText("Automatic camera", "The widest back camera"),
         Setting.IMU to SettingText("IMU", "Gyroscope and accelerometer"),
         Setting.GPS to SettingText("GPS", "Position, about once a second"),
         Setting.AUTO_FRAME_RATE to SettingText("Automatic frame rate", "Best rate for this camera and the local lights"),
     )
     const val FRAME_RATE_GROUP = "Frame rate"
+    const val CAMERA_GROUP = "Camera"
+    /** The camera setting where there's nothing to choose. */
+    const val CAMERA = "Camera"
     val pageTitle = mapOf(PageId.STATUS to "Status", PageId.SETTINGS to "Settings", PageId.RECORDINGS to "Recordings")
     const val SHOW_FOLDER = "Show folder"
     const val SHARE = "Share"
@@ -237,12 +256,99 @@ object Text {
     )
 }
 
+/** The name of the camera in use: "Ultra-wide", "Front". Null without one. */
+fun cameraName(s: AppState): String? = s.camera()?.let { cameraNames(s.measurements.cameras)[it.id] }
+
+/** A row of the camera list. */
+data class CameraOption(
+    val id: String,
+    val name: String,
+    /** "108° · up to 60 fps", or why it can't be used. */
+    val detail: String,
+    /** It records now. */
+    val inUse: Boolean,
+    /** It can record, so it takes taps (while Automatic is off). */
+    val available: Boolean,
+    /** Chosen by hand, but it can't record: outlined. */
+    val chosenButUnavailable: Boolean,
+)
+
+/**
+ * The camera list: every camera of the device, back before front, wide to narrow; then a chosen
+ * camera that isn't on this device, so the choice stays visible.
+ */
+fun cameraOptions(s: AppState): List<CameraOption> {
+    val all = s.measurements.cameras
+    val names = cameraNames(all)
+    val used = s.camera()
+    val missing = unavailableCamera(s.settings.camera, all)
+    val options = orderCameras(all).map { c ->
+        val view = c.fovDeg?.let { "${jsRound(it)}° · " }.orEmpty()
+        val detail = when {
+            !usable(c) -> "None of the frame rates"
+            kind(c, all) == Kind.TELEPHOTO -> "${view}narrow view"
+            else -> "${view}up to ${c.frameRates.max()} fps"
+        }
+        val name = names[c.id] ?: c.id
+        CameraOption(c.id, name, detail, c.id == used?.id, usable(c), missing?.id == c.id && missing.name == name)
+    }
+    if (missing == null || options.any { it.chosenButUnavailable }) return options
+    return options + CameraOption(missing.id, missing.name, "Not on this device", inUse = false, available = false, chosenButUnavailable = true)
+}
+
+enum class NoteLevel { WARNING, INFO }
+
+data class Note(val text: String, val level: NoteLevel)
+
+/** The note under the camera list, else null: why the choice isn't used, or a caveat. */
+fun cameraNote(s: AppState): Note? {
+    val all = s.measurements.cameras
+    val used = s.camera()
+    val missing = unavailableCamera(s.settings.camera, all)
+    if (missing != null && used != null && usable(used)) {
+        val why = if (chosenCamera(missing, all) != null) "can't record at any of the frame rates" else "isn't on this device"
+        val name = phrase(missing.name).replaceFirst(Regex("^the"), "The")
+        return Note("$name $why. Recording with ${phrase(cameraName(s).orEmpty())}.", NoteLevel.WARNING)
+    }
+    if (used != null && kind(used, all) == Kind.TELEPHOTO) {
+        return Note("A narrow view gives tracking little to hold on to.", NoteLevel.INFO)
+    }
+    return null
+}
+
+/**
+ * How the settings offer the cameras: the list; one row where there's nothing to choose (one
+ * camera, or none); or, without camera access, a note in place of the list, since a browser
+ * names its cameras only once it may use them.
+ */
+sealed interface CameraChoiceView {
+    data object List : CameraChoiceView
+
+    data class Only(val detail: String) : CameraChoiceView
+
+    data class NoAccess(val note: String) : CameraChoiceView
+}
+
+fun cameraChoice(s: AppState): CameraChoiceView {
+    if (s.permissions.camera == CameraAccess.DENIED) {
+        return CameraChoiceView.NoAccess("The cameras show here once the app may use the camera.")
+    }
+    val options = cameraOptions(s)
+    if (options.size > 1) return CameraChoiceView.List
+    val only = options.firstOrNull() ?: return CameraChoiceView.Only("None on this device")
+    return CameraChoiceView.Only("${only.name} · the only one")
+}
+
+/** What a screen reader says for a camera of the camera list. */
+fun cameraLabel(o: CameraOption): String =
+    "${o.name}, ${o.detail}${if (o.chosenButUnavailable) ", chosen, not available" else ""}"
+
 /** "About 1.4 GB per minute": what a minute takes at the rate in use. */
 fun perMinute(m: Measurements): String = "About ${formatSize(jsRound(m.dataRate * 60))} per minute"
 
 /** The note while a manual choice can't be used on this camera, else null. */
 fun frameRateNote(s: AppState): String? {
-    val chosen = unavailableChoice(s.settings.frameRate, s.measurements.camera.frameRates) ?: return null
+    val chosen = unavailableChoice(s.settings.frameRate, s.cameraRates()) ?: return null
     val used = s.frameRate() ?: return null
     return "$chosen fps isn't available on this camera. Recording at $used fps."
 }

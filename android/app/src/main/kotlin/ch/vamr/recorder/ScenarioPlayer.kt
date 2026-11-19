@@ -82,6 +82,7 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
             is Scenarios.Action.StorageFull -> dispatch(Event.StorageFull)
             is Scenarios.Action.Permissions -> dispatch(a.change)
             is Scenarios.Action.FrameRates -> dispatch(Event.FrameRatesChanged(a.frameRates))
+            is Scenarios.Action.Cameras -> dispatch(Event.CamerasChanged(a.cameras))
             is Scenarios.Action.Tap -> tap(a.target)
         }
     }
@@ -100,6 +101,7 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
             // camelCase in the scenarios, e.g. autoFrameRate → AUTO_FRAME_RATE.
             "toggle" -> dispatch(Event.ToggleSetting(Setting.valueOf(arg!!.replace(Regex("([A-Z])"), "_$1").uppercase())))
             "fps" -> dispatch(Event.PickFrameRate(arg!!.toInt()))
+            "camera" -> dispatch(Event.PickCamera(arg!!))
             "open" -> dispatch(Event.OpenPage(PageId.valueOf(arg!!.uppercase())))
             "select" -> s.recordings.getOrNull(arg!!.toInt())?.let { dispatch(Event.SelectRecording(it.id)) }
             "delete" -> s.page?.selected?.let { dispatch(Event.DeleteRecording(it)) }

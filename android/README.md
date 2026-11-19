@@ -96,8 +96,8 @@ uv run check-dataset 2026-11-13_14-32-05
 
 ## Known limits
 
-- The ultra-wide is used only where the phone lets apps use it; otherwise the
-  main camera, named on the status page.
+- A lens hidden behind a logical camera is offered only where the phone lets
+  apps use it on its own.
 - Recordings from before a reinstall are still on the phone, but Android
   doesn't let the reinstalled app list them (they belong to the old install).
   The file manager still sees them.
