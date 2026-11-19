@@ -148,7 +148,9 @@ jobs:
 
   merge:
     needs: ci
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.ci.result == 'success'
+    # always(): without a status function, GitHub adds success(), which is false when any job
+    # before CI was skipped, so pull requests that run only some parts never merged.
+    if: always() && github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.ci.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write # to merge
