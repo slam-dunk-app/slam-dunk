@@ -10,3 +10,6 @@ result
 
 # Downloaded or converted sample datasets
 datasets/
+
+# Saved backend runs (scripts/run_demo.sh --record)
+runs/

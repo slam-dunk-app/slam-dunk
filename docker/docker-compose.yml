@@ -5,18 +5,24 @@ services:
       dockerfile: docker/Dockerfile
     image: vamr-ros2-backend:humble
     container_name: vamr_backend
+    # Run as the calling user, so that recorded runs belong to them.
+    user: "${VAMR_UID:-0}:${VAMR_GID:-0}"
     ports:
       - "8765:8765"
     volumes:
       - "${VAMR_DATASET_DIR:-../datasets}:/datasets:ro"
+      - "${VAMR_OUTPUT_DIR:-../runs}:/output"
     environment:
-      - DATASET_PATH=${DATASET_PATH:-/datasets/sample}
-      - PLAYBACK_RATE=${PLAYBACK_RATE:-1.0}
-      - LOOP_DATASET=${LOOP_DATASET:-false}
-    command: >
-      bash -c "
-        ros2 launch vamr_openvins demo.launch.py
-          dataset_dir:=${DATASET_PATH:-/datasets/sample}
-          rate:=${PLAYBACK_RATE:-1.0}
-          loop:=${LOOP_DATASET:-false}
-      "
+      # ROS 2 nodes on one host discover each other; give parallel stacks distinct ids.
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
+      - HOME=/tmp
+    command:
+      - ros2
+      - launch
+      - vamr_openvins
+      - demo.launch.py
+      - dataset_dir:=${DATASET_PATH:-/datasets/sample}
+      - rate:=${PLAYBACK_RATE:-1.0}
+      - loop:=${LOOP_DATASET:-false}
+      - record:=${RECORD_PATH:-}
+      - exit_at_end:=${EXIT_AT_END:-false}

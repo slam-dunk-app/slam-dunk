@@ -4,16 +4,48 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-if [ "$#" -lt 1 ]; then
-  echo "Usage: $0 <path-to-vamr-dataset> [playback-rate]"
-  echo ""
-  echo "Example:"
-  echo "  $0 ./datasets/2026-11-13_14-32-05 1.0"
+usage() {
+  cat <<USAGE
+Usage: $0 <path-to-vamr-dataset> [playback-rate] [--record [<output-dir>]]
+
+Replays the dataset through OpenVINS and serves the result to Lichtblick or
+Foxglove on ws://localhost:8765.
+
+  playback-rate   speed multiplier, default 1.0 (use e.g. 0.5 if the computer
+                  can't keep up in real time)
+  --record        save the output topics (/slam/pose, /slam/landmarks, ...) to
+                  an MCAP bag in <output-dir> (default: ./runs), and stop once
+                  the recording has been played
+
+Set ROS_DOMAIN_ID to run several stacks on one host without crosstalk.
+
+Example:
+  $0 ./datasets/2026-11-13_14-32-05 --record
+USAGE
+}
+
+DATASET_ARG=""
+PLAYBACK_RATE="1.0"
+RECORD=false
+OUTPUT_DIR="${REPO_ROOT}/runs"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --record)
+      RECORD=true
+      if [ "$#" -gt 1 ] && [ "${2#-}" = "$2" ]; then OUTPUT_DIR="$2"; shift; fi ;;
+    *)
+      if [ -z "${DATASET_ARG}" ]; then DATASET_ARG="$1"; else PLAYBACK_RATE="$1"; fi ;;
+  esac
+  shift
+done
+
+if [ -z "${DATASET_ARG}" ]; then
+  usage
   exit 1
 fi
 
-DATASET_HOST_PATH="$(cd "$1" && pwd)"
-PLAYBACK_RATE="${2:-1.0}"
+DATASET_HOST_PATH="$(cd "${DATASET_ARG}" && pwd)"
 
 if [ ! -f "${DATASET_HOST_PATH}/recording.yaml" ]; then
   echo "Error: '${DATASET_HOST_PATH}/recording.yaml' not found."
@@ -42,13 +74,32 @@ DATASET_NAME="$(basename "${DATASET_HOST_PATH}")"
 export VAMR_DATASET_DIR="${DATASET_PARENT}"
 export DATASET_PATH="/datasets/${DATASET_NAME}"
 export PLAYBACK_RATE
+# Run the container as the calling user, so that recorded runs belong to them.
+# Rootless Docker already maps the container's root to the calling user.
+if docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q rootless; then
+  export VAMR_UID=0 VAMR_GID=0
+else
+  export VAMR_UID="$(id -u)" VAMR_GID="$(id -g)"
+fi
+export RECORD_PATH=""
+export EXIT_AT_END=false
+if [ "${RECORD}" = true ]; then
+  mkdir -p "${OUTPUT_DIR}"
+  RUN_NAME="${DATASET_NAME}_$(date +%Y-%m-%d_%H-%M-%S)"
+  export VAMR_OUTPUT_DIR="$(cd "${OUTPUT_DIR}" && pwd)"
+  export RECORD_PATH="/output/${RUN_NAME}"
+  export EXIT_AT_END=true
+fi
 
 echo "============================================================"
 echo " VAMR Backend Demo (Dataset Player + OpenVINS + Lichtblick)"
 echo " Dataset : ${DATASET_HOST_PATH}"
 echo " Rate    : ${PLAYBACK_RATE}x"
+if [ "${RECORD}" = true ]; then
+  echo " Output  : ${VAMR_OUTPUT_DIR}/${RUN_NAME}"
+fi
 echo " Viewer  : Open https://app.lichtblick.dev (or Foxglove)"
 echo "           Connect -> Foxglove WebSocket -> ws://localhost:8765"
 echo "============================================================"
 
-docker compose -f "${REPO_ROOT}/docker/docker-compose.yml" up --build
+docker compose -f "${REPO_ROOT}/docker/docker-compose.yml" up --build --abort-on-container-exit
