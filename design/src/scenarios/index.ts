@@ -17,6 +17,7 @@ import type {
   Thumbnail,
 } from "../core/state.ts";
 import type { Viewport } from "../core/layout.ts";
+import { started } from "../core/state.ts";
 import {
   isFrameRate,
   rateInUse,
@@ -45,6 +46,29 @@ export interface StateSpec {
   /** The rates the camera can do. Default: the fixture's. */
   readonly frameRates?: readonly FrameRate[];
   readonly mainsHz?: MainsHz;
+  /** A device from `fixtures.profiles`: what its camera and IMU can do. */
+  readonly profile?: string;
+  /** The web version (absent: a native app). */
+  readonly web?: WebSpec;
+}
+
+export interface WebSpec {
+  /** The first start in this browser: the first-time card shows. Default false. */
+  readonly firstStart?: boolean;
+  /** What the user can do to get persistent storage. Default none. */
+  readonly keepFix?: "allow" | "install";
+  readonly unsupported?: "safari" | "webkit";
+  /** How many of the newest sample recordings aren't downloaded yet. Default 0. */
+  readonly notDownloaded?: number;
+}
+
+/** A device's differences from the fixture's measurements. */
+export interface Profile {
+  readonly camera?: Partial<Measurements["camera"]>;
+  readonly imu?: Partial<Measurements["imu"]>;
+  readonly gps?: Measurements["gps"];
+  readonly freeBytes?: number;
+  readonly storageKept?: boolean;
 }
 
 /** Tap targets: the drops, the close button, and controls on the pages. */
@@ -54,10 +78,11 @@ export type TapTarget =
   | "close"
   | "dismiss"
   | "share"
+  | "download"
   | "delete"
   | "folder"
   | "undo"
-  | `fix:${"camera" | "imu" | "gps"}`
+  | `fix:${"camera" | "imu" | "gps" | "persistence"}`
   | `open:${PageId}`
   | `toggle:${"imu" | "gps" | "autoFrameRate"}`
   | `fps:${FrameRate}`
@@ -104,6 +129,7 @@ export interface Scenarios {
   readonly now: string;
   readonly fixtures: {
     readonly measurements: Measurements;
+    readonly profiles: Readonly<Record<string, Profile>>;
     readonly recordings: readonly RecordingFixture[];
   };
   readonly stills: readonly Still[];
@@ -128,7 +154,7 @@ export const DEFAULT_FEED = "bright";
  */
 export function initialState(s: Scenarios, spec: StateSpec, now: number): AppState {
   const wall = Date.parse(s.now);
-  const fixture = s.fixtures.measurements;
+  const fixture = withProfile(s.fixtures.measurements, s, spec.profile);
   const frameRate = spec.frameRate ?? "auto";
   const frameRates = spec.frameRates ?? fixture.camera.frameRates;
   const mainsHz = spec.mainsHz ?? fixture.mainsHz;
@@ -141,6 +167,7 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
     dataRate: Math.round((fixture.dataRate * fps) / fixture.camera.fps),
     mainsHz,
   };
+  const web = spec.web;
   const recordings: Recording[] =
     spec.recordings === "none"
       ? []
@@ -150,30 +177,54 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
           durationMs: r.durationS * 1000,
           sizeBytes: Math.round(r.durationS * m.dataRate),
           thumbnail: r.thumbnail,
+          ...(web ? { downloaded: i >= (web.notDownloaded ?? 0) } : {}),
         }));
   const selected = spec.selected === undefined ? null : (recordings[spec.selected]?.id ?? null);
-  return {
-    permissions: {
-      camera: spec.camera ?? "granted",
-      motion: spec.motion ?? "granted",
-      location: spec.location ?? "granted",
+  return started(
+    {
+      permissions: {
+        camera: spec.camera ?? "granted",
+        motion: spec.motion ?? "granted",
+        location: spec.location ?? "granted",
+      },
+      settings: { imu: spec.imu ?? true, gps: spec.gps ?? true, frameRate },
+      measurements: m,
+      recordings,
+      recording:
+        spec.recordingFor === undefined
+          ? null
+          : {
+              startedAt: now - spec.recordingFor * 1000,
+              startedWall: wall - spec.recordingFor * 1000,
+              // The free storage given in the fixtures is what's left now.
+              startFree: m.freeBytes + Math.round(spec.recordingFor * m.dataRate),
+            },
+      page: spec.page ? { id: spec.page, phase: "open", since: now - SETTLE, selected } : null,
+      card: null,
+      deleted: null,
+      nextId: 1,
+      web: web
+        ? {
+            introDismissed: !web.firstStart,
+            keepFix: web.keepFix ?? null,
+            unsupported: web.unsupported ?? null,
+          }
+        : null,
     },
-    settings: { imu: spec.imu ?? true, gps: spec.gps ?? true, frameRate },
-    measurements: m,
-    recordings,
-    recording:
-      spec.recordingFor === undefined
-        ? null
-        : {
-            startedAt: now - spec.recordingFor * 1000,
-            startedWall: wall - spec.recordingFor * 1000,
-            // The free storage given in the fixtures is what's left now.
-            startFree: m.freeBytes + Math.round(spec.recordingFor * m.dataRate),
-          },
-    page: spec.page ? { id: spec.page, phase: "open", since: now - SETTLE, selected } : null,
-    card: null,
-    deleted: null,
-    nextId: 1,
+    now,
+  );
+}
+
+function withProfile(base: Measurements, s: Scenarios, name: string | undefined): Measurements {
+  if (name === undefined) return base;
+  const p = s.fixtures.profiles[name] ?? fail(`profile ${name}`, "no such profile");
+  return {
+    ...base,
+    camera: { ...base.camera, ...p.camera },
+    imu: { ...base.imu, ...p.imu },
+    gps: p.gps ?? base.gps,
+    freeBytes: p.freeBytes ?? base.freeBytes,
+    storageKept: p.storageKept ?? base.storageKept,
   };
 }
 
@@ -211,6 +262,9 @@ export function validateScenarios(s: Scenarios): Scenarios {
   rates("fixtures", { frameRates: s.fixtures.measurements.camera.frameRates });
   for (const still of s.stills) {
     unique("still", still.name);
+    if (still.state.profile !== undefined && !(still.state.profile in s.fixtures.profiles)) {
+      fail(`still ${still.name}`, `no profile ${still.state.profile}`);
+    }
     rates(`still ${still.name}`, still.state);
     actions(`still ${still.name}`, still.actions ?? [], still.at ?? SETTLE);
   }
@@ -223,4 +277,4 @@ export function validateScenarios(s: Scenarios): Scenarios {
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|delete|folder|undo|fix:(camera|imu|gps)|open:settings|toggle:(imu|gps|autoFrameRate)|fps:(10|25|30|50|60)|select:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(imu|gps|autoFrameRate)|fps:(10|25|30|50|60)|select:\d+)$/;

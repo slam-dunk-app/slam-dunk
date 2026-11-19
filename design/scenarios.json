@@ -15,13 +15,67 @@
         "fps": 30,
         "frameRates": [10, 25, 30, 50, 60],
         "focusLocked": true,
-        "stabilisationOff": true
+        "stabilisationOff": true,
+        "manualExposure": true,
+        "focus": "locked",
+        "stabilisation": "off",
+        "frameTiming": "exposure",
+        "readoutMs": 12.4
       },
-      "imu": { "available": true, "rateHz": 200, "onCameraClock": true },
+      "imu": {
+        "available": true,
+        "rateHz": 200,
+        "onCameraClock": true,
+        "raw": true,
+        "rounded": false,
+        "sampleTiming": "sample"
+      },
       "gps": { "accuracyM": 4, "intervalS": 1 },
       "freeBytes": 23000000000,
+      "storageKept": true,
       "dataRate": 14000000,
       "mainsHz": 50
+    },
+    "profiles": {
+      "stabilised-lens": {
+        "camera": { "stabilisation": "on" }
+      },
+      "chrome-android": {
+        "camera": {
+          "lens": "Back camera",
+          "frameRates": [10, 25, 30],
+          "stabilisation": "unknown",
+          "readoutMs": null
+        },
+        "imu": { "rateHz": 60, "raw": false, "rounded": true }
+      },
+      "firefox-android": {
+        "camera": {
+          "lens": "Back camera",
+          "frameRates": [10, 25, 30],
+          "manualExposure": false,
+          "focus": "unknown",
+          "stabilisation": "unknown",
+          "frameTiming": "arrival",
+          "readoutMs": null
+        },
+        "imu": { "rateHz": 10, "raw": false, "sampleTiming": "arrival" },
+        "storageKept": false
+      },
+      "laptop": {
+        "camera": {
+          "lens": "Webcam",
+          "frameRates": [10, 25, 30],
+          "manualExposure": false,
+          "focus": "unknown",
+          "stabilisation": "unknown",
+          "frameTiming": "arrival",
+          "readoutMs": null
+        },
+        "imu": { "available": false, "rateHz": 0, "onCameraClock": false },
+        "gps": { "accuracyM": 40, "intervalS": 1 },
+        "freeBytes": 120000000000
+      }
     },
     "recordings": [
       {
@@ -112,6 +166,62 @@
       "name": "status-gps-off",
       "description": "Status page with GPS turned off.",
       "state": { "page": "status", "gps": false }
+    },
+    {
+      "name": "status-stabilised-lens",
+      "description": "A lens whose stabilisation can't be turned off: a cross under the camera, no warning.",
+      "state": { "page": "status", "profile": "stabilised-lens" }
+    },
+    {
+      "name": "web-intro",
+      "description": "Web, first start: the first-time card stays until Got it.",
+      "state": { "web": { "firstStart": true }, "profile": "chrome-android" }
+    },
+    {
+      "name": "web-status-chrome",
+      "description": "Web, Chrome on Android: manual exposure and focus, IMU capped and bias-corrected.",
+      "state": { "page": "status", "web": {}, "profile": "chrome-android" }
+    },
+    {
+      "name": "web-status-firefox",
+      "description": "Web, Firefox on Android: camera on automatic, storage the browser may clear (fixable: Allow).",
+      "state": {
+        "page": "status",
+        "web": { "keepFix": "allow" },
+        "profile": "firefox-android"
+      }
+    },
+    {
+      "name": "web-status-laptop",
+      "description": "Web, a laptop's webcam: no motion sensors, camera only, without a warning.",
+      "state": { "page": "status", "web": {}, "profile": "laptop" }
+    },
+    {
+      "name": "web-download-card",
+      "description": "Web, storage the browser may clear: stopping a recording offers its download.",
+      "state": { "web": {}, "profile": "firefox-android", "recordingFor": 42 },
+      "actions": [{ "at": 100, "event": "tap", "target": "shutter" }],
+      "at": 1500
+    },
+    {
+      "name": "web-recordings",
+      "description": "Web, recordings page: Download and Delete; the newest isn't downloaded yet.",
+      "state": {
+        "page": "recordings",
+        "selected": 0,
+        "web": { "notDownloaded": 1 },
+        "profile": "chrome-android"
+      }
+    },
+    {
+      "name": "web-safari",
+      "description": "Web, Safari on a computer: not supported yet, nothing of the app around it.",
+      "state": { "web": { "unsupported": "safari" } }
+    },
+    {
+      "name": "web-ios",
+      "description": "Web, any browser on iPhone or iPad (all WebKit): not supported yet.",
+      "state": { "web": { "unsupported": "webkit" } }
     },
     { "name": "settings", "description": "Settings page.", "state": { "page": "settings" } },
     {

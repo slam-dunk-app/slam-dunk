@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  capabilities,
   feedMessage,
   formatDuration,
   formatMinutes,
@@ -7,8 +8,10 @@ import {
   formatTimer,
   formatWhen,
   issues,
+  overall,
   recordingsSummary,
   rows,
+  unsupportedMessage,
 } from "./content.ts";
 import type { AppState } from "./state.ts";
 import { scenarios, state } from "./test-support.ts";
@@ -41,20 +44,17 @@ describe("status rows", () => {
       ...s,
       measurements: {
         ...s.measurements,
-        imu: { available: true, rateHz: 200, onCameraClock: false },
+        imu: { ...s.measurements.imu, onCameraClock: false },
       },
     };
+    // Nothing the user can do: a limitation, said in the row, not a warning.
     expect(rows(unsynced)[1]).toMatchObject({
-      state: "warning",
+      state: "info",
       word: "Can't sync",
       detail: "Camera only",
     });
-    expect(issues(unsynced)[0]).toMatchObject({
-      id: "imu",
-      level: "warning",
-      detail: "Recording camera only.",
-      action: null,
-    });
+    expect(issues(unsynced)).toEqual([]);
+    expect(capabilities(unsynced).imu).toEqual([]);
   });
 });
 
@@ -64,16 +64,20 @@ describe("platform limits", () => {
     return { ...s, measurements: { ...s.measurements, ...m } };
   };
 
-  it("warn when the lens keeps its stabilisation on", () => {
-    const s = measured({ camera: { ...state().measurements.camera, stabilisationOff: false } });
-    expect(rows(s)[0]).toMatchObject({ state: "warning", word: "Stabilised" });
-    expect(issues(s)[0]).toMatchObject({ id: "camera", level: "warning", action: null });
+  it("show a lens that keeps its stabilisation on as a limitation, not a warning", () => {
+    const s = measured({ camera: { ...state().measurements.camera, stabilisation: "on" } });
+    expect(rows(s)[0]).toMatchObject({ state: "healthy", word: "Healthy" });
+    expect(issues(s)).toEqual([]);
+    expect(capabilities(s).camera.find((c) => c.id === "stabilisation")).toMatchObject({
+      has: "no",
+      value: "Always on",
+    });
   });
 
-  it("record camera only on a phone without motion sensors", () => {
-    const s = measured({ imu: { available: false, rateHz: 0, onCameraClock: false } });
-    expect(rows(s)[1]).toMatchObject({ state: "warning", word: "Missing", detail: "Camera only" });
-    expect(issues(s).map((i) => i.title)).toEqual(["No motion sensors"]);
+  it("record camera only on a device without motion sensors, without a warning", () => {
+    const s = measured({ imu: { ...state().measurements.imu, available: false } });
+    expect(rows(s)[1]).toMatchObject({ state: "info", word: "None", detail: "Camera only" });
+    expect(issues(s)).toEqual([]);
   });
 
   it("tell location turned off apart from no permission", () => {
@@ -152,5 +156,91 @@ describe("formatting", () => {
   it("sums up the recordings", () => {
     expect(recordingsSummary(state().recordings)).toBe("5 recordings · 10.9 GB");
     expect(recordingsSummary([])).toBe("");
+  });
+});
+
+describe("capabilities", () => {
+  const lines = (s: AppState) =>
+    Object.fromEntries(
+      Object.entries(capabilities(s)).map(([k, v]) => [k, v.map((c) => [c.name, c.has, c.value])]),
+    );
+
+  it("are all there on a good phone, with no storage line outside the web", () => {
+    expect(lines(state())).toEqual({
+      camera: [
+        ["Manual exposure", "yes", "Set by the app"],
+        ["Focus locked", "yes", "At infinity"],
+        ["Stabilisation off", "yes", "Off"],
+        ["Frame timing", "yes", "Start of exposure"],
+        ["Rolling-shutter readout", "yes", "12.4 ms"],
+      ],
+      imu: [
+        ["Raw sensors", "yes", "Uncalibrated"],
+        ["Sample timing", "yes", "Per sample"],
+      ],
+      gps: [],
+      storage: [],
+    });
+  });
+
+  it("say what a browser can't do, with a question mark where it can't tell", () => {
+    expect(lines(state({ web: {}, profile: "firefox-android" }))).toEqual({
+      camera: [
+        ["Manual exposure", "no", "Automatic"],
+        ["Focus locked", "unknown", "Can't be controlled"],
+        ["Stabilisation off", "unknown", "May be on"],
+        ["Frame timing", "no", "Arrival time"],
+        ["Rolling-shutter readout", "no", "Not reported"],
+      ],
+      imu: [
+        ["Raw sensors", "no", "Bias-corrected"],
+        ["Sample timing", "no", "Arrival time"],
+      ],
+      gps: [],
+      storage: [["Kept until downloaded", "no", "Browser may clear it"]],
+    });
+  });
+
+  it("say when the browser rounds the IMU's values", () => {
+    const imu = capabilities(state({ web: {}, profile: "chrome-android" })).imu;
+    expect(imu[0]?.value).toBe("Bias-corrected, rounded");
+  });
+
+  it("are only there for what is recorded", () => {
+    expect(capabilities(state({ camera: "denied" })).camera).toEqual([]);
+    expect(capabilities(state({ imu: false })).imu).toEqual([]);
+    expect(capabilities(state({ motion: "denied" })).imu).toEqual([]);
+  });
+
+  it("never make the status amber on their own", () => {
+    for (const profile of ["chrome-android", "laptop", "stabilised-lens"]) {
+      expect(overall(state({ web: {}, profile }))).toBe("ok");
+    }
+  });
+});
+
+describe("storage the browser may clear", () => {
+  it("is a warning only where the user can do something about it", () => {
+    const fixable = state({ web: { keepFix: "allow" }, profile: "firefox-android" });
+    expect(issues(fixable)).toMatchObject([
+      { id: "persistence", level: "warning", action: "Allow" },
+    ]);
+    const install = state({ web: { keepFix: "install" }, profile: "firefox-android" });
+    expect(issues(install)[0]?.action).toBe("Install");
+    expect(issues(state({ web: {}, profile: "firefox-android" }))).toEqual([]);
+  });
+});
+
+describe("unsupported browsers", () => {
+  it("name Safari's alternatives on a computer, but not on iPhone and iPad", () => {
+    expect(unsupportedMessage(state({ web: { unsupported: "safari" } }))).toMatchObject({
+      title: "Safari isn't supported yet",
+      action: "Copy link",
+    });
+    expect(unsupportedMessage(state({ web: { unsupported: "webkit" } }))).toMatchObject({
+      title: "This browser isn't supported yet",
+      action: null,
+    });
+    expect(unsupportedMessage(state())).toBeNull();
   });
 });

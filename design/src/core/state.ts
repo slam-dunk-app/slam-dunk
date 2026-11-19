@@ -7,7 +7,7 @@
  * in state.test.ts are the ones they should port.
  */
 
-import { issues, storageFull } from "./content.ts";
+import { issues, storageFull, TEXT } from "./content.ts";
 import { rateInUse, type FrameRate, type FrameRateSetting, type MainsHz } from "./frame-rate.ts";
 
 export type PageId = "status" | "recordings" | "settings";
@@ -52,6 +52,8 @@ export interface Thumbnail {
 
 export interface Recording {
   readonly id: string;
+  /** On the web: the zip has been downloaded at least once. Undefined in the native apps. */
+  readonly downloaded?: boolean;
   /** Wall-clock start, ms since the epoch. */
   readonly startedAt: number;
   readonly durationMs: number;
@@ -69,9 +71,16 @@ export interface Measurements {
     readonly fps: number;
     /** The rates this camera can do, as reported and checked (behaviour.md, "Frame rate"). */
     readonly frameRates: readonly FrameRate[];
-    readonly focusLocked: boolean;
-    /** False if the phone can't turn the lens's optical stabilisation off. */
-    readonly stabilisationOff: boolean;
+    /** The app sets exposure time and ISO itself (behaviour.md, "Capabilities"). */
+    readonly manualExposure: boolean;
+    /** Locked at infinity, a lens without focus, automatic, or not known (not controllable). */
+    readonly focus: "locked" | "fixed" | "automatic" | "unknown";
+    /** "unknown" where the platform can't say, as in browsers. */
+    readonly stabilisation: "off" | "on" | "unknown";
+    /** What a frame's timestamp marks: the start of its exposure, or when it arrived. */
+    readonly frameTiming: "exposure" | "arrival";
+    /** The rolling shutter's readout time in ms, null if the camera doesn't report it. */
+    readonly readoutMs: number | null;
   };
   /**
    * `onCameraClock`: the IMU's timestamps are on the camera's clock, or the recorder can convert
@@ -82,10 +91,21 @@ export interface Measurements {
     readonly available: boolean;
     readonly rateHz: number;
     readonly onCameraClock: boolean;
+    /** Uncalibrated (raw) sensors, not the platform's bias-corrected ones. */
+    readonly raw: boolean;
+    /** The values come rounded (browsers round them to 0.1). */
+    readonly rounded: boolean;
+    /** Each sample carries its own timestamp, or only when it arrived. */
+    readonly sampleTiming: "sample" | "arrival";
   };
   /** `accuracyM` is null until the first fix. */
   readonly gps: { readonly accuracyM: number | null; readonly intervalS: number };
   readonly freeBytes: number;
+  /**
+   * The browser keeps the stored recordings until they're deleted (persistent storage). Always
+   * true in the native apps.
+   */
+  readonly storageKept: boolean;
   /** Bytes written per second of recording, at the rate in use. */
   readonly dataRate: number;
   /** The local power grid, guessed from the country. Never shown. */
@@ -99,6 +119,26 @@ export interface Card {
   readonly shownAt: number;
   /** Errors stay until dismissed; warnings go after a while. */
   readonly sticky: boolean;
+  /**
+   * A card with a button in place of the cross: "intro" is the web's first-time card (Got it),
+   * "download" offers the recording that just stopped (Download).
+   */
+  readonly kind?: "intro" | "download";
+  /** The recording a "download" card offers. */
+  readonly recordingId?: string;
+}
+
+/** What only the web version has. Null in the native apps. */
+export interface Web {
+  /** The first-time card was dismissed with Got it, in this browser. Remembered. */
+  readonly introDismissed: boolean;
+  /**
+   * What the user can do to get persistent storage: allow it when the browser asks (Firefox),
+   * install the page as an app (Chrome), or nothing.
+   */
+  readonly keepFix: "allow" | "install" | null;
+  /** Safari on a computer, or any browser on iPhone and iPad (all WebKit): not supported yet. */
+  readonly unsupported: "safari" | "webkit" | null;
 }
 
 export interface Page {
@@ -138,6 +178,7 @@ export interface AppState {
    */
   readonly deleted: Deleted | null;
   readonly nextId: number;
+  readonly web: Web | null;
 }
 
 export type AppEvent =
@@ -150,6 +191,10 @@ export type AppEvent =
   | { readonly type: "back" }
   /** The fix on a pinned problem or on the camera message: Allow, Grant access, Retry. */
   | { readonly type: "requestAccess"; readonly sensor: Sensor }
+  /** The fix for storage the browser may clear: Allow (its prompt) or Install. */
+  | { readonly type: "keepStorage" }
+  /** Download on a recording, or on the card after a recording stops (web). */
+  | { readonly type: "downloadRecording"; readonly id: string }
   | { readonly type: "toggleSetting"; readonly setting: Toggle }
   /** Tap on a rate of the frame rate control: a manual choice. */
   | { readonly type: "pickFrameRate"; readonly rate: FrameRate }
@@ -191,6 +236,7 @@ export interface Timing {
 export const pageOpen = (s: AppState): boolean => s.page?.phase === "open";
 
 export const canRecord = (s: AppState): boolean =>
+  !s.web?.unsupported &&
   s.permissions.camera === "granted" &&
   (s.recording !== null || (!storageFull(s.measurements) && cameraUsable(s.measurements)));
 
@@ -240,7 +286,7 @@ function announce(before: AppState, after: AppState, ctx: Context): AppState {
   const fresh = issues(after).find((i) => !known.has(key(i)) && i.card);
   // Errors stay until dismissed; warnings go on their own.
   return fresh?.card
-    ? withCard(after, fresh.level, fresh.card, ctx, fresh.level === "error")
+    ? withCard(after, fresh.level, fresh.card, ctx.now, fresh.level === "error")
     : after;
 }
 
@@ -280,6 +326,21 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
               startFree: s.measurements.freeBytes,
             },
           };
+
+    case "keepStorage":
+      // The mock is granted at once. The browser may say no, and then nothing changes.
+      return s.measurements.storageKept
+        ? s
+        : { ...s, measurements: { ...s.measurements, storageKept: true } };
+
+    case "downloadRecording": {
+      if (!s.recordings.some((r) => r.id === e.id)) return s;
+      return {
+        ...s,
+        recordings: s.recordings.map((r) => (r.id === e.id ? { ...r, downloaded: true } : r)),
+        card: s.card?.kind === "download" && s.card.recordingId === e.id ? null : s.card,
+      };
+    }
 
     case "requestAccess": {
       // The mock grants at once. The apps ask the system and report back with permissionsChanged.
@@ -344,7 +405,11 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
     }
 
     case "dismissCard":
-      return s.card ? { ...s, card: null } : s;
+      if (!s.card) return s;
+      // Got it on the first-time card is remembered; opening a page only puts it away for now.
+      return s.card.kind === "intro" && s.web
+        ? { ...s, card: null, web: { ...s.web, introDismissed: true } }
+        : { ...s, card: null };
 
     case "permissionsChanged": {
       const next: AppState = { ...s, permissions: { ...s.permissions, ...e.permissions } };
@@ -450,25 +515,43 @@ function stopRecording(
   const next: AppState = {
     ...s,
     recording: null,
-    recordings: [recording, ...s.recordings],
+    recordings: [s.web ? { ...recording, downloaded: false } : recording, ...s.recordings],
     measurements: { ...m, freeBytes: filledByOthers ? 0 : r.startFree - sizeBytes },
     nextId: s.nextId + 1,
   };
-  if (!reason) return next;
+  if (!reason) {
+    // The browser may clear it: offer the download at once (behaviour.md, "On the web").
+    return s.web && !m.storageKept
+      ? withCard(next, "warning", TEXT.downloadCard, ctx.now, false, {
+          kind: "download",
+          recordingId: recording.id,
+        })
+      : next;
+  }
   const saved = `${reason} ${Math.round(durationMs / 1000)} s saved.`;
-  return withCard(next, "error", saved, ctx, true);
+  return withCard(next, "error", saved, ctx.now, true);
+}
+
+/**
+ * The state the app starts in on the web: the first-time card until it was dismissed once. The
+ * native apps start without a card.
+ */
+export function started(s: AppState, now: number): AppState {
+  if (!s.web || s.web.introDismissed || s.web.unsupported) return s;
+  return withCard(s, "warning", TEXT.introCard, now, true, { kind: "intro" });
 }
 
 function withCard(
   s: AppState,
   level: Level,
   text: string,
-  ctx: Context,
+  now: number,
   sticky: boolean,
+  extra: Pick<Card, "kind" | "recordingId"> = {},
 ): AppState {
   return {
     ...s,
-    card: { id: s.nextId, level, text, shownAt: ctx.now, sticky },
+    card: { id: s.nextId, level, text, shownAt: now, sticky, ...extra },
     nextId: s.nextId + 1,
   };
 }

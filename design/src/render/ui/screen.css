@@ -220,6 +220,17 @@
   font: var(--font-feed-message-action);
 }
 
+/* A browser the app doesn't run in: only its message, nothing of the app around it. */
+.unsupported {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: linear-gradient(
+    var(--color-feed-unavailable-top),
+    var(--color-feed-unavailable-bottom)
+  );
+}
+
 /* ---------- Card: solid, never glass ---------- */
 
 .card {
@@ -242,6 +253,10 @@
 .card-text {
   flex: 1;
   min-width: 0;
+}
+
+.card .action {
+  flex-shrink: 0;
 }
 
 .screen .card-dismiss {
@@ -345,6 +360,44 @@
 
 .row-text b {
   font: var(--font-row-title);
+}
+
+/* Capability lines under a status row, in its text column. */
+.capabilities {
+  padding: 0 0 var(--space-page-capabilities-bottom)
+    calc(var(--size-row-icon-column) + var(--space-page-row-gap));
+}
+
+.capability {
+  display: flex;
+  align-items: center;
+  gap: var(--space-page-capability-gap);
+  min-height: var(--size-capability-height);
+  font: var(--font-detail);
+  color: var(--color-text-tertiary);
+}
+
+.capability-symbol {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.capability-yes .capability-symbol {
+  color: var(--color-healthy);
+}
+
+.capability-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.capability-yes .capability-name {
+  color: var(--color-text-secondary);
+}
+
+.capability-value {
+  white-space: nowrap;
 }
 
 .mark {
