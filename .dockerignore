@@ -2,9 +2,10 @@
 .venv
 .direnv
 .pytest_cache
-__pycache__
+**/__pycache__
 android
 datasets
 design
 importers
 node_modules
+runs

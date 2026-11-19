@@ -24,8 +24,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Build OpenVINS (ov_core, ov_init, ov_msckf) in /opt/ov_ws
 # Limit parallelism to avoid OOM on laptop Docker VMs (especially macOS arm64).
+# Pinned, since the generated config depends on how this version reads it.
+ARG OPENVINS_COMMIT=69488123ed9362dd44b6f28e7f4680abbff1442b
 WORKDIR /opt/ov_ws/src
-RUN git clone --depth 1 https://github.com/rpng/open_vins.git
+RUN git init -q open_vins && \
+    git -C open_vins fetch -q --depth 1 https://github.com/rpng/open_vins.git ${OPENVINS_COMMIT} && \
+    git -C open_vins checkout -q FETCH_HEAD
 
 WORKDIR /opt/ov_ws
 RUN apt-get update && \
