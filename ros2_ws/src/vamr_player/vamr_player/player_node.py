@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 from typing import Any
 
@@ -29,6 +30,10 @@ class VamrPlayerNode(Node):
         # the bag has), i.e. once the backend is ready to receive them.
         self.declare_parameter("wait_for_topics", ["/camera/image_raw", "/imu/data_raw"])
         self.declare_parameter("wait_timeout_s", 60.0)
+        # If the backend hasn't subscribed by then, it most likely failed to start.
+        # Playing anyway would only produce an empty run, so give up instead,
+        # unless this is set.
+        self.declare_parameter("play_without_backend", False)
         self.declare_parameter("post_handshake_delay_s", 1.0)
 
         dataset_dir = self.get_parameter("dataset_dir").get_parameter_value().string_value
@@ -45,6 +50,9 @@ class VamrPlayerNode(Node):
         )
         self.wait_timeout_s = (
             self.get_parameter("wait_timeout_s").get_parameter_value().double_value
+        )
+        self.play_without_backend = (
+            self.get_parameter("play_without_backend").get_parameter_value().bool_value
         )
         self.post_delay_s = (
             self.get_parameter("post_handshake_delay_s").get_parameter_value().double_value
@@ -113,9 +121,12 @@ class VamrPlayerNode(Node):
             rclpy.spin_once(self, timeout_sec=0.05)
             time.sleep(0.05)
 
-        self.get_logger().warn(
-            f"Backend didn't subscribe within {self.wait_timeout_s:.1f}s; starting playback anyway."
-        )
+        if not rclpy.ok():
+            raise KeyboardInterrupt
+        message = f"The backend didn't subscribe within {self.wait_timeout_s:.1f} s."
+        if not self.play_without_backend:
+            raise RuntimeError(message + " Not playing (set play_without_backend to play anyway).")
+        self.get_logger().warn(message + " Starting playback anyway.")
 
     def _publish_first_image(self, image_pub: Any) -> None:
         reader = self._open_reader()
@@ -155,6 +166,16 @@ class VamrPlayerNode(Node):
         """Replay all bag messages in timestamp order."""
         reader = self._open_reader()
         publishers = self._create_publishers(reader)
+        # A recording without camera images, or one whose recording.yaml describes
+        # an IMU that the bag doesn't have, can't be processed as described.
+        missing = [t for t in ["/camera/image_raw"] if t not in publishers]
+        if "imu" in self.info.recording and "/imu/data_raw" not in publishers:
+            missing.append("/imu/data_raw")
+        if missing:
+            raise RuntimeError(
+                f"The bag has no {' and no '.join(missing)} (or of an unknown type); "
+                "the recording is incomplete."
+            )
         self._wait_for_backend(publishers)
 
         while rclpy.ok():
@@ -199,16 +220,21 @@ class VamrPlayerNode(Node):
 def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = VamrPlayerNode()
+    code = 0
     try:
         node.play()
         # Keep node alive briefly so transient_local /recording/info stays latched if needed
         rclpy.spin_once(node, timeout_sec=0.5)
     except KeyboardInterrupt:
         pass
+    except RuntimeError as exc:
+        node.get_logger().error(str(exc))
+        code = 1
     finally:
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+    sys.exit(code)
 
 
 if __name__ == "__main__":
