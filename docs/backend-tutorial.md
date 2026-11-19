@@ -56,11 +56,17 @@ lost at the start. To run several stacks on one host, give each a different
 ./scripts/run_demo.sh ./datasets/shapes_translation --record [<output-dir>]
 ```
 
-records the output topics (`/slam/pose`, `/slam/landmarks`, `/slam/path`) and
-`/recording/info` to an MCAP bag in `<output-dir>/<dataset>_<date>/` (default
-`./runs/`), and stops a few seconds after playback ends. Open the bag in
-Lichtblick or Foxglove, or read it with `rosbags` or `rosbag2_py` to compare
-trajectories.
+saves the run in `<output-dir>/<dataset>_<date>/` (default `./runs/`):
+
+- `bag/`: the output topics (`/slam/pose`, `/slam/landmarks`, `/slam/path`)
+  and `/recording/info` as an MCAP bag. Open it in Lichtblick or Foxglove, or
+  read it with `rosbags` or `rosbag2_py` to compare trajectories.
+- `result.json`: whether OpenVINS processed the whole recording, e.g.
+  `{"ok": true, "message": "...", "poses": 956}`.
+
+It stops once OpenVINS has processed everything it was sent, and exits with an
+error if the recording is incomplete, the backend didn't start, OpenVINS never
+initialized, or OpenVINS couldn't keep up (then try a lower playback rate).
 
 ## 5. View in the browser
 

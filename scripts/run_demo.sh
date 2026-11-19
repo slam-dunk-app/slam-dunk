@@ -13,9 +13,10 @@ Foxglove on ws://localhost:8765.
 
   playback-rate   speed multiplier, default 1.0 (use e.g. 0.5 if the computer
                   can't keep up in real time)
-  --record        save the output topics (/slam/pose, /slam/landmarks, ...) to
-                  an MCAP bag in <output-dir> (default: ./runs), and stop once
-                  the recording has been played
+  --record        save the run in a new directory in <output-dir> (default:
+                  ./runs): the output topics (/slam/pose, /slam/landmarks, ...)
+                  as an MCAP bag in bag/, and result.json saying whether the
+                  backend processed the whole recording. Stops once it has.
 
 Set ROS_DOMAIN_ID to run several stacks on one host without crosstalk.
 
@@ -102,4 +103,15 @@ echo " Viewer  : Open https://app.lichtblick.dev (or Foxglove)"
 echo "           Connect -> Foxglove WebSocket -> ws://localhost:8765"
 echo "============================================================"
 
-docker compose -f "${REPO_ROOT}/docker/docker-compose.yml" up --build --abort-on-container-exit
+docker compose -f "${REPO_ROOT}/docker/docker-compose.yml" up --build --abort-on-container-exit --exit-code-from vamr_backend
+
+if [ "${RECORD}" = true ]; then
+  # The backend writes result.json when it has processed the whole recording
+  # (ros2 launch's exit code doesn't say whether it did).
+  RESULT="${VAMR_OUTPUT_DIR}/${RUN_NAME}/result.json"
+  if [ ! -f "${RESULT}" ]; then
+    echo "The run didn't finish (no ${RESULT}); see the log above."
+    exit 1
+  fi
+  python3 -c 'import json, sys; r = json.load(open(sys.argv[1])); print(r["message"]); sys.exit(0 if r["ok"] else 1)' "${RESULT}"
+fi

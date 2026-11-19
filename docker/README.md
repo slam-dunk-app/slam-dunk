@@ -19,8 +19,9 @@ dataset), see [`docs/backend-tutorial.md`](../docs/backend-tutorial.md).
 ./scripts/run_demo.sh /path/to/your/recording [playback-rate] [--record [<output-dir>]]
 ```
 
-`--record` saves the output topics to an MCAP bag (default `./runs/`) and stops
-when the recording has been played.
+`--record` saves the run (default `./runs/`): the output topics as an MCAP bag
+and `result.json` saying whether the backend processed the whole recording. It
+stops once the backend has, and exits with an error if it couldn't.
 
 The first run builds the ROS 2 Humble + OpenVINS container image (which takes a
 few minutes on first build and is cached afterward).

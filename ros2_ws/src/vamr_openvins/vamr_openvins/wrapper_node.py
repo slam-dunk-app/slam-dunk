@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +22,22 @@ from tf2_ros import TransformBroadcaster
 
 from vamr_openvins.config_gen import generate_openvins_configs
 from vamr_openvins.transforms import transform_imu_pose_to_camera
+
+# With exit_when_done: the input has ended and OpenVINS has published nothing for
+# this long, so it has processed everything it was sent.
+IDLE_S = 3.0
+# With exit_when_done: give up this long after the input ended if OpenVINS is
+# still publishing (it can't keep up and the output would be incomplete).
+MAX_DRAIN_S = 120.0
+
+
+class Done(Exception):
+    """Raised from a callback to stop spinning; carries the exit code and why."""
+
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
 
 
 class OpenVinsWrapperNode(Node):
@@ -40,6 +59,18 @@ class OpenVinsWrapperNode(Node):
         # Stamp of the latest pose, on the recording's clock. OpenVINS stamps its
         # point clouds and path with the wall clock; we restamp them with this.
         self._last_pose_stamp: Any = None
+        self._pose_count = 0
+
+        # Exit once the input has ended and OpenVINS has processed it, so that a
+        # recorded run is complete when the launch shuts down.
+        self.declare_parameter("exit_when_done", False)
+        # If set, where to write whether the run is complete (see write_result).
+        self.declare_parameter("result_file", "")
+        self._input_seen = False
+        self._input_end: float | None = None
+        self._last_output = time.monotonic()
+        if self.get_parameter("exit_when_done").get_parameter_value().bool_value:
+            self.create_timer(0.5, self._check_done)
 
         # Output publishers per docs/backend-interface.md
         self.pose_pub = self.create_publisher(PoseStamped, "/slam/pose", 50)
@@ -144,8 +175,32 @@ class OpenVinsWrapperNode(Node):
         if code is not None:
             self._ov_exit_reported = True
             self.get_logger().error(f"OpenVINS exited with code {code}.")
+            if self.get_parameter("exit_when_done").get_parameter_value().bool_value:
+                raise Done(1, f"OpenVINS crashed (exit code {code}).")
+
+    def _check_done(self) -> None:
+        now = time.monotonic()
+        if self.count_publishers("/camera/image_raw") > 0:
+            self._input_seen = True
+            return
+        if not self._input_seen:
+            return
+        if self._input_end is None:
+            self._input_end = now
+            self.get_logger().info("Input ended; waiting for OpenVINS to finish...")
+        if now - self._input_end >= IDLE_S and now - self._last_output >= IDLE_S:
+            if self._pose_count == 0:
+                raise Done(1, "OpenVINS never initialized, so there are no poses.")
+            raise Done(0, f"OpenVINS processed the whole recording ({self._pose_count} poses).")
+        if now - self._input_end >= MAX_DRAIN_S:
+            raise Done(
+                1,
+                f"OpenVINS was still busy {MAX_DRAIN_S:.0f} s after the recording ended, so "
+                "its output is incomplete. Try a lower playback rate.",
+            )
 
     def _on_ov_pose(self, msg: PoseWithCovarianceStamped) -> None:
+        self._last_output = time.monotonic()
         if self._t_imu_camera is None:
             return
 
@@ -164,6 +219,7 @@ class OpenVinsWrapperNode(Node):
         ):
             return  # the interface promises increasing stamps
         self._last_pose_stamp = stamp
+        self._pose_count += 1
 
         out = PoseStamped()
         out.header.stamp = stamp
@@ -185,6 +241,7 @@ class OpenVinsWrapperNode(Node):
         self.tf_broadcaster.sendTransform(tf)
 
     def _on_ov_points(self, msg: PointCloud2) -> None:
+        self._last_output = time.monotonic()
         if self._last_pose_stamp is None:
             return
         msg.header.stamp = self._last_pose_stamp
@@ -200,6 +257,21 @@ class OpenVinsWrapperNode(Node):
             pose.header.frame_id = "world"
         self.path_pub.publish(msg)
 
+    def write_result(self, ok: bool, message: str) -> None:
+        """Write whether the run is complete, for whoever started it.
+
+        ros2 launch exits with 0 even when a node fails, so its exit code can't
+        tell; a missing file means the run didn't finish.
+        """
+        path = self.get_parameter("result_file").get_parameter_value().string_value
+        if not path:
+            return
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(
+            json.dumps({"ok": ok, "message": message, "poses": self._pose_count}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
     def shutdown(self) -> None:
         if self._ov_proc is not None and self._ov_proc.poll() is None:
             self.get_logger().info("Terminating OpenVINS process...")
@@ -213,15 +285,24 @@ class OpenVinsWrapperNode(Node):
 def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = OpenVinsWrapperNode()
+    code = 0
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
         pass
+    except Done as done:
+        code = done.code
+        if code == 0:
+            node.get_logger().info(done.message)
+        else:
+            node.get_logger().error(done.message)
+        node.write_result(code == 0, done.message)
     finally:
         node.shutdown()
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+    sys.exit(code)
 
 
 if __name__ == "__main__":
