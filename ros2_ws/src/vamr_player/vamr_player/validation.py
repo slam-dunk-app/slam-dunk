@@ -48,6 +48,21 @@ def _find_schema_path() -> Path:
     )
 
 
+def _make_validator(schema: dict[str, Any]) -> Any:
+    """Return a validator for the recording schema that works with old jsonschema too.
+
+    The schema is draft 2020-12 with a relative ``$id``. ROS 2 Humble (Ubuntu 22.04)
+    ships jsonschema 3.2, which has no 2020-12 validator and resolves the local
+    ``$ref``s against that relative ``$id`` into a URL it can't fetch. The schema
+    only uses keywords that draft 7 has as well, so there we validate it as draft 7
+    with the ``$id`` removed, which makes ``#/$defs/...`` resolve within the document.
+    """
+    if hasattr(jsonschema, "Draft202012Validator"):
+        return jsonschema.Draft202012Validator(schema)
+    schema = {k: v for k, v in schema.items() if k not in ("$id", "$schema")}
+    return jsonschema.Draft7Validator(schema)
+
+
 def load_and_validate_dataset(dataset_dir: str | Path) -> DatasetInfo:
     """Validate a VAMR dataset directory and collect diagnostic warnings."""
     root = Path(dataset_dir).expanduser().resolve()
@@ -72,7 +87,7 @@ def load_and_validate_dataset(dataset_dir: str | Path) -> DatasetInfo:
         raise ValueError(f"recording.yaml must parse to a YAML mapping: {rec_path}")
 
     schema = json.loads(_find_schema_path().read_text(encoding="utf-8"))
-    jsonschema.validate(instance=parsed, schema=schema)
+    _make_validator(schema).validate(parsed)
 
     warnings: list[str] = []
     if "imu" not in parsed:

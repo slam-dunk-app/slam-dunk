@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import jsonschema
 import pytest
 
 from vamr_player.validation import load_and_validate_dataset
@@ -46,4 +47,18 @@ def test_missing_mcap_raises(tmp_path: Path) -> None:
     )
     ds = _make_fake_dataset(tmp_path, minimal_yaml, with_mcap=False)
     with pytest.raises(FileNotFoundError, match="No .mcap files"):
+        load_and_validate_dataset(ds)
+
+
+def test_invalid_camera_parameters_are_rejected(tmp_path: Path) -> None:
+    # camera.device is checked through a $ref into the schema's $defs.
+    bad_yaml = (
+        "format: vamr-dataset\n"
+        "format_version: 2\n"
+        "camera:\n"
+        "  device:\n"
+        "    intrinsics: [500.0, 500.0, 320.0]\n"
+    )
+    ds = _make_fake_dataset(tmp_path, bad_yaml)
+    with pytest.raises(jsonschema.ValidationError):
         load_and_validate_dataset(ds)
