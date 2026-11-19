@@ -419,7 +419,7 @@
     },
     {
       "name": "settings-camera-front",
-      "description": "The front camera chosen: Automatic frame rate falls back to 25 fps, and a note says the preview isn't mirrored.",
+      "description": "The front camera chosen: Automatic frame rate falls back to 25 fps.",
       "state": {
         "page": "settings",
         "cameraChoice": {
@@ -450,6 +450,16 @@
           "name": "Telephoto 3×"
         }
       }
+    },
+    {
+      "name": "settings-camera-denied",
+      "description": "No camera access: the Automatic switch stays, and a note takes the list's place.",
+      "state": { "page": "settings", "camera": "denied" }
+    },
+    {
+      "name": "web-settings-laptop",
+      "description": "Settings on a laptop: its only camera, the webcam, is a plain row with nothing to choose.",
+      "state": { "page": "settings", "web": {}, "profile": "laptop" }
     },
     {
       "name": "web-settings-chrome",

@@ -5,6 +5,7 @@
 
 import {
   cameraLabel,
+  cameraChoice,
   cameraNote,
   cameraOptions,
   capabilities,
@@ -199,10 +200,36 @@ function settings(s: AppState): HTMLElement {
   return h(
     "div",
     { class: "rows" },
-    h("div", { class: "setting-group" }, toggle("autoCamera"), ...cameras(s)),
+    cameraGroup(s, toggle),
     h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
     toggle("imu"),
     toggle("gps"),
+  );
+}
+
+/**
+ * The camera setting: the Automatic switch and the list; a plain row where there's only one
+ * camera; the switch and a note in place of the list without camera access.
+ */
+function cameraGroup(s: AppState, toggle: (key: Toggle) => HTMLElement): HTMLElement {
+  const choice = cameraChoice(s);
+  if (choice.kind === "only") {
+    return h(
+      "div",
+      { class: "row" },
+      h(
+        "span",
+        { class: "row-text" },
+        h("b", {}, SETTINGS.camera.name),
+        h("small", {}, choice.detail),
+      ),
+    );
+  }
+  return h(
+    "div",
+    { class: "setting-group" },
+    toggle("autoCamera"),
+    ...(choice.kind === "list" ? cameras(s) : [h("p", { class: "setting-note" }, choice.note)]),
   );
 }
 

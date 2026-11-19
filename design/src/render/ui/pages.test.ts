@@ -207,9 +207,25 @@ describe("settings page, camera", () => {
     expect(note(el)).toBe("The telephoto 3× isn't on this device. Recording with the ultra-wide.");
   });
 
-  it("says the front camera's preview isn't mirrored", () => {
+  it("shows a front camera without a note", () => {
     const el = render("settings", { cameraChoice: { id: "1", name: "Front" } });
-    expect(note(el)).toBe("The preview isn't mirrored: it shows what is recorded.");
+    expect(note(el)).toBeNull();
+  });
+
+  it("shows the only camera as a row, with nothing to choose", () => {
+    const el = render("settings", { web: {}, profile: "laptop" });
+    expect(group(el)).toBeNull();
+    expect(el.querySelector('[data-switch="autoCamera"]')).toBeNull();
+    expect(el.querySelector(".rows > .row small")?.textContent).toBe("Front camera · the only one");
+  });
+
+  it("says where the cameras are without camera access", () => {
+    const el = render("settings", { camera: "denied" });
+    expect(group(el)).toBeNull();
+    expect(el.querySelector('[data-switch="autoCamera"]')).not.toBeNull();
+    expect(el.querySelector(".setting-note")?.textContent).toBe(
+      "The cameras show here once the app may use the camera.",
+    );
   });
 });
 

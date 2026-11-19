@@ -506,6 +506,7 @@ export function unsupportedMessage(
 
 export const SETTINGS = {
   autoCamera: { name: "Automatic camera", detail: "The widest back camera" },
+  camera: { name: "Camera", detail: "" },
   imu: { name: "IMU", detail: "Gyroscope and accelerometer" },
   gps: { name: "GPS", detail: "Position, about once a second" },
   autoFrameRate: {
@@ -591,10 +592,28 @@ export function cameraNote(s: AppState): { text: string; level: "warning" | "inf
   if (used && kind(used, all) === "telephoto") {
     return { text: "A narrow view gives tracking little to hold on to.", level: "info" };
   }
-  if (used?.facing === "front") {
-    return { text: "The preview isn't mirrored: it shows what is recorded.", level: "info" };
-  }
   return null;
+}
+
+/**
+ * How the settings offer the cameras: the list; one row where there's nothing to choose (one
+ * camera, or none); or, without camera access, a note in place of the list, since a browser
+ * names its cameras only once it may use them.
+ */
+export type CameraChoice =
+  | { readonly kind: "list" }
+  | { readonly kind: "only"; readonly detail: string }
+  | { readonly kind: "noAccess"; readonly note: string };
+
+export function cameraChoice(s: AppState): CameraChoice {
+  if (s.permissions.camera === "denied") {
+    return { kind: "noAccess", note: "The cameras show here once the app may use the camera." };
+  }
+  const options = cameraOptions(s);
+  if (options.length > 1) return { kind: "list" };
+  const only = options[0];
+  if (!only) return { kind: "only", detail: "None on this device" };
+  return { kind: "only", detail: `${only.name} · the only one` };
 }
 
 /** What a screen reader says for a camera of the camera list. */
