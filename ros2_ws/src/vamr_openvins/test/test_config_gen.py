@@ -16,7 +16,7 @@ except ModuleNotFoundError:
     def _yaml_load(text: str) -> dict:
         return YAML(typ="safe").load(text)
 
-from vamr_openvins.config_gen import fit_radtan4, generate_openvins_configs
+from vamr_openvins.config_gen import feature_sigma_px, fit_radtan4, generate_openvins_configs
 from vamr_openvins.transforms import (
     quat_to_rot,
     rot_to_quat,
@@ -97,6 +97,32 @@ def test_radtan_5_coeffs_are_refit_to_4(tmp_path: Path) -> None:
     assert max_px < 10.0
     _, _, max_dropped = fit_radtan4([0.0137, -0.0239, 0.00003, 0.00067, 0.0], [404.0, 404.0, 512.0, 383.0], 1024, 768)
     assert max_dropped < 1e-6  # a model without k3 is reproduced exactly
+
+
+def test_values_derived_from_the_camera(tmp_path: Path) -> None:
+    rec = {
+        "format": "vamr-dataset",
+        "format_version": 2,
+        "camera": {
+            "timestamp_refers_to": "start_of_exposure",
+            "rolling_shutter_readout_s": 0.032,
+            "device": {"intrinsics": [400.0, 400.0, 512.0, 383.0]},
+        },
+        "imu": {"rate_hz": 200},
+    }
+    res = generate_openvins_configs(rec, 1024, 768, tmp_path)
+    cam = _load_yaml_with_opencv_header(res.imucam_chain_path)
+    est = _load_yaml_with_opencv_header(res.estimator_config_path)
+    # Image time moved to the middle row.
+    assert cam["cam0"]["timeshift_cam_imu"] == pytest.approx(0.016)
+    # Stillness threshold scales with the focal length.
+    assert est["init_max_disparity"] == pytest.approx(400.0 * 10.0 / 458.0, abs=0.1)
+    # Rolling shutter inflates the feature noise.
+    assert est["up_msckf_sigma_px"] == pytest.approx(feature_sigma_px(400.0, 0.032))
+    assert feature_sigma_px(400.0, 0.032) > 3.0
+    assert feature_sigma_px(400.0, None) == 1.0
+    # Uncalibrated extrinsics are refined online.
+    assert est["calib_cam_extrinsics"] is True
 
 
 def test_transform_imu_pose_to_camera() -> None:

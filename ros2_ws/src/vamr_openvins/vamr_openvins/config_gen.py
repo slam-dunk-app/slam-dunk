@@ -47,6 +47,27 @@ DEFAULT_IMU_CALIBRATION = {
 # the threshold means the same for every camera.
 INIT_STILL_DISPARITY_RAD = 10.0 / 458.0
 
+# Angular rate of a hand-held phone while walking and looking around, for the
+# rolling-shutter error below (about 60 deg/s; turning the phone is faster).
+HANDHELD_ANGULAR_RATE_RAD_S = 1.0
+
+
+def feature_sigma_px(fx: float, readout_s: float | None) -> float:
+    """Standard deviation of a feature measurement in pixels.
+
+    OpenVINS's 1 px default is for a global shutter. With a rolling shutter, which
+    OpenVINS doesn't model, the image rows are taken over readout_s: while the
+    camera turns at w rad/s, a feature in row fraction s in [0, 1] is displaced by
+    fx * w * readout_s * (s - 1/2) pixels relative to the image's mid-row time. Over
+    the image that error is uniform, with standard deviation
+    fx * w * readout_s / sqrt(12). Add it to the 1 px of tracking noise.
+    """
+    if not readout_s:
+        return 1.0
+    rs = fx * HANDHELD_ANGULAR_RATE_RAD_S * float(readout_s) / math.sqrt(12.0)
+    return round(math.hypot(1.0, rs), 1)
+
+
 @dataclass(frozen=True)
 class OpenVinsConfigResult:
     """Paths to generated OpenVINS configs plus resolved T_imu_camera and warnings."""
@@ -199,7 +220,7 @@ def _write_opencv_yaml(path: Path, data: dict[str, Any], comments: dict[str, str
 
 
 def _estimator_config(
-    fx: float, extrinsics_calibrated: bool
+    fx: float, extrinsics_calibrated: bool, sigma_px: float
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """OpenVINS's estimator config: every key it requires, with OpenVINS's defaults
     except where a comment says otherwise."""
@@ -269,9 +290,9 @@ def _estimator_config(
         "num_aruco": 1024,
         "downsize_aruco": True,
         # Measurement noise
-        "up_msckf_sigma_px": 1.0,
+        "up_msckf_sigma_px": sigma_px,
         "up_msckf_chi2_multipler": 5.0,
-        "up_slam_sigma_px": 1.0,
+        "up_slam_sigma_px": sigma_px,
         "up_slam_chi2_multipler": 5.0,
         "up_aruco_sigma_px": 1.0,
         "up_aruco_chi2_multipler": 5.0,
@@ -305,6 +326,12 @@ def _estimator_config(
             "so also allow the dynamic initializer."
         ),
         "use_aruco": "Not default (true): there are no ArUco tags in our recordings.",
+        "up_msckf_sigma_px": (
+            "Not default (1 px) if the camera has a rolling shutter, which OpenVINS doesn't\n"
+            "model: 1 px plus the spread of rolling-shutter displacements at a hand-held\n"
+            "angular rate (see feature_sigma_px)."
+        ),
+        "up_slam_sigma_px": "Not default (1 px) with a rolling shutter: as up_msckf_sigma_px.",
     }
     return config, comments
 
@@ -441,6 +468,7 @@ def generate_openvins_configs(
     estimator_config, comments = _estimator_config(
         fx=intrinsics[0],
         extrinsics_calibrated=(t_src == "calibration"),
+        sigma_px=feature_sigma_px(intrinsics[0], cam.get("rolling_shutter_readout_s")),
     )
 
     imu_path = out_path / "kalibr_imu_chain.yaml"
