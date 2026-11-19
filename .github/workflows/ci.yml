@@ -1,0 +1,157 @@
+# Checks every pull request into main, and merges it when everything passes (unless it's a draft).
+# main isn't protected (private repository on GitHub's free plan), so merging through pull requests
+# is a convention; see AGENTS.md.
+#
+# Each part runs only when a pull request touches it; on main, everything runs. The final job, CI,
+# sums them up: skipped parts count as passed.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  # Merges by this workflow don't trigger push runs (GitHub doesn't start workflows for its own
+  # token's pushes), so the merge job starts the run on main this way.
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      android: ${{ github.event_name != 'pull_request' || steps.filter.outputs.android == 'true' }}
+      design: ${{ github.event_name != 'pull_request' || steps.filter.outputs.design == 'true' }}
+      python: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python == 'true' }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          # The app's build reads design/; its tests run the Python dataset checker. vamr_msgs/
+          # holds the ROS message definitions the dataset code copies. Changes to the workflows
+          # run everything.
+          filters: |
+            android:
+              - android/**
+              - design/**
+              - vamr_dataset/**
+              - vamr_msgs/**
+              - pyproject.toml
+              - uv.lock
+              - .github/**
+            design:
+              - design/**
+              - .github/**
+            python:
+              - vamr_dataset/**
+              - importers/**
+              - vamr_msgs/**
+              - pyproject.toml
+              - uv.lock
+              - .github/**
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      # The tests use Node (the design's token resolver) and uv (the dataset checker).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Install the Android SDK packages
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" > /dev/null
+      - name: Test, lint and build
+        working-directory: android
+        run: ./gradlew test lint assembleDebug --max-workers=4
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-reports
+          path: android/*/build/reports/
+
+  design:
+    needs: changes
+    if: needs.changes.outputs.design == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: design
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: design/package-lock.json
+      - run: npm ci
+      - name: Typecheck, lint, format check, test and build
+        run: npm run check
+
+  python:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv run --locked pytest vamr_dataset/tests importers/mars/tests
+
+  ci:
+    name: CI
+    needs: [changes, android, design, python]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sum up
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != success ] && [ "$r" != skipped ]; then exit 1; fi
+          done
+
+  merge:
+    needs: ci
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.ci.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to merge
+      pull-requests: write # to merge
+      actions: write # to start the run on main
+    steps:
+      - name: Merge the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          # Only what was checked: if more was pushed since, that push's run decides.
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --merge --match-head-commit "$HEAD"
+      - name: Check main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main
