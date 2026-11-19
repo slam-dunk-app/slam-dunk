@@ -160,8 +160,7 @@ function startViewer(run: Run, name: string): void {
   };
   const step = (n: number) => {
     setPlaying(false);
-    const f = Math.min(run.frames.length - 1, Math.max(0, run.frameAt(t) + n));
-    seek(run.frames[f].t);
+    seek(run.frames[run.stepFrom(t, n)].t);
   };
   $("play").onclick = () => setPlaying(!playing);
   for (const b of $("speeds").querySelectorAll("button")) b.onclick = () => setSpeed(Number(b.dataset.speed));

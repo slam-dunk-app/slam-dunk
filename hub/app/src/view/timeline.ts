@@ -18,7 +18,7 @@ export class Timeline {
   constructor(private run: Run) {
     this.el.className = "timeline-track";
     this.el.appendChild(this.canvas);
-    this.maxFeatures = Math.max(1, ...run.frames.map((_, i) => run.featureCount(i)));
+    this.maxFeatures = Math.max(1, ...Array.from(run.shown, (i) => run.featureCount(i)));
     new ResizeObserver(() => this.draw()).observe(this.el);
 
     let dragging = false;
@@ -73,7 +73,7 @@ export class Timeline {
     // Feature count.
     g.beginPath();
     g.moveTo(0, chartH);
-    run.frames.forEach((f, i) => g.lineTo(x(f.t), chartH - (run.featureCount(i) / this.maxFeatures) * (chartH - 2)));
+    for (const i of run.shown) g.lineTo(x(run.frames[i].t), chartH - (run.featureCount(i) / this.maxFeatures) * (chartH - 2));
     g.lineTo(w, chartH);
     g.closePath();
     g.fillStyle = "rgba(100, 210, 255, 0.16)";
@@ -82,15 +82,17 @@ export class Timeline {
     g.lineWidth = 1;
     g.stroke();
 
-    // Status band.
+    // Status band, over the frames that are shown.
     const fs = run.frames;
+    const sh = run.shown;
     let start = 0;
-    for (let i = 1; i <= fs.length; i++) {
-      if (i === fs.length || run.frameStatus[i] !== run.frameStatus[start]) {
-        const t1 = i === fs.length ? run.duration : fs[i].t;
-        g.fillStyle = statusColor[run.frameStatus[start]];
-        g.fillRect(x(fs[start].t), h - band, Math.max(1, x(t1) - x(fs[start].t)), band);
-        start = i;
+    for (let k = 1; k <= sh.length; k++) {
+      if (k === sh.length || run.frameStatus[sh[k]] !== run.frameStatus[sh[start]]) {
+        const t0 = fs[sh[start]].t;
+        const t1 = k === sh.length ? run.duration : fs[sh[k]].t;
+        g.fillStyle = statusColor[run.frameStatus[sh[start]]];
+        g.fillRect(x(t0), h - band, Math.max(1, x(t1) - x(t0)), band);
+        start = k;
       }
     }
 

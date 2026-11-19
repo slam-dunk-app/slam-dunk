@@ -93,6 +93,14 @@ export class Run {
   frameFeatures!: Int32Array;
   frameLandmarks!: Int32Array;
   frameStatus!: Status[];
+  /**
+   * The frames the viewer shows, in order. A backend may skip images
+   * (OpenVINS processes at most 20 a second by default, of a 30 fps camera).
+   * A skipped image has no features, so showing it would make the features
+   * and the status flicker. So while the backend is processing images, only
+   * the ones it processed are shown; before it starts and in gaps, all are.
+   */
+  shown!: Int32Array;
   /** Per pose: distance travelled up to it, in metres. */
   poseDistance!: Float64Array;
   /** Per feature frame: id → index into that frame's arrays. */
@@ -175,6 +183,21 @@ export class Run {
       this.frameLandmarks[i] = lmByStamp.get(t) ?? -1;
     }
     this.frameStatus = Array.from({ length: n }, (_, i) => this.computeStatus(i));
+
+    // A frame is shown if the backend processed it, or if it processed no
+    // frame in the LOST_AFTER_S before it (not started yet, or a gap).
+    const shown: number[] = [];
+    let lastProcessed = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const t = this.frames[i].t;
+      if (this.frameFeatures[i] >= 0) {
+        lastProcessed = t;
+        shown.push(i);
+      } else if (t - lastProcessed > LOST_AFTER_S) {
+        shown.push(i);
+      }
+    }
+    this.shown = Int32Array.from(shown);
   }
 
   private computeStatus(i: number): Status {
@@ -185,13 +208,24 @@ export class Run {
     return "tracking";
   }
 
-  /** The frame shown at time t: the latest one at or before it. */
+  /** The frame shown at time t: the latest shown one at or before it. */
   frameAt(t: number): number {
+    return this.shown[this.shownIndexAt(t)];
+  }
+
+  /** The shown frame n shown frames after (or before, if negative) the one at time t. */
+  stepFrom(t: number, n: number): number {
+    const k = Math.min(this.shown.length - 1, Math.max(0, this.shownIndexAt(t) + n));
+    return this.shown[k];
+  }
+
+  private shownIndexAt(t: number): number {
+    const s = this.shown;
     let lo = 0;
-    let hi = this.frames.length - 1;
+    let hi = s.length - 1;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (this.frames[mid].t <= t) lo = mid;
+      if (this.frames[s[mid]].t <= t) lo = mid;
       else hi = mid - 1;
     }
     return lo;

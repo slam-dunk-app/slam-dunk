@@ -28,9 +28,12 @@ export class Images {
     return p;
   }
 
-  /** Starts decoding the next few frames so playback doesn't stall. */
+  /** Starts decoding the next few shown frames so playback doesn't stall. */
   prefetch(frame: number, ahead = 6): void {
-    for (let i = frame + 1; i <= Math.min(frame + ahead, this.run.frames.length - 1); i++) {
+    const t = this.run.frames[frame].t;
+    for (let n = 1; n <= ahead; n++) {
+      const i = this.run.stepFrom(t, n);
+      if (i === frame) break; // the end
       if (!this.cache.has(i)) this.get(i);
     }
   }
