@@ -36,6 +36,10 @@ class OpenVinsWrapperNode(Node):
         self._image_size: tuple[int, int] | None = None
         self._t_imu_camera: np.ndarray | None = None
         self._ov_proc: subprocess.Popen[bytes] | None = None
+        self._ov_exit_reported = False
+        # Stamp of the latest pose, on the recording's clock. OpenVINS stamps its
+        # point clouds and path with the wall clock; we restamp them with this.
+        self._last_pose_stamp: Any = None
 
         # Output publishers per docs/backend-interface.md
         self.pose_pub = self.create_publisher(PoseStamped, "/slam/pose", 50)
@@ -120,11 +124,26 @@ class OpenVinsWrapperNode(Node):
             "--ros-args",
             "-p",
             f"config_path:={result.estimator_config_path}",
+            # OpenVINS stamps these transforms with the wall clock, not the
+            # recording's; the wrapper publishes world -> camera itself.
+            "-p",
+            "publish_global_to_imu_tf:=false",
+            "-p",
+            "publish_calibration_tf:=false",
             "-r",
             "__ns:=/ov_msckf",
         ]
         self.get_logger().info(f"Starting OpenVINS: {' '.join(cmd)}")
         self._ov_proc = subprocess.Popen(cmd)
+        self.create_timer(1.0, self._check_openvins)
+
+    def _check_openvins(self) -> None:
+        if self._ov_proc is None or self._ov_exit_reported:
+            return
+        code = self._ov_proc.poll()
+        if code is not None:
+            self._ov_exit_reported = True
+            self.get_logger().error(f"OpenVINS exited with code {code}.")
 
     def _on_ov_pose(self, msg: PoseWithCovarianceStamped) -> None:
         if self._t_imu_camera is None:
@@ -138,8 +157,16 @@ class OpenVinsWrapperNode(Node):
             self._t_imu_camera,
         )
 
+        stamp = msg.header.stamp
+        if self._last_pose_stamp is not None and (stamp.sec, stamp.nanosec) <= (
+            self._last_pose_stamp.sec,
+            self._last_pose_stamp.nanosec,
+        ):
+            return  # the interface promises increasing stamps
+        self._last_pose_stamp = stamp
+
         out = PoseStamped()
-        out.header.stamp = msg.header.stamp
+        out.header.stamp = stamp
         out.header.frame_id = "world"
         out.pose.position.x, out.pose.position.y, out.pose.position.z = pos_cam
         (
@@ -158,10 +185,16 @@ class OpenVinsWrapperNode(Node):
         self.tf_broadcaster.sendTransform(tf)
 
     def _on_ov_points(self, msg: PointCloud2) -> None:
+        if self._last_pose_stamp is None:
+            return
+        msg.header.stamp = self._last_pose_stamp
         msg.header.frame_id = "world"
         self.landmarks_pub.publish(msg)
 
     def _on_ov_path(self, msg: NavPath) -> None:
+        if self._last_pose_stamp is None:
+            return
+        msg.header.stamp = self._last_pose_stamp
         msg.header.frame_id = "world"
         for pose in msg.poses:
             pose.header.frame_id = "world"
