@@ -99,6 +99,13 @@ def test_radtan_5_coeffs_are_refit_to_4(tmp_path: Path) -> None:
     assert max_dropped < 1e-6  # a model without k3 is reproduced exactly
 
 
+def test_radtan_refit_refuses_a_model_that_cannot_be_inverted() -> None:
+    # A strongly negative k3 makes the model fold over well inside the image, so
+    # most of it can't be undistorted; a fit over the rest would mean nothing.
+    with pytest.raises(ValueError, match="can't be inverted"):
+        fit_radtan4([0.0, 0.0, 0.0, 0.0, -2.0], [404.0, 404.0, 512.0, 383.0], 1024, 768)
+
+
 def test_values_derived_from_the_camera(tmp_path: Path) -> None:
     rec = {
         "format": "vamr-dataset",

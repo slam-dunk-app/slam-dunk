@@ -127,6 +127,12 @@ def _radtan_undistort(xy_d: np.ndarray, coeffs: np.ndarray) -> np.ndarray:
     return xy
 
 
+# fit_radtan4 refuses a model that can be inverted over less of the image than
+# this. A calibrated model can fold over in the extreme corners, where the
+# calibration had no points, but not over a large part of the image.
+MIN_INVERTIBLE_FRACTION = 0.9
+
+
 def fit_radtan4(
     coeffs5: list[float],
     intrinsics: list[float],
@@ -140,7 +146,8 @@ def fit_radtan4(
     [k1, k2, p1, p2] that best reproduces the 5-coefficient model over the image:
     sample a grid of pixels, undistort them with the full model, and fit the four
     coefficients by linear least squares (the model is linear in them). Pixels
-    where the full model can't be inverted are left out.
+    where the full model can't be inverted are left out; if that is more than
+    the extreme corners, the model is refused.
 
     Returns the coefficients and the mean and maximum pixel error of the fit.
     """
@@ -151,8 +158,12 @@ def fit_radtan4(
     xy_d = np.stack([(pix[:, 0] - cx) / fx, (pix[:, 1] - cy) / fy], axis=1)
     xy = _radtan_undistort(xy_d, c5)
     ok = np.all(np.isfinite(xy), axis=1)
-    if ok.sum() < 10:
-        raise ValueError("The 5-coefficient distortion model can't be inverted over the image.")
+    if ok.mean() < MIN_INVERTIBLE_FRACTION:
+        raise ValueError(
+            "The 5-coefficient distortion model can't be inverted over "
+            f"{100 * (1 - ok.mean()):.0f}% of the image, so it can't be approximated "
+            "by OpenVINS's 4-coefficient one. Check the distortion in recording.yaml."
+        )
     xy, xy_d = xy[ok], xy_d[ok]
     x, y = xy[:, 0], xy[:, 1]
     r2 = x * x + y * y
