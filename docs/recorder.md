@@ -33,7 +33,7 @@ by row without its padding.
 | Setting | Value | Why |
 |---|---|---|
 | Focus | Fixed: infinity on the ultra-wide (usually fixed-focus anyway); on a main camera the hyperfocal distance the phone reports, if calibrated, else infinity. | Changing focus changes the intrinsics. |
-| Optical stabilisation | Off, where the lens allows it. Otherwise a warning ("Stabilisation stays on"). | It moves the image against the IMU. |
+| Optical stabilisation | Off, where the lens allows it. Otherwise the status page's "Stabilisation off" line says "Always on". | It moves the image against the IMU. |
 | Video stabilisation | Off. | It warps the image. |
 | Distortion correction | Off, where the camera allows it. | The recorded distortion must match the reported (or calibrated) one. |
 | Edge enhancement | Off, where the camera allows it. | It creates false corners. |
@@ -78,8 +78,8 @@ fixes.
   while recording); otherwise the camera's clock can't be related to the
   IMU's.
 - In that last case the IMU isn't recorded at all (the format allows IMU data
-  only on the camera's clock), and the app says so: "IMU clock doesn't match
-  camera – recording camera only".
+  only on the camera's clock), and the status page's IMU row says so: "Can't
+  sync", "Camera only".
 
 A frame's timestamp is the start of its exposure (`timestamp_refers_to:
 start_of_exposure`, as Android documents for `SENSOR_TIMESTAMP`).

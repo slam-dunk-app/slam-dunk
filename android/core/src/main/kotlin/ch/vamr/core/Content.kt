@@ -10,7 +10,7 @@ import kotlin.math.floor
  * What the pages and messages say, derived from the state: the port of design/src/core/content.ts.
  * All user-facing text lives here and matches design/behaviour.md, "Text".
  */
-enum class IconName { ALERT, CAMERA, CAMERA_OFF, CHECK, CLOSE, DELETE, FOLDER, GPS, IMU, RECORDINGS, SETTINGS, SHARE, STATUS, STORAGE }
+enum class IconName { ALERT, CAMERA, CAMERA_OFF, CHECK, CLOSE, DELETE, DOWNLOAD, FOLDER, GLOBE, GPS, HELP, IMU, RECORDINGS, SETTINGS, SHARE, STATUS, STORAGE }
 
 /** Sensor id, or null for storage. */
 data class Issue(
@@ -56,12 +56,6 @@ fun issues(s: AppState): List<Issue> {
             )
         }
     }
-    if (!m.camera.stabilisationOff) {
-        list += Issue(
-            Sensor.CAMERA, Level.WARNING, "Stabilisation stays on", "This lens can't turn it off; images may wobble.",
-            null, "Stabilisation stays on – images may wobble",
-        )
-    }
     val chosen = unavailableChoice(on.frameRate, m.camera.frameRates)
     val used = s.frameRate()
     if (chosen != null && used != null) {
@@ -70,17 +64,12 @@ fun issues(s: AppState): List<Issue> {
             "Change", "$chosen fps not available – recording at $used fps", opens = PageId.SETTINGS,
         )
     }
-    if (on.imu && !m.imu.available) {
-        list += Issue(Sensor.IMU, Level.WARNING, "No motion sensors", "Recording camera only.", null, "No motion sensors – recording camera only")
-    } else if (on.imu && p.motion == Access.DENIED) {
+    // Missing motion sensors and an IMU clock that can't be matched are limitations, not problems:
+    // nothing the user can do (behaviour.md, "Problems"). The IMU row says "Camera only".
+    if (on.imu && m.imu.available && p.motion == Access.DENIED) {
         list += Issue(
             Sensor.IMU, Level.WARNING, "Motion sensors not allowed", "Recording camera only.", "Allow",
             "Motion sensors not allowed – recording camera only",
-        )
-    } else if (on.imu && !m.imu.onCameraClock) {
-        list += Issue(
-            Sensor.IMU, Level.WARNING, "IMU clock doesn't match camera", "Recording camera only.", null,
-            "IMU clock doesn't match camera – recording camera only",
         )
     }
     if (on.gps && p.location == LocationAccess.OFF) {
@@ -120,13 +109,8 @@ fun rows(s: AppState): List<Row> {
     val camera = if (p.camera == CameraAccess.GRANTED && !cameraUsable(m)) {
         Row(Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.ERROR, "Unsupported", "None of the frame rates")
     } else if (p.camera == CameraAccess.GRANTED) {
-        // Focus is locked by design; only a free focus is worth a word.
-        val detail = "${m.camera.lens} · ${m.camera.height}p · ${m.camera.fps} fps${if (m.camera.focusLocked) "" else " · focus free"}"
-        if (m.camera.stabilisationOff) {
-            Row(Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.HEALTHY, "Healthy", detail)
-        } else {
-            Row(Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.WARNING, "Stabilised", detail)
-        }
+        // What the camera can't do shows in its capability lines, not here.
+        Row(Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.HEALTHY, "Healthy", "${m.camera.lens} · ${m.camera.height}p · ${m.camera.fps} fps")
     } else {
         Row(
             Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.ERROR,
@@ -135,10 +119,10 @@ fun rows(s: AppState): List<Row> {
     }
     val imu = when {
         !on.imu -> off(Sensor.IMU, IconName.IMU, "IMU")
-        !m.imu.available -> Row(Sensor.IMU, IconName.IMU, "IMU", RowState.WARNING, "Missing", "Camera only")
+        !m.imu.available -> Row(Sensor.IMU, IconName.IMU, "IMU", RowState.INFO, "None", "Camera only")
         p.motion == Access.DENIED -> Row(Sensor.IMU, IconName.IMU, "IMU", RowState.WARNING, "No access", "Camera only")
         m.imu.onCameraClock -> Row(Sensor.IMU, IconName.IMU, "IMU", RowState.HEALTHY, "Healthy", "${m.imu.rateHz} Hz · synced with camera")
-        else -> Row(Sensor.IMU, IconName.IMU, "IMU", RowState.WARNING, "Can't sync", "Camera only")
+        else -> Row(Sensor.IMU, IconName.IMU, "IMU", RowState.INFO, "Can't sync", "Camera only")
     }
     val gps = when {
         !on.gps -> off(Sensor.GPS, IconName.GPS, "GPS")
@@ -160,6 +144,59 @@ fun rows(s: AppState): List<Row> {
     )
     return listOf(camera, imu, gps, storage)
 }
+
+/** Has it, hasn't, or the platform can't say. */
+enum class Has { YES, NO, UNKNOWN }
+
+/** One capability line under a status row (behaviour.md, "Capabilities"). */
+data class Capability(val id: String, val name: String, val has: Has, val value: String)
+
+/**
+ * The capability lines under each status row, by the row's sensor (null: storage). Only for what is
+ * recorded: none under a camera that can't record or an IMU that isn't recorded. Storage has a line
+ * only on the web, so none here.
+ */
+fun capabilities(s: AppState): Map<Sensor?, List<Capability>> {
+    val p = s.permissions
+    val m = s.measurements
+    val c = m.camera
+    val camera = if (p.camera == CameraAccess.GRANTED && c.frameRates.isNotEmpty()) {
+        listOf(
+            line("exposure", "Manual exposure", c.manualExposure, "Set by the app", "Automatic"),
+            when (c.focus) {
+                Measurements.Focus.LOCKED -> Capability(
+                    "focus", "Focus locked", Has.YES,
+                    c.focusM?.let { "At %.1f m".format(java.util.Locale.ROOT, it) } ?: "At infinity",
+                )
+                Measurements.Focus.FIXED -> Capability("focus", "Focus locked", Has.YES, "Fixed-focus lens")
+                Measurements.Focus.AUTOMATIC -> Capability("focus", "Focus locked", Has.NO, "Automatic")
+                Measurements.Focus.UNKNOWN -> Capability("focus", "Focus locked", Has.UNKNOWN, "Can't be controlled")
+            },
+            when (c.stabilisation) {
+                Measurements.Stabilisation.OFF -> Capability("stabilisation", "Stabilisation off", Has.YES, "Off")
+                Measurements.Stabilisation.ON -> Capability("stabilisation", "Stabilisation off", Has.NO, "Always on")
+                Measurements.Stabilisation.UNKNOWN -> Capability("stabilisation", "Stabilisation off", Has.UNKNOWN, "May be on")
+            },
+            line("frame-timing", "Frame timing", c.frameTiming == Measurements.Timing.SAMPLE, "Start of exposure", "Arrival time"),
+            line("readout", "Rolling-shutter readout", c.readoutMs != null, "%.1f ms".format(java.util.Locale.ROOT, c.readoutMs ?: 0.0), "Not reported"),
+        )
+    } else {
+        emptyList()
+    }
+    val recordsImu = s.settings.imu && m.imu.available && p.motion == Access.GRANTED && m.imu.onCameraClock
+    val imu = if (recordsImu) {
+        listOf(
+            line("raw", "Raw sensors", m.imu.raw, "Uncalibrated", if (m.imu.rounded) "Bias-corrected, rounded" else "Bias-corrected"),
+            line("sample-timing", "Sample timing", m.imu.sampleTiming == Measurements.Timing.SAMPLE, "Per sample", "Arrival time"),
+        )
+    } else {
+        emptyList()
+    }
+    return mapOf(Sensor.CAMERA to camera, Sensor.IMU to imu, Sensor.GPS to emptyList(), null to emptyList())
+}
+
+private fun line(id: String, name: String, has: Boolean, yes: String, no: String) =
+    Capability(id, name, if (has) Has.YES else Has.NO, if (has) yes else no)
 
 private fun off(id: Sensor, icon: IconName, name: String) = Row(id, icon, name, RowState.OFF, "Off", "Turned off in settings")
 

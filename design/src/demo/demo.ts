@@ -8,7 +8,7 @@ import type { Insets, Viewport } from "../core/layout.ts";
 import type { Access, AppState, CameraAccess, LocationAccess } from "../core/state.ts";
 import { isFrameRate } from "../core/frame-rate.ts";
 import { cameraRates } from "../core/state.ts";
-import { cameraSet, initialState } from "../scenarios/index.ts";
+import { cameraSet, initialState, type StateSpec } from "../scenarios/index.ts";
 import { App } from "../render/app.ts";
 import { DisplayClock } from "../render/clock.ts";
 import { loadFeeds } from "../render/feed.ts";
@@ -38,12 +38,20 @@ const DEVICES: readonly Device[] = [
   { label: "430 × 932", width: 430, height: 932, safe: { top: 59, right: 0, bottom: 34, left: 0 } },
 ];
 
+/** The versions the demo can start as: the native app, and the web on a few devices. */
+const VERSIONS: readonly (readonly [string, string, StateSpec])[] = [
+  ["android", "Android", {}],
+  ["chrome", "Chrome", { web: { firstStart: true }, profile: "chrome-android" }],
+  ["firefox", "Firefox", { web: { keepFix: "allow" }, profile: "firefox-android" }],
+  ["laptop", "Laptop", { web: {}, profile: "laptop" }],
+  ["safari", "Safari", { web: { unsupported: "safari" } }],
+];
+
 /** The phones' cameras the demo offers: the fixture's, then the other sets. */
 const CAMERA_SETS = {
   phone: scenarios.fixtures.measurements.cameras,
   flagship: cameraSet(scenarios, "flagship"),
   single: cameraSet(scenarios, "single"),
-  laptop: cameraSet(scenarios, "laptop"),
 };
 
 /** The set last picked; the rates control changes the cameras without changing the set. */
@@ -156,6 +164,14 @@ const panel = h(
     { class: "controls", "aria-label": "Simulate" },
     h("h2", {}, "Simulate"),
     segmented(
+      "version",
+      "Version",
+      VERSIONS.map(([id, label]) => [id, label] as const),
+      (v) => {
+        start(v);
+      },
+    ),
+    segmented(
       "camera",
       "Camera",
       [
@@ -211,7 +227,6 @@ const panel = h(
         ["phone", "Phone"],
         ["flagship", "Flagship"],
         ["single", "One back"],
-        ["laptop", "Laptop"],
       ],
       (v) => {
         shownSet = v as keyof typeof CAMERA_SETS;
@@ -241,6 +256,7 @@ const panel = h(
         ["dark", "Dark corridor"],
       ],
       (v) => {
+        feed = v as FeedId;
         app.setFeed(v);
         press("scene", v);
       },
@@ -267,26 +283,44 @@ const panel = h(
 
 document.body.append(h("main", { class: "demo" }, frame, panel));
 
-const app = new App({
-  container,
-  clock,
-  feeds,
-  feed: "bright" satisfies FeedId,
-  state: initialState(scenarios, {}, clock.now()),
-  viewport,
-  reducedMotion: () => reduceMotion,
-  wall: (now) => wallOffset + now,
-  pixelRatio: () => Math.min(2, devicePixelRatio || 1),
-  history: true,
-  onChange: sync,
-  onSystemAction: (action) => {
-    say(
-      action === "share"
-        ? "Share hands the recording's files to the system share sheet."
-        : "Show folder opens the recordings folder in the system's file manager.",
-    );
-  },
-});
+let feed: FeedId = "bright";
+
+const createApp = (spec: StateSpec): App =>
+  new App({
+    container,
+    clock,
+    feeds,
+    feed,
+    state: initialState(scenarios, spec, clock.now()),
+    viewport,
+    reducedMotion: () => reduceMotion,
+    wall: (now) => wallOffset + now,
+    pixelRatio: () => Math.min(2, devicePixelRatio || 1),
+    history: true,
+    onChange: sync,
+    onSystemAction: (action) => {
+      say(SYSTEM_ACTION[action]);
+    },
+  });
+
+const SYSTEM_ACTION = {
+  share: "Share hands the recording's files to the system share sheet.",
+  folder: "Show folder opens the recordings folder in the system's file manager.",
+  download: "Download saves the recording's zip in the browser's downloads.",
+  copyLink: "Copy link puts the page's address on the clipboard.",
+} as const;
+
+let app = createApp({});
+
+/** Starts the app over as another version: the native app, or the web in a browser. */
+function start(version: string): void {
+  const spec = VERSIONS.find(([id]) => id === version)?.[2] ?? {};
+  app.destroy();
+  app = createApp(spec);
+  press("version", version);
+  sync(app.state);
+}
 sync(app.state);
+press("version", "android");
 press("scene", "bright");
 press("device", device.label);

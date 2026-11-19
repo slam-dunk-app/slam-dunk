@@ -18,7 +18,6 @@ const cam = (id: string, facing: Facing, fovDeg: number, main = false, rates = t
   fovDeg,
   main,
   frameRates: rates ? [10, 25, 30] : [],
-  stabilisationOff: true,
 });
 
 const phone = [cam("1", "front", 74, true), cam("0", "back", 72, true), cam("0/3", "back", 108)];

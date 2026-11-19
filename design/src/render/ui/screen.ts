@@ -6,7 +6,7 @@
  * and sets everything that moves, from the stage and the clock.
  */
 
-import { feedMessage, overall, TEXT } from "../../core/content.ts";
+import { feedMessage, overall, TEXT, unsupportedMessage } from "../../core/content.ts";
 import { Animated } from "../../core/easing.ts";
 import { closePosition, restingLayout, type Box, type Viewport } from "../../core/layout.ts";
 import { iconOpacity, shutterLook, type Backdrop, type Stage } from "../../core/stage.ts";
@@ -72,6 +72,9 @@ export class Screen {
   readonly #card: HTMLElement;
   readonly #cardBadge: HTMLElement;
   readonly #cardText: HTMLElement;
+  readonly #cardDismiss: HTMLElement;
+  readonly #cardAction: HTMLButtonElement;
+  readonly #unsupported: HTMLElement;
   readonly #undo: HTMLElement;
   #recordings: RecordingsView | null = null;
 
@@ -154,20 +157,36 @@ export class Screen {
 
     this.#cardBadge = h("span", {});
     this.#cardText = h("span", { class: "card-text" });
+    this.#cardDismiss = h(
+      "button",
+      {
+        type: "button",
+        class: "card-dismiss",
+        "data-action": "dismiss",
+        "aria-label": TEXT.dismiss,
+      },
+      icon("close", T.size.icon.dismiss, T.size.icon.dismissStroke),
+    );
+    // In place of the cross on a card that offers something: Got it, Download.
+    this.#cardAction = h("button", { type: "button", class: "action", hidden: true });
     this.#card = h(
       "div",
       { class: "card", role: "status", "aria-live": "polite" },
       this.#cardBadge,
       this.#cardText,
+      this.#cardDismiss,
+      this.#cardAction,
+    );
+    this.#unsupported = h(
+      "div",
+      { class: "unsupported", hidden: true },
       h(
-        "button",
-        {
-          type: "button",
-          class: "card-dismiss",
-          "data-action": "dismiss",
-          "aria-label": TEXT.dismiss,
-        },
-        icon("close", T.size.icon.dismiss, T.size.icon.dismissStroke),
+        "div",
+        { class: "feed-message" },
+        icon("globe", T.size.icon.feedMessage, T.size.icon.feedMessageStroke),
+        h("h3", {}),
+        h("p", {}),
+        h("button", { type: "button", "data-action": "copyLink" }),
       ),
     );
 
@@ -182,6 +201,7 @@ export class Screen {
       this.#drops.settings,
       this.#drops.shutter,
       this.#card,
+      this.#unsupported,
     );
   }
 
@@ -202,6 +222,10 @@ export class Screen {
     s.paddingBottom = `${v.safe.bottom + T.space.page.bottom}px`;
     s.paddingLeft = `${v.safe.left + T.space.page.side}px`;
     s.paddingRight = `${v.safe.right + T.space.page.side}px`;
+    const inner = this.#unsupported.firstElementChild as HTMLElement | null;
+    if (inner) {
+      inner.style.padding = `${v.safe.top + T.space.feedMessage.padding}px ${T.space.feedMessage.padding}px`;
+    }
     this.#message.style.padding = `${v.safe.top + T.space.feedMessage.padding}px ${T.space.feedMessage.padding}px`;
   }
 
@@ -215,6 +239,25 @@ export class Screen {
     this.#renderMessage(s, now);
     this.#renderPage(s, previous, now);
     this.#renderCard(s, now);
+    this.#renderUnsupported(s);
+  }
+
+  /** A browser the app doesn't run in: its message takes the whole screen. */
+  #renderUnsupported(s: AppState): void {
+    const m = unsupportedMessage(s);
+    this.#unsupported.hidden = !m;
+    for (const el of this.element.children) {
+      if (el !== this.#unsupported)
+        (el as HTMLElement).inert = Boolean(m) || (el as HTMLElement).inert;
+    }
+    if (!m) return;
+    const [, title, body, button] = this.#unsupported.firstElementChild?.children ?? [];
+    if (title) title.textContent = m.title;
+    if (body) body.textContent = m.body;
+    if (button instanceof HTMLElement) {
+      button.hidden = !m.action;
+      button.textContent = m.action ?? "";
+    }
   }
 
   #reducedMotion = false;
@@ -269,7 +312,10 @@ export class Screen {
       const [, title, body, button] = this.#message.children;
       if (title) title.textContent = m.title;
       if (body) body.textContent = m.body;
-      if (button) button.textContent = m.action;
+      if (button instanceof HTMLElement) {
+        button.hidden = m.action === null;
+        button.textContent = m.action ?? "";
+      }
     }
     this.#messageOpacity.set(s.page ? 0 : 1, now, T.motion.feedMessageFade);
     this.#message.inert = Boolean(s.page);
@@ -378,6 +424,13 @@ export class Screen {
     if (card && card.id !== this.#shownCard) {
       this.#cardBadge.replaceChildren(badge(card.level));
       this.#cardText.textContent = card.text;
+      const offer =
+        card.kind === "intro" ? TEXT.gotIt : card.kind === "download" ? TEXT.download : null;
+      this.#cardDismiss.hidden = offer !== null;
+      this.#cardAction.hidden = offer === null;
+      this.#cardAction.textContent = offer ?? "";
+      this.#cardAction.dataset.action =
+        card.kind === "download" ? `download:${card.recordingId ?? ""}` : "dismiss";
       this.#cardOpacity.jump(0);
       this.#cardMove.jump(0);
       this.#cardOpacity.set(1, now, T.motion.card.fadeIn);

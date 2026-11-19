@@ -125,7 +125,8 @@ h1 {
   flex-wrap: wrap;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  /* Half the height of one line of buttons: a pill, and a rounded box if it wraps. */
+  border-radius: 18px;
   background: var(--surface);
 }
 

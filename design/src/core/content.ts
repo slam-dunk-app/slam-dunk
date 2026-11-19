@@ -3,10 +3,19 @@
  * matches behaviour.md, "Text".
  */
 
-import { cameraNames, kind, orderCameras, phrase, unavailableCamera, usable } from "./cameras.ts";
+import {
+  cameraNames,
+  chosenCamera,
+  kind,
+  orderCameras,
+  phrase,
+  unavailableCamera,
+  usable,
+} from "./cameras.ts";
 import { rateInUse, unavailableChoice } from "./frame-rate.ts";
 import {
   camera,
+  cameraCapabilities,
   cameraRates,
   type AppState,
   type Level,
@@ -21,8 +30,11 @@ export type IconName =
   | "camera"
   | "camera-off"
   | "check"
+  | "globe"
+  | "help"
   | "close"
   | "delete"
+  | "download"
   | "folder"
   | "gps"
   | "imu"
@@ -34,7 +46,8 @@ export type IconName =
 
 /** A problem that is still active. Pinned on top of the status page until it's solved. */
 export interface Issue {
-  readonly id: Sensor | "storage";
+  /** "persistence": on the web, storage the browser may clear. */
+  readonly id: Sensor | "storage" | "persistence";
   readonly level: Level;
   readonly title: string;
   readonly detail: string;
@@ -60,7 +73,8 @@ export interface Row {
 export interface FeedMessage {
   readonly title: string;
   readonly body: string;
-  readonly action: string;
+  /** The one fix; null where there is none (no camera at all). */
+  readonly action: string | null;
 }
 
 export function issues(s: AppState): Issue[] {
@@ -93,7 +107,7 @@ export function issues(s: AppState): Issue[] {
       title: "No camera",
       detail: "This device has none the app can use.",
       action: null,
-      card: "No camera – can't record",
+      card: null,
     });
   } else if (rates.length === 0) {
     list.push({
@@ -118,16 +132,6 @@ export function issues(s: AppState): Issue[] {
       card: `${missing.name} not available – recording with ${instead}`,
     });
   }
-  if (used && !used.stabilisationOff) {
-    list.push({
-      id: "camera",
-      level: "warning",
-      title: "Stabilisation stays on",
-      detail: "This lens can't turn it off; images may wobble.",
-      action: null,
-      card: "Stabilisation stays on – images may wobble",
-    });
-  }
   const chosen = unavailableChoice(on.frameRate, rates);
   const rate = rateInUse(on.frameRate, rates, m.mainsHz);
   if (chosen !== null && rate !== null) {
@@ -141,16 +145,9 @@ export function issues(s: AppState): Issue[] {
       card: `${chosen} fps not available – recording at ${rate} fps`,
     });
   }
-  if (on.imu && !m.imu.available) {
-    list.push({
-      id: "imu",
-      level: "warning",
-      title: "No motion sensors",
-      detail: "Recording camera only.",
-      action: null,
-      card: "No motion sensors – recording camera only",
-    });
-  } else if (on.imu && p.motion === "denied") {
+  // Missing motion sensors and an IMU clock that can't be matched are limitations, not problems:
+  // nothing the user can do (behaviour.md, "Problems"). The IMU row says "Camera only".
+  if (on.imu && m.imu.available && p.motion === "denied") {
     list.push({
       id: "imu",
       level: "warning",
@@ -158,15 +155,6 @@ export function issues(s: AppState): Issue[] {
       detail: "Recording camera only.",
       action: "Allow",
       card: "Motion sensors not allowed – recording camera only",
-    });
-  } else if (on.imu && !m.imu.onCameraClock) {
-    list.push({
-      id: "imu",
-      level: "warning",
-      title: "IMU clock doesn't match camera",
-      detail: "Recording camera only.",
-      action: null,
-      card: "IMU clock doesn't match camera – recording camera only",
     });
   }
   if (on.gps && p.location === "off") {
@@ -208,6 +196,17 @@ export function issues(s: AppState): Issue[] {
       card: `${left} of storage left`,
     });
   }
+  const fix = s.web?.keepFix;
+  if (s.web && !m.storageKept && fix) {
+    list.push({
+      id: "persistence",
+      level: "warning",
+      title: "Recordings may be cleared",
+      detail: "The browser may delete them before they're downloaded.",
+      action: fix === "allow" ? "Allow" : "Install",
+      card: "The browser may clear recordings – keep them",
+    });
+  }
   return list;
 }
 
@@ -237,7 +236,7 @@ export function rows(s: AppState): Row[] {
           word: "Missing",
           detail: "None on this device",
         }
-      : p.camera === "granted" && (!used || !usable(used))
+      : p.camera === "granted" && used && !usable(used)
         ? {
             id: "camera",
             icon: "camera",
@@ -251,11 +250,9 @@ export function rows(s: AppState): Row[] {
               id: "camera",
               icon: "camera",
               name: "Camera",
-              ...(used?.stabilisationOff
-                ? { state: "healthy" as const, word: "Healthy" }
-                : { state: "warning" as const, word: "Stabilised" }),
-              // Focus is locked by design; only a free focus is worth a word.
-              detail: `${cameraName(s) ?? ""} · ${m.camera.height}p · ${m.camera.fps} fps${m.camera.focusLocked ? "" : " · focus free"}`,
+              state: "healthy",
+              word: "Healthy",
+              detail: `${cameraName(s) ?? ""} · ${m.camera.height}p · ${m.camera.fps} fps`,
             }
           : {
               id: "camera",
@@ -273,8 +270,8 @@ export function rows(s: AppState): Row[] {
           id: "imu",
           icon: "imu",
           name: "IMU",
-          state: "warning",
-          word: "Missing",
+          state: "info",
+          word: "None",
           detail: "Camera only",
         }
       : p.motion === "denied"
@@ -299,7 +296,7 @@ export function rows(s: AppState): Row[] {
               id: "imu",
               icon: "imu",
               name: "IMU",
-              state: "warning",
+              state: "info",
               word: "Can't sync",
               detail: "Camera only",
             };
@@ -355,6 +352,107 @@ export function rows(s: AppState): Row[] {
   return [cameraRow, imu, gps, storage];
 }
 
+/** Has it, hasn't, or the platform can't say. */
+export type Has = "yes" | "no" | "unknown";
+
+/** One capability line under a status row (behaviour.md, "Capabilities"). */
+export interface Capability {
+  readonly id: string;
+  readonly name: string;
+  readonly has: Has;
+  readonly value: string;
+}
+
+/**
+ * The capability lines under each status row. Only for what is recorded: none under a camera that
+ * can't record or an IMU that isn't recorded. Storage has one only on the web.
+ */
+export function capabilities(s: AppState): Record<Row["id"], Capability[]> {
+  const { permissions: p, settings: on, measurements: m } = s;
+  const c = cameraCapabilities(s);
+  const used = camera(s);
+  const cameraLines: Capability[] =
+    p.camera === "granted" && used && usable(used)
+      ? [
+          line("exposure", "Manual exposure", c.manualExposure, "Set by the app", "Automatic"),
+          {
+            id: "focus",
+            name: "Focus locked",
+            ...{
+              locked: {
+                has: "yes" as const,
+                value: c.focusM === null ? "At infinity" : `At ${c.focusM.toFixed(1)} m`,
+              },
+              fixed: { has: "yes" as const, value: "Fixed-focus lens" },
+              automatic: { has: "no" as const, value: "Automatic" },
+              unknown: { has: "unknown" as const, value: "Can't be controlled" },
+            }[c.focus],
+          },
+          {
+            id: "stabilisation",
+            name: "Stabilisation off",
+            ...{
+              off: { has: "yes" as const, value: "Off" },
+              on: { has: "no" as const, value: "Always on" },
+              unknown: { has: "unknown" as const, value: "May be on" },
+            }[c.stabilisation],
+          },
+          line(
+            "frame-timing",
+            "Frame timing",
+            c.frameTiming === "exposure",
+            "Start of exposure",
+            "Arrival time",
+          ),
+          line(
+            "readout",
+            "Rolling-shutter readout",
+            c.readoutMs !== null,
+            `${(c.readoutMs ?? 0).toFixed(1)} ms`,
+            "Not reported",
+          ),
+        ]
+      : [];
+  const recordsImu = on.imu && m.imu.available && p.motion === "granted" && m.imu.onCameraClock;
+  const imu: Capability[] = recordsImu
+    ? [
+        line(
+          "raw",
+          "Raw sensors",
+          m.imu.raw,
+          "Uncalibrated",
+          m.imu.rounded ? "Bias-corrected, rounded" : "Bias-corrected",
+        ),
+        line(
+          "sample-timing",
+          "Sample timing",
+          m.imu.sampleTiming === "sample",
+          "Per sample",
+          "Arrival time",
+        ),
+      ]
+    : [];
+  const storage: Capability[] = s.web
+    ? [
+        line(
+          "kept",
+          "Kept until downloaded",
+          m.storageKept,
+          "Kept by the browser",
+          "Browser may clear it",
+        ),
+      ]
+    : [];
+  return { camera: cameraLines, imu, gps: [], storage };
+}
+
+const line = (id: string, name: string, has: boolean, yes: string, no: string): Capability => ({
+  id,
+  name,
+  has: has ? "yes" : "no",
+  value: has ? yes : no,
+});
+
 const off = (id: Sensor, icon: IconName, name: string): Row => ({
   id,
   icon,
@@ -370,7 +468,9 @@ const every = (seconds: number): string => (seconds === 1 ? "once a second" : `e
 export function feedMessage(s: AppState): FeedMessage | null {
   switch (s.permissions.camera) {
     case "granted":
-      return null;
+      return camera(s)
+        ? null
+        : { title: "No camera", body: "This device has none the app can use.", action: null };
     case "denied":
       return {
         title: "Camera access needed",
@@ -382,11 +482,30 @@ export function feedMessage(s: AppState): FeedMessage | null {
   }
 }
 
+/** Safari's message, which takes the whole screen: the app doesn't run there (yet). */
+export function unsupportedMessage(
+  s: AppState,
+): { title: string; body: string; action: string | null } | null {
+  switch (s.web?.unsupported) {
+    case "safari":
+      return {
+        title: "Safari isn't supported yet",
+        body: "This version of the app runs in Chrome, Edge and Firefox.",
+        action: "Copy link",
+      };
+    case "webkit":
+      return {
+        title: "This browser isn't supported yet",
+        body: "This version of the app doesn't run on iPhone and iPad yet.",
+        action: null,
+      };
+    default:
+      return null;
+  }
+}
+
 export const SETTINGS = {
-  autoCamera: {
-    name: "Automatic camera",
-    detail: "The widest back camera",
-  },
+  autoCamera: { name: "Automatic camera", detail: "The widest back camera" },
   imu: { name: "IMU", detail: "Gyroscope and accelerometer" },
   gps: { name: "GPS", detail: "Position, about once a second" },
   autoFrameRate: {
@@ -416,8 +535,8 @@ export interface CameraOption {
 }
 
 /**
- * The camera list: every camera of the phone, back before front, wide to narrow; then a chosen
- * camera that isn't on this phone, so the choice stays visible.
+ * The camera list: every camera of the device, back before front, wide to narrow; then a chosen
+ * camera that isn't on this device, so the choice stays visible.
  */
 export function cameraOptions(s: AppState): CameraOption[] {
   const all = s.measurements.cameras;
@@ -425,26 +544,27 @@ export function cameraOptions(s: AppState): CameraOption[] {
   const used = camera(s);
   const missing = unavailableCamera(s.settings.camera, all);
   const options: CameraOption[] = orderCameras(all).map((c) => {
-    const fov = `${Math.round(c.fovDeg)}°`;
+    const view = c.fovDeg === null ? "" : `${Math.round(c.fovDeg)}° · `;
     const detail = !usable(c)
       ? "None of the frame rates"
       : kind(c, all) === "telephoto"
-        ? `${fov} · narrow view`
-        : `${fov} · up to ${Math.max(...c.frameRates)} fps`;
+        ? `${view}narrow view`
+        : `${view}up to ${Math.max(...c.frameRates)} fps`;
+    const name = names.get(c.id) ?? c.id;
     return {
       id: c.id,
-      name: names.get(c.id) ?? c.id,
+      name,
       detail,
       inUse: c.id === used?.id,
       available: usable(c),
-      chosenButUnavailable: missing?.id === c.id,
+      chosenButUnavailable: missing?.id === c.id && missing.name === name,
     };
   });
-  if (missing && !all.some((c) => c.id === missing.id)) {
+  if (missing && !options.some((o) => o.chosenButUnavailable)) {
     options.push({
       id: missing.id,
       name: missing.name,
-      detail: "Not on this phone",
+      detail: "Not on this device",
       inUse: false,
       available: false,
       chosenButUnavailable: true,
@@ -459,9 +579,9 @@ export function cameraNote(s: AppState): { text: string; level: "warning" | "inf
   const used = camera(s);
   const missing = unavailableCamera(s.settings.camera, all);
   if (missing && used && usable(used)) {
-    const why = all.some((c) => c.id === missing.id)
+    const why = chosenCamera(missing, all)
       ? "can't record at any of the frame rates"
-      : "isn't on this phone";
+      : "isn't on this device";
     const name = phrase(missing.name).replace(/^the/, "The");
     return {
       text: `${name} ${why}. Recording with ${phrase(cameraName(s) ?? "")}.`,
@@ -511,6 +631,11 @@ export const TEXT = {
   undo: "Undo",
   noRecordings: "No recordings yet.",
   dismiss: "Dismiss",
+  gotIt: "Got it",
+  download: "Download",
+  notDownloaded: "Not downloaded",
+  introCard: "Browser version: recordings are lower quality than with the Android app.",
+  downloadCard: "Recording saved – download it to keep it",
   close: "Close",
   startRecording: "Start recording",
   stopRecording: "Stop recording",

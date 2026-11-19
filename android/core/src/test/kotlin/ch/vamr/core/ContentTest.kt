@@ -41,28 +41,95 @@ class ContentTest {
     @Test
     fun `camera only when the IMU's clock can't be matched to the camera's`() {
         val s = state(Scenarios.StateSpec(imuOnCameraClock = false))
-        assertEquals(Row(Sensor.IMU, IconName.IMU, "IMU", RowState.WARNING, "Can't sync", "Camera only"), rows(s)[1])
-        val issue = issues(s)[0]
-        assertEquals(Sensor.IMU, issue.id)
-        assertEquals("Recording camera only.", issue.detail)
-        assertNull(issue.action)
+        // Nothing the user can do: a limitation, said in the row, not a warning.
+        assertEquals(Row(Sensor.IMU, IconName.IMU, "IMU", RowState.INFO, "Can't sync", "Camera only"), rows(s)[1])
+        assertEquals(emptyList(), issues(s))
+        assertEquals(emptyList(), capabilities(s)[Sensor.IMU])
     }
 
     private fun measured(f: (Measurements) -> Measurements): AppState = state().let { it.copy(measurements = f(it.measurements)) }
 
     @Test
-    fun `a lens that keeps its stabilisation is a warning`() {
-        val s = measured { it.copy(camera = it.camera.copy(stabilisationOff = false)) }
-        assertEquals(RowState.WARNING, rows(s)[0].state)
-        assertEquals("Stabilised", rows(s)[0].word)
-        assertEquals(Sensor.CAMERA, issues(s)[0].id)
+    fun `a lens that keeps its stabilisation is a limitation, not a warning`() {
+        val s = measured { it.copy(camera = it.camera.copy(stabilisation = Measurements.Stabilisation.ON)) }
+        assertEquals(RowState.HEALTHY, rows(s)[0].state)
+        assertEquals("Healthy", rows(s)[0].word)
+        assertEquals(emptyList(), issues(s))
+        assertEquals(
+            Capability("stabilisation", "Stabilisation off", Has.NO, "Always on"),
+            capabilities(s).getValue(Sensor.CAMERA).single { it.id == "stabilisation" },
+        )
     }
 
     @Test
-    fun `camera only on a phone without motion sensors`() {
-        val s = measured { it.copy(imu = Measurements.Imu(false, 0, false)) }
-        assertEquals("Missing", rows(s)[1].word)
-        assertEquals(listOf("No motion sensors"), issues(s).map { it.title })
+    fun `camera only on a phone without motion sensors, without a warning`() {
+        val s = measured { it.copy(imu = it.imu.copy(available = false)) }
+        assertEquals(Row(Sensor.IMU, IconName.IMU, "IMU", RowState.INFO, "None", "Camera only"), rows(s)[1])
+        assertEquals(emptyList(), issues(s))
+    }
+
+    private fun lines(s: AppState) = capabilities(s).mapValues { (_, v) -> v.map { listOf(it.name, it.has.name, it.value) } }
+
+    @Test
+    fun `capabilities are all there on a good phone, with no storage line in the app`() {
+        assertEquals(
+            mapOf(
+                Sensor.CAMERA to listOf(
+                    listOf("Manual exposure", "YES", "Set by the app"),
+                    listOf("Focus locked", "YES", "At infinity"),
+                    listOf("Stabilisation off", "YES", "Off"),
+                    listOf("Frame timing", "YES", "Start of exposure"),
+                    listOf("Rolling-shutter readout", "YES", "12.4 ms"),
+                ),
+                Sensor.IMU to listOf(
+                    listOf("Raw sensors", "YES", "Uncalibrated"),
+                    listOf("Sample timing", "YES", "Per sample"),
+                ),
+                Sensor.GPS to emptyList(),
+                null to emptyList(),
+            ),
+            lines(state()),
+        )
+    }
+
+    @Test
+    fun `capabilities say what a device can't do, with a question mark where it can't tell`() {
+        val s = state(Scenarios.StateSpec(profile = "firefox-android"))
+        assertEquals(
+            listOf(
+                listOf("Manual exposure", "NO", "Automatic"),
+                listOf("Focus locked", "UNKNOWN", "Can't be controlled"),
+                listOf("Stabilisation off", "UNKNOWN", "May be on"),
+                listOf("Frame timing", "NO", "Arrival time"),
+                listOf("Rolling-shutter readout", "NO", "Not reported"),
+            ),
+            lines(s)[Sensor.CAMERA],
+        )
+        assertEquals(
+            listOf(listOf("Raw sensors", "NO", "Bias-corrected"), listOf("Sample timing", "NO", "Arrival time")),
+            lines(s)[Sensor.IMU],
+        )
+        assertEquals("Bias-corrected, rounded", capabilities(state(Scenarios.StateSpec(profile = "chrome-android")))[Sensor.IMU]?.first()?.value)
+    }
+
+    @Test
+    fun `capabilities say where a locked focus is when it isn't at infinity`() {
+        val s = measured { it.copy(camera = it.camera.copy(focusM = 1.46)) }
+        assertEquals(Capability("focus", "Focus locked", Has.YES, "At 1.5 m"), capabilities(s).getValue(Sensor.CAMERA)[1])
+    }
+
+    @Test
+    fun `capabilities are only there for what is recorded`() {
+        assertEquals(emptyList(), capabilities(state(Scenarios.StateSpec(camera = CameraAccess.DENIED)))[Sensor.CAMERA])
+        assertEquals(emptyList(), capabilities(state(Scenarios.StateSpec(imu = false)))[Sensor.IMU])
+        assertEquals(emptyList(), capabilities(state(Scenarios.StateSpec(motion = Access.DENIED)))[Sensor.IMU])
+    }
+
+    @Test
+    fun `capabilities never make the status amber on their own`() {
+        for (profile in listOf("chrome-android", "firefox-android", "laptop", "stabilised-lens")) {
+            assertEquals(Overall.OK, overall(state(Scenarios.StateSpec(profile = profile))), profile)
+        }
     }
 
     @Test

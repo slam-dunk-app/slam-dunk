@@ -35,6 +35,42 @@ describe("status page", () => {
   });
 });
 
+describe("status page, capabilities", () => {
+  it("lists them under their sensor row, with a symbol each", () => {
+    const el = render("status", { web: {}, profile: "chrome-android" });
+    const under = (row: string) =>
+      [...el.querySelectorAll(`[data-key="row-${row}"] + .capabilities .capability`)].map((c) => [
+        c.classList[1],
+        c.querySelector(".capability-name")?.textContent,
+      ]);
+    expect(under("camera")).toHaveLength(5);
+    expect(under("camera")[2]).toEqual(["capability-unknown", "Stabilisation off"]);
+    expect(under("imu")).toEqual([
+      ["capability-no", "Raw sensors"],
+      ["capability-yes", "Sample timing"],
+    ]);
+    expect(under("storage")).toEqual([["capability-yes", "Kept until downloaded"]]);
+    expect(under("gps")).toEqual([]);
+  });
+
+  it("offers the fix for storage the browser may clear", () => {
+    const el = render("status", { web: { keepFix: "install" }, profile: "firefox-android" });
+    expect(actions(el)).toEqual(["fix:persistence"]);
+    expect(el.querySelector('[data-action="fix:persistence"]')?.textContent).toBe("Install");
+  });
+});
+
+describe("recordings page, web", () => {
+  it("offers Download and Delete, and no folder", () => {
+    const el = render("recordings", { web: { notDownloaded: 1 }, selected: 0 });
+    expect(actions(el).filter((a) => !a?.startsWith("select:"))).toEqual([
+      "download:f0",
+      "delete:f0",
+    ]);
+    expect(el.querySelector(".recording small")?.textContent).toMatch(/· Not downloaded$/);
+  });
+});
+
 describe("status page, frame rate", () => {
   it("offers settings as the fix for a manual rate the camera can't do", () => {
     const el = render("status", { frameRate: 60, frameRates: [10, 25, 30, 50] });
@@ -160,15 +196,15 @@ describe("settings page, camera", () => {
     ]);
   });
 
-  it("keeps a chosen camera that isn't on this phone, outlined, and says what it records with", () => {
+  it("keeps a chosen camera that isn't on this device, outlined, and says what it records with", () => {
     const el = render("settings", { cameraChoice: { id: "0/5", name: "Telephoto 3×" } });
     const chosen = group(el)?.querySelector(".option-chosen");
     expect(chosen?.querySelector("b")?.textContent).toBe("Telephoto 3×");
     expect(chosen?.getAttribute("aria-label")).toBe(
-      "Telephoto 3×, Not on this phone, chosen, not available",
+      "Telephoto 3×, Not on this device, chosen, not available",
     );
     expect(group(el)?.querySelector(".option-in-use b")?.textContent).toBe("Ultra-wide");
-    expect(note(el)).toBe("The telephoto 3× isn't on this phone. Recording with the ultra-wide.");
+    expect(note(el)).toBe("The telephoto 3× isn't on this device. Recording with the ultra-wide.");
   });
 
   it("says the front camera's preview isn't mirrored", () => {

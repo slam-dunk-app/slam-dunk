@@ -70,11 +70,14 @@ data class Measurements(
     val imu: Imu = Imu(),
     val gps: Gps = Gps(),
     val freeBytes: Long = 0,
+    /** Recordings stay until the user deletes them. Always true in an app; the web may lose them. */
+    val storageKept: Boolean = true,
     /** Bytes written per second of recording, at the rate in use. */
     val dataRate: Double = 1.0,
     /** The local power grid in Hz, guessed from the country. Never shown. */
     val mainsHz: Int = 50,
 ) {
+    /** What the camera can do: the capability lines (behaviour.md, "Capabilities"). */
     data class Camera(
         /** "Ultra-wide" or "Main". */
         val lens: String = "Main",
@@ -83,16 +86,37 @@ data class Measurements(
         val fps: Int = 30,
         /** The rates this camera can do, as reported and checked (behaviour.md, "Frame rate"). */
         val frameRates: List<Int> = FRAME_RATES,
-        val focusLocked: Boolean = true,
-        /** False if the phone can't turn the lens's optical stabilisation off. */
-        val stabilisationOff: Boolean = true,
+        /** The app sets exposure time and ISO itself. */
+        val manualExposure: Boolean = true,
+        val focus: Focus = Focus.LOCKED,
+        /** Where a locked focus is, in metres; null for infinity. */
+        val focusM: Double? = null,
+        val stabilisation: Stabilisation = Stabilisation.OFF,
+        val frameTiming: Timing = Timing.SAMPLE,
+        /** The rolling shutter's readout time the frames report, or null if they don't. */
+        val readoutMs: Double? = null,
     )
+
+    enum class Focus { LOCKED, FIXED, AUTOMATIC, UNKNOWN }
+
+    enum class Stabilisation { OFF, ON, UNKNOWN }
+
+    /**
+     * When a frame or sample was taken: its own timestamp (for frames, the start of exposure), or
+     * only when it arrived.
+     */
+    enum class Timing { SAMPLE, ARRIVAL }
 
     data class Imu(
         val available: Boolean = true,
         val rateHz: Int = 200,
         /** The IMU's timestamps are on the camera's clock, or can be converted onto it. */
         val onCameraClock: Boolean = true,
+        /** Uncalibrated gyroscope and accelerometer: no bias correction from the platform. */
+        val raw: Boolean = true,
+        /** The values are rounded (some browsers do). */
+        val rounded: Boolean = false,
+        val sampleTiming: Timing = Timing.SAMPLE,
     )
 
     /** [accuracyM] is null until the first fix. */
