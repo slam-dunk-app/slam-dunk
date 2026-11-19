@@ -1,0 +1,613 @@
+/* Values follow the recording app's design tokens (design/tokens.json):
+   system UI font, dark surfaces, white controls, status colours. */
+:root {
+  --bg: #0b0b0d;
+  --card: #1c1c1e;
+  --glass: rgba(28, 28, 30, 0.72);
+  --control: rgba(255, 255, 255, 0.14);
+  --pressed: rgba(255, 255, 255, 0.1);
+  --divider: rgba(255, 255, 255, 0.18);
+  --text: #fff;
+  --text-2: rgba(255, 255, 255, 0.72);
+  --text-3: rgba(255, 255, 255, 0.62);
+  --tracked: #64d2ff;
+  --danger: #ff6961;
+  --radius: 14px;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.4 system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+code {
+  font: 0.92em ui-monospace, monospace;
+}
+
+/* ------------------------------------------------------------ start page */
+
+.start {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+
+.start-card {
+  width: min(560px, 100%);
+}
+
+.start h1 {
+  font-size: 34px;
+  font-weight: 700;
+  margin: 0 0 6px;
+}
+
+.lead {
+  color: var(--text-2);
+  margin: 0 0 22px;
+}
+
+.drop {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 26px 16px 22px;
+  text-align: center;
+  color: var(--text-2);
+  border: 1.5px dashed var(--divider);
+  border-radius: var(--radius);
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.drop.over {
+  border-color: var(--tracked);
+  background: rgba(100, 210, 255, 0.06);
+}
+
+.drop-title {
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.drop-choose {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.drop-choose button {
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--control);
+  font-weight: 500;
+}
+
+.drop-choose button:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.empty {
+  color: var(--text-3);
+  text-align: center;
+  margin: 22px 0 0;
+}
+
+.run-list {
+  list-style: none;
+  padding: 0;
+  margin: 18px 0 0;
+  display: grid;
+  gap: 8px;
+}
+
+.run {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--card);
+  border-radius: var(--radius);
+  padding-right: 8px;
+}
+
+.run-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: 14px 8px 14px 16px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+a.run-main:hover {
+  background: #2c2c2e;
+}
+
+.run-rec {
+  font-size: 17px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-path {
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.run-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.run-state .progress {
+  flex-basis: 100%;
+  margin: 2px 0 2px;
+}
+
+.run-done .run-status {
+  color: var(--text);
+}
+
+.run-error {
+  color: var(--danger);
+}
+
+.run-log {
+  color: var(--text-2);
+}
+
+.run-delete {
+  color: var(--text-3);
+}
+
+.run-delete:hover {
+  color: var(--danger);
+}
+
+.progress > div {
+  height: 100%;
+  background: var(--text);
+  transition: width 0.3s;
+}
+
+.progress > .indeterminate {
+  animation: pulse 1s ease-in-out infinite alternate;
+}
+
+.loading {
+  margin-top: 18px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--control);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+#progress-bar {
+  height: 100%;
+  background: var(--text);
+  transition: width 0.1s;
+}
+
+#progress-bar.indeterminate {
+  animation: pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.error {
+  margin-top: 18px;
+  color: var(--danger);
+}
+
+/* ------------------------------------------------------------ viewer */
+
+.app {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--divider);
+  min-width: 0;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+}
+
+.run-name {
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.run-detail {
+  color: var(--text-3);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.icon-button {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.icon-button:hover {
+  background: var(--control);
+}
+
+.icon-button svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.segmented {
+  display: flex;
+  background: var(--control);
+  border-radius: 9px;
+  padding: 2px;
+  flex: none;
+}
+
+.segmented button {
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.segmented button.on {
+  background: var(--text);
+  color: var(--card);
+}
+
+.segmented.small button {
+  padding: 4px 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Stage and layouts */
+
+.stage {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.slot {
+  position: absolute;
+}
+
+.layout-map .main,
+.layout-camera .main {
+  inset: 0;
+}
+
+.layout-map .pip,
+.layout-camera .pip {
+  top: 12px;
+  right: 12px;
+  width: min(34%, 520px);
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--divider);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.55);
+  z-index: 2;
+}
+
+.layout-split .main {
+  inset: 0 50% 0 0;
+}
+
+.layout-split .pip {
+  inset: 0 0 0 50%;
+  border-left: 1px solid var(--divider);
+}
+
+.layout-split .swap {
+  display: none;
+}
+
+.view-frame,
+.scene,
+.camera {
+  position: absolute;
+  inset: 0;
+}
+
+.scene canvas,
+.camera canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.camera {
+  background: #000;
+}
+
+.swap {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  z-index: 3;
+}
+
+.swap svg {
+  width: 18px;
+  height: 18px;
+}
+
+.view-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  z-index: 1;
+}
+
+.view-controls button {
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  color: var(--text-2);
+  border: 1px solid transparent;
+}
+
+.view-controls button:hover {
+  color: var(--text);
+}
+
+.view-controls button.on {
+  color: var(--text);
+  border-color: var(--divider);
+  background: rgba(60, 60, 64, 0.8);
+}
+
+/* In the small picture-in-picture, only the most useful controls. */
+.pip .view-controls {
+  right: 8px;
+  bottom: 8px;
+}
+
+.layout-map .pip .view-controls,
+.layout-camera .pip .view-controls button:not(#vc-follow, #vc-fit) {
+  display: none;
+}
+
+/* HUD over the stage */
+
+.hud {
+  position: absolute;
+  z-index: 2;
+  background: var(--glass);
+  backdrop-filter: blur(16px);
+  border-radius: var(--radius);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.status-card {
+  top: 12px;
+  left: 12px;
+  padding: 9px 14px;
+  max-width: min(360px, calc(100% - 24px));
+}
+
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--status);
+  box-shadow: 0 0 10px var(--status);
+}
+
+.status-hint {
+  color: var(--text-2);
+  font-size: 13px;
+  margin-top: 3px;
+}
+
+.status-card:not(.has-hint) .status-hint {
+  display: none;
+}
+
+.stats {
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  gap: 18px;
+  padding: 9px 16px;
+}
+
+.stats > div {
+  display: grid;
+}
+
+.stats .label {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.stats .value {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  min-width: 4.5ch;
+}
+
+/* In the split layout the HUD sits on the camera side; keep it clear of
+   the 3D view's controls. */
+.layout-split .stats {
+  bottom: 40px;
+}
+
+/* Transport */
+
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--divider);
+}
+
+.play {
+  background: var(--text);
+  color: var(--card);
+}
+
+.play:hover {
+  background: #e5e5ea;
+}
+
+.play svg {
+  fill: currentColor;
+  stroke: none;
+}
+
+.play .i-pause,
+.play.playing .i-play {
+  display: none;
+}
+
+.play.playing .i-pause {
+  display: block;
+}
+
+.time {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  white-space: nowrap;
+  min-width: 11ch;
+}
+
+.timeline {
+  flex: 1;
+  height: 40px;
+  position: relative;
+  min-width: 80px;
+}
+
+.timeline-track,
+.timeline-track canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  cursor: pointer;
+}
+
+@media (max-width: 720px) {
+  .bar {
+    flex-wrap: wrap;
+  }
+  .layout-map .pip,
+  .layout-camera .pip {
+    width: 42%;
+  }
+  .stats {
+    gap: 12px;
+    padding: 8px 12px;
+  }
+  .stats .value {
+    font-size: 15px;
+  }
+  .transport {
+    flex-wrap: wrap;
+  }
+  .timeline {
+    order: 5;
+    flex-basis: 100%;
+  }
+}

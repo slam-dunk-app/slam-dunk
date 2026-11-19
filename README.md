@@ -55,6 +55,7 @@ Install what the part you work on needs:
 | Python tools ([`vamr_dataset/`](vamr_dataset), [`importers/`](importers)) | [uv](https://docs.astral.sh/uv/) (it fetches Python and the packages in `uv.lock`) |
 | Design system ([`design/`](design)) | Node.js 24; Chromium and ffmpeg for the smoke test, stills and videos |
 | Android app ([`android/`](android)) | JDK 21, the Android SDK (platform 37, build-tools 36.0.0); uv and Node.js for some tests |
+| Backend and hub ([`ros2_ws/`](ros2_ws), [`hub/`](hub)) | Docker; Node.js 22+ only to work on the hub's web app |
 
 Libraries are pinned by each part's lock file (`uv.lock`,
 `design/package-lock.json`, the Gradle version catalog and wrapper).
@@ -63,6 +64,21 @@ Libraries are pinned by each part's lock file (`uv.lock`,
 at pinned versions: run `nix develop`, or `direnv allow` once with
 [nix-direnv](https://github.com/nix-community/nix-direnv). The commands in
 the READMEs then work unchanged. Nix is never required.
+
+---
+
+## 🛰️ Processing and viewing a recording
+
+```sh
+./scripts/hub.sh
+```
+
+opens the hub in the browser. Drop a recording from the recording app onto it
+(the folder or the `.zip` the app shares): it is played through OpenVINS and
+then opens in a viewer made for SLAM, with the trajectory, the map, the camera
+image with the tracked features, and the tracking status. Earlier runs stay
+listed. See [`hub/README.md`](hub/README.md); to run the backend from the
+command line or with Lichtblick, see [`docs/backend-tutorial.md`](docs/backend-tutorial.md).
 
 ---
 

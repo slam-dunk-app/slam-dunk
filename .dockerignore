@@ -7,5 +7,7 @@ android
 datasets
 design
 importers
-node_modules
+**/node_modules
 runs
+library
+hub/app/dist

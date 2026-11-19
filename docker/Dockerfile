@@ -1,3 +1,11 @@
+# The hub's web app (hub/app), built once here so that running it needs no Node.js.
+FROM node:22-slim AS app
+WORKDIR /app
+COPY hub/app/package.json hub/app/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY hub/app/ ./
+RUN npm run build
+
 FROM ros:humble-ros-base
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -61,6 +69,10 @@ WORKDIR /opt/vamr_ws
 RUN . /opt/ros/humble/setup.sh && \
     . /opt/ov_ws/install/setup.sh && \
     colcon build --symlink-install
+
+# The hub (scripts/hub.sh): its server and the built web app
+COPY hub/vamr_hub /opt/vamr/hub/vamr_hub
+COPY --from=app /app/dist /opt/vamr/hub/app
 
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

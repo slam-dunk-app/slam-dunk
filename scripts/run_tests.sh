@@ -15,7 +15,7 @@ fi
 docker run --rm \
   -v "${REPO_ROOT}:/repo:ro" -w /repo \
   -e PYTHONDONTWRITEBYTECODE=1 \
-  -e PYTHONPATH=ros2_ws/src/vamr_player:ros2_ws/src/vamr_openvins \
+  -e PYTHONPATH=ros2_ws/src/vamr_player:ros2_ws/src/vamr_openvins:hub \
   --entrypoint python3 \
   "${IMAGE}" \
-  -m pytest -p no:cacheprovider "$@" ros2_ws/src/vamr_player/test ros2_ws/src/vamr_openvins/test
+  -m pytest -p no:cacheprovider "$@" ros2_ws/src/vamr_player/test ros2_ws/src/vamr_openvins/test hub/test

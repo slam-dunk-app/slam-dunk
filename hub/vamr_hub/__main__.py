@@ -1,0 +1,38 @@
+"""Start the hub: python3 -m vamr_hub [--library DIR] [--app DIR] [--port N]."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import signal
+from pathlib import Path
+
+from vamr_hub.library import Library
+from vamr_hub.server import serve
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="The VAMR hub: process recordings and view runs.")
+    parser.add_argument("--library", type=Path, default=Path(os.environ.get("VAMR_HUB_LIBRARY", "runs")))
+    parser.add_argument("--app", type=Path, default=Path(os.environ.get("VAMR_HUB_APP", "hub/app/dist")))
+    parser.add_argument("--host", default=os.environ.get("VAMR_HUB_HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("VAMR_HUB_PORT", "8080")))
+    args = parser.parse_args()
+
+    library = Library(args.library)
+    server = serve(library, args.app, args.host, args.port)
+    print(f"VAMR hub ready on port {args.port} (library: {args.library})", flush=True)
+    def on_sigterm(*_: object) -> None:
+        raise KeyboardInterrupt  # docker stop sends SIGTERM: stop as on Ctrl-C
+
+    signal.signal(signal.SIGTERM, on_sigterm)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        library.shutdown()
+
+
+if __name__ == "__main__":
+    main()

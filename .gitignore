@@ -13,3 +13,6 @@ datasets/
 
 # Saved backend runs (scripts/run_demo.sh --record)
 runs/
+
+# The hub's runs (scripts/hub.sh)
+library/
