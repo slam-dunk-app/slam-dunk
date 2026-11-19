@@ -324,7 +324,10 @@ export function capabilities(s: AppState): Record<Row["id"], Capability[]> {
             id: "focus",
             name: "Focus locked",
             ...{
-              locked: { has: "yes" as const, value: "At infinity" },
+              locked: {
+                has: "yes" as const,
+                value: c.focusM === null ? "At infinity" : `At ${c.focusM.toFixed(1)} m`,
+              },
               fixed: { has: "yes" as const, value: "Fixed-focus lens" },
               automatic: { has: "no" as const, value: "Automatic" },
               unknown: { has: "unknown" as const, value: "Can't be controlled" },

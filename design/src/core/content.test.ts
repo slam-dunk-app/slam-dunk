@@ -201,6 +201,15 @@ describe("capabilities", () => {
     });
   });
 
+  it("say where a locked focus is when it isn't at infinity", () => {
+    const s = state();
+    const main = {
+      ...s,
+      measurements: { ...s.measurements, camera: { ...s.measurements.camera, focusM: 1.46 } },
+    };
+    expect(capabilities(main).camera[1]).toMatchObject({ has: "yes", value: "At 1.5 m" });
+  });
+
   it("say when the browser rounds the IMU's values", () => {
     const imu = capabilities(state({ web: {}, profile: "chrome-android" })).imu;
     expect(imu[0]?.value).toBe("Bias-corrected, rounded");

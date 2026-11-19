@@ -254,29 +254,29 @@ Lines appear only for what is recorded: none under a camera that can't
 record, none under an IMU that is off, has no access, is missing or can't
 sync.
 
-| Under   | Line                    | Values                                                                   |
-| ------- | ----------------------- | ------------------------------------------------------------------------ |
-| Camera  | Manual exposure         | ✓ Set by the app · ✕ Automatic                                           |
-| Camera  | Focus locked            | ✓ At infinity · ✓ Fixed-focus lens · ✕ Automatic · ? Can't be controlled |
-| Camera  | Stabilisation off       | ✓ Off · ✕ Always on · ? May be on                                        |
-| Camera  | Frame timing            | ✓ Start of exposure · ✕ Arrival time                                     |
-| Camera  | Rolling-shutter readout | ✓ the readout time ("12.4 ms") · ✕ Not reported                          |
-| IMU     | Raw sensors             | ✓ Uncalibrated · ✕ Bias-corrected · ✕ Bias-corrected, rounded            |
-| IMU     | Sample timing           | ✓ Per sample · ✕ Arrival time                                            |
-| Storage | Kept until downloaded   | ✓ Kept by the browser · ✕ Browser may clear it (web only)                |
+| Under   | Line                    | Values                                                                                                    |
+| ------- | ----------------------- | --------------------------------------------------------------------------------------------------------- |
+| Camera  | Manual exposure         | ✓ Set by the app · ✕ Automatic                                                                            |
+| Camera  | Focus locked            | ✓ At infinity · ✓ At the distance ("At 1.5 m") · ✓ Fixed-focus lens · ✕ Automatic · ? Can't be controlled |
+| Camera  | Stabilisation off       | ✓ Off · ✕ Always on · ? May be on                                                                         |
+| Camera  | Frame timing            | ✓ Start of exposure · ✕ Arrival time                                                                      |
+| Camera  | Rolling-shutter readout | ✓ the readout time ("12.4 ms") · ✕ Not reported                                                           |
+| IMU     | Raw sensors             | ✓ Uncalibrated · ✕ Bias-corrected · ✕ Bias-corrected, rounded                                             |
+| IMU     | Sample timing           | ✓ Per sample · ✕ Arrival time                                                                             |
+| Storage | Kept until downloaded   | ✓ Kept by the browser · ✕ Browser may clear it (web only)                                                 |
 
 How each is found:
 
-| Line                    | Android (Camera2, sensors)                                                                                                                                                  | Web                                                                                                                                                                                          |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Manual exposure         | ✓ with manual sensor control (exposure time and ISO).                                                                                                                       | ✓ if the camera track's capabilities offer manual exposure mode, exposure time and ISO, and its settings show they took effect. Firefox has none: ✕.                                         |
-| Focus locked            | ✓ if focus can be set by hand (locked at infinity), or the minimum focus distance is 0 (a fixed-focus lens).                                                                | ✓ if the track offers manual focus mode and a focus distance. ✕ if it offers only continuous or single-shot autofocus. ? if it says nothing about focus (Firefox, many webcams).             |
-| Stabilisation off       | ✓ if electronic stabilisation can be turned off and optical stabilisation is absent or can be turned off; ✕ if optical stabilisation can't. The capture results confirm it. | Always ?: no browser reports it, and Chrome on Android turns it on wherever the camera supports it.                                                                                          |
-| Frame timing            | ✓ always: Android's frame timestamp is the start of exposure.                                                                                                               | ✓ where frames come with the camera's own timestamp (Chrome on Android, through a track processor); ✕ where only the time a frame arrived is known. Until the timestamp design, provisional. |
-| Rolling-shutter readout | ✓ if each frame reports its rolling-shutter skew.                                                                                                                           | Always ✕.                                                                                                                                                                                    |
-| Raw sensors             | ✓ if the uncalibrated gyroscope and accelerometer exist.                                                                                                                    | Always ✕. "rounded" when the samples all lie on a 0.1 grid (Chromium rounds them).                                                                                                           |
-| Sample timing           | ✓ always: every sensor event carries its own timestamp.                                                                                                                     | ✓ with the Generic Sensor API (each reading has a timestamp); ✕ with only `devicemotion` events (Firefox). Provisional, like frame timing.                                                   |
-| Kept until downloaded   | Not shown: the app's files are always kept.                                                                                                                                 | Whether the browser granted persistent storage.                                                                                                                                              |
+| Line                    | Android (Camera2, sensors)                                                                                                                                                 | Web                                                                                                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Manual exposure         | ✓ with manual sensor control (exposure time and ISO).                                                                                                                      | ✓ if the camera track's capabilities offer manual exposure mode, exposure time and ISO, and its settings show they took effect. Firefox has none: ✕.                                         |
+| Focus locked            | ✓ if focus can be set by hand (locked at infinity, or on a main camera at its hyperfocal distance, see Settings), or the minimum focus distance is 0 (a fixed-focus lens). | ✓ if the track offers manual focus mode and a focus distance. ✕ if it offers only continuous or single-shot autofocus. ? if it says nothing about focus (Firefox, many webcams).             |
+| Stabilisation off       | ✓ once the capture results show both video and optical stabilisation off; ✕ if optical stabilisation can't be turned off, or a result shows either on; ? until then.       | Always ?: no browser reports it, and Chrome on Android turns it on wherever the camera supports it.                                                                                          |
+| Frame timing            | ✓ always: Android's frame timestamp is the start of exposure.                                                                                                              | ✓ where frames come with the camera's own timestamp (Chrome on Android, through a track processor); ✕ where only the time a frame arrived is known. Until the timestamp design, provisional. |
+| Rolling-shutter readout | ✓ if each frame reports its rolling-shutter skew.                                                                                                                          | Always ✕.                                                                                                                                                                                    |
+| Raw sensors             | ✓ if the uncalibrated gyroscope and accelerometer exist.                                                                                                                   | Always ✕. "rounded" when the samples all lie on a 0.1 grid (Chromium rounds them).                                                                                                           |
+| Sample timing           | ✓ always: every sensor event carries its own timestamp.                                                                                                                    | ✓ with the Generic Sensor API (each reading has a timestamp); ✕ with only `devicemotion` events (Firefox). Provisional, like frame timing.                                                   |
+| Kept until downloaded   | Not shown: the app's files are always kept.                                                                                                                                | Whether the browser granted persistent storage.                                                                                                                                              |
 
 Not lines: the lens (in the camera row's detail; a line comes with the
 camera picker), the IMU rate (in the IMU row's detail), lens calibration
@@ -292,10 +292,12 @@ fixed, good default means fewer setup assumptions than options would.
 The default: the widest back camera the app can use (the ultra-wide where
 there is one, otherwise the main camera), at the sensor's aspect ratio with
 about 720 rows, the frame rate chosen automatically (see below), focus fixed
-at infinity, stabilisation off, and an exposure time of at most 10 ms
-(brighter images come from a higher ISO, not a longer exposure, which would
-blur them when the phone moves). The status page names the lens, so a
-recording made with the main camera doesn't go unnoticed.
+at infinity (on a main camera, at its hyperfocal distance where the phone
+reports one, so things from a metre or two on stay sharp), stabilisation
+off, and an exposure time of at most 10 ms (brighter images come from a
+higher ISO, not a longer exposure, which would blur them when the phone
+moves). The status page names the lens, so a recording made with the main
+camera doesn't go unnoticed.
 
 #### Frame rate
 

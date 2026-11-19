@@ -73,8 +73,10 @@ export interface Measurements {
     readonly frameRates: readonly FrameRate[];
     /** The app sets exposure time and ISO itself (behaviour.md, "Capabilities"). */
     readonly manualExposure: boolean;
-    /** Locked at infinity, a lens without focus, automatic, or not known (not controllable). */
+    /** Locked by the app, a lens without focus, automatic, or not known (not controllable). */
     readonly focus: "locked" | "fixed" | "automatic" | "unknown";
+    /** Where a locked focus is, in metres; null for infinity. */
+    readonly focusM: number | null;
     /** "unknown" where the platform can't say, as in browsers. */
     readonly stabilisation: "off" | "on" | "unknown";
     /** What a frame's timestamp marks: the start of its exposure, or when it arrived. */
