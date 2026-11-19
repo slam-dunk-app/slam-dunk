@@ -11,18 +11,23 @@ Other platforms should follow the same rules, or document where they can't.
 
 ## Camera
 
-**Which camera.** The widest back camera the app can use: the ultra-wide where
-there is one (a wide view gives odometry more to track), otherwise the main
-camera. Phones often expose the ultra-wide only as a *physical camera* behind
-the logical back camera; the app then asks for that physical camera's streams
-explicitly (Android 9+). The field of view is computed from each camera's
-focal length and sensor size. The status page names the lens.
+**Which camera.** With Automatic on (the default), the widest back camera the
+app can use: the ultra-wide where there is one (a wide view gives odometry more
+to track), otherwise the main camera. In the settings the user can pick any
+other camera, front ones included; the choice is kept until changed, and a
+recording keeps its camera to the end. Phones often expose the ultra-wide and
+telephoto only as *physical cameras* behind a logical back camera; the app
+then asks for that physical camera's streams explicitly (Android 9+). The
+logical camera itself isn't offered, as it switches lenses on its own; only if
+none of its lenses can be used is it offered rather than no camera. The field
+of view is computed from each camera's focal length and sensor size. The
+status page names the camera in use.
 
-**Size and rate.** At the sensor's aspect ratio, the smallest size with at
-least 720 rows that the camera can deliver at 30 fps, for both recording and
-preview. On the Pixel 9a's ultra-wide (4:3 sensor) that's 1024 × 768. Using
-the sensor's aspect ratio keeps the whole field of view; a 16:9 1280 × 720
-would crop it.
+**Size and rate.** At the sensor's aspect ratio (or within 0.05 of it), the
+smallest size with at least 720 rows that the camera can deliver at 30 fps,
+for both recording and preview. On the Pixel 9a's ultra-wide (4:3 sensor)
+that's 1024 × 768. Using the sensor's aspect ratio keeps the whole field of
+view; a 16:9 1280 × 720 would crop it.
 
 **What is recorded.** The Y plane of `YUV_420_888`: grayscale, as the sensor
 reads it out (not rotated, so rolling shutter runs along the rows), copied row
@@ -33,7 +38,7 @@ by row without its padding.
 | Setting | Value | Why |
 |---|---|---|
 | Focus | Fixed: infinity on the ultra-wide (usually fixed-focus anyway); on a main camera the hyperfocal distance the phone reports, if calibrated, else infinity. | Changing focus changes the intrinsics. |
-| Optical stabilisation | Off, where the lens allows it. Otherwise a warning ("Stabilisation stays on"). | It moves the image against the IMU. |
+| Optical stabilisation | Off, where the lens allows it. Otherwise the status page's "Stabilisation off" line says "Always on". | It moves the image against the IMU. |
 | Video stabilisation | Off. | It warps the image. |
 | Distortion correction | Off, where the camera allows it. | The recorded distortion must match the reported (or calibrated) one. |
 | Edge enhancement | Off, where the camera allows it. | It creates false corners. |
@@ -61,7 +66,11 @@ the phone reports, converted to the recorded images:
   `[k1, k2, k3, p1, p2]` to radtan's `[k1, k2, p1, p2, k3]`.
 - **`T_imu_camera`** from `LENS_POSE_ROTATION` (sensor axes to camera axes).
   The translation only if `LENS_POSE_REFERENCE` is the gyroscope; otherwise
-  zero, a few centimetres off, which calibration corrects.
+  zero, a few centimetres off, which calibration corrects. Where the rotation
+  is missing, or more than 30° from what the camera's facing and
+  `SENSOR_ORIENTATION` give, it's taken from those instead: the Pixel 9a's
+  front camera reports the identity, which would have it look out of the
+  back.
 
 ## Timestamps
 
@@ -78,8 +87,8 @@ fixes.
   while recording); otherwise the camera's clock can't be related to the
   IMU's.
 - In that last case the IMU isn't recorded at all (the format allows IMU data
-  only on the camera's clock), and the app says so: "IMU clock doesn't match
-  camera – recording camera only".
+  only on the camera's clock), and the status page's IMU row says so: "Can't
+  sync", "Camera only".
 
 A frame's timestamp is the start of its exposure (`timestamp_refers_to:
 start_of_exposure`, as Android documents for `SENSOR_TIMESTAMP`).
@@ -180,9 +189,9 @@ something:
 
 ```sh
 adb shell am start -n ch.vamr.recorder/.MainActivity \
-  --es camera main --ez manual_exposure false --ez boot_clock false
+  --ez manual_exposure false --ez boot_clock false
 ```
 
-`camera main` records with the main camera, `manual_exposure false` uses the
+`manual_exposure false` uses the
 camera's own auto-exposure, `boot_clock false` treats the camera's clock as
 unknown and runs the detection above.

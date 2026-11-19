@@ -19,6 +19,7 @@ object TestSupport {
         timing = Timing(Tokens.motion.page.closeDuration, Tokens.motion.card.autoDismiss, Tokens.motion.recordings.undoWindow),
         newRecordingId = "r${now.toLong()}",
         simulateStorage = true,
+        simulateCamera = true,
     )
 
     /** Runs events at the given times (ms), each followed by a tick. */

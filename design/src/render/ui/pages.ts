@@ -3,8 +3,35 @@
  * without boxes; only pinned problems are solid cards.
  */
 
-import { issues, rows, SETTINGS, TEXT, type Issue, type Row } from "../../core/content.ts";
-import type { AppState, PageId, Settings, Thumbnail } from "../../core/state.ts";
+import {
+  cameraLabel,
+  cameraChoice,
+  cameraNote,
+  cameraOptions,
+  capabilities,
+  frameRateLabel,
+  frameRateNote,
+  issues,
+  perMinute,
+  rows,
+  SETTINGS,
+  TEXT,
+  type Capability,
+  type Has,
+  type IconName,
+  type Issue,
+  type Row,
+} from "../../core/content.ts";
+import { FRAME_RATES, unavailableChoice } from "../../core/frame-rate.ts";
+import {
+  cameraRates,
+  frameRate,
+  toggleOn,
+  type AppState,
+  type PageId,
+  type Thumbnail,
+  type Toggle,
+} from "../../core/state.ts";
 import { T } from "../../tokens/index.ts";
 import { h, icon } from "./dom.ts";
 import { RecordingsView } from "./recordings.ts";
@@ -37,18 +64,49 @@ export function pageContent(
     id === "recordings"
       ? new RecordingsView(s, s.page?.since ?? 0, ctx, ctx.act ?? (() => undefined))
       : null;
-  const body =
-    id === "status" ? status(s) : id === "settings" ? settings(s.settings) : view?.element;
+  const body = id === "status" ? status(s) : id === "settings" ? settings(s) : view?.element;
   return { element: h("div", { class: "page-content" }, title, body), recordings: view };
 }
 
 function status(s: AppState): HTMLElement {
   const pinned = issues(s);
+  const lines = capabilities(s);
   return h(
     "div",
     {},
     pinned.length ? h("div", { class: "pins" }, ...pinned.map(pin)) : null,
-    h("div", { class: "rows" }, ...rows(s).map(row)),
+    h(
+      "div",
+      { class: "rows" },
+      ...rows(s).map((r) => {
+        const caps = lines[r.id];
+        return caps.length
+          ? h(
+              "div",
+              { class: "row-group" },
+              row(r),
+              h("div", { class: "capabilities" }, ...caps.map(capability)),
+            )
+          : row(r);
+      }),
+    ),
+  );
+}
+
+const SYMBOL: Record<Has, IconName> = { yes: "check", no: "close", unknown: "help" };
+
+/** A capability line: check, cross or question mark, its name, and its value on the right. */
+function capability(c: Capability): HTMLElement {
+  return h(
+    "div",
+    { class: `capability capability-${c.has}`, "data-key": `capability-${c.id}` },
+    h(
+      "span",
+      { class: "capability-symbol" },
+      icon(SYMBOL[c.has], T.size.icon.capability, T.size.icon.capabilityStroke),
+    ),
+    h("span", { class: "capability-name" }, c.name),
+    h("span", { class: "capability-value" }, c.value),
   );
 }
 
@@ -58,6 +116,12 @@ export function badge(level: "warning" | "error"): HTMLElement {
     { class: `badge badge-${level}` },
     icon("alert", T.size.icon.badge, T.size.icon.badgeStroke),
   );
+}
+
+/** The fix a pinned problem's button runs. */
+function fixAction(i: Issue): string {
+  if (i.opens) return `open:${i.opens}`;
+  return `fix:${i.id}`;
 }
 
 function pin(i: Issue): HTMLElement {
@@ -73,8 +137,8 @@ function pin(i: Issue): HTMLElement {
         {
           type: "button",
           class: "action",
-          "data-action": `fix:${i.id}`,
-          "data-key": `fix-${i.id}`,
+          "data-action": fixAction(i),
+          "data-key": fixAction(i).replace(":", "-"),
         },
         i.action,
       ),
@@ -106,8 +170,8 @@ function mark(r: Row): HTMLElement {
   return h("span", { class: "mark" }, r.word);
 }
 
-function settings(on: Settings): HTMLElement {
-  const toggle = (key: keyof Settings) =>
+function settings(s: AppState): HTMLElement {
+  const toggle = (key: Toggle) =>
     h(
       "div",
       { class: "row" },
@@ -123,7 +187,7 @@ function settings(on: Settings): HTMLElement {
           type: "button",
           class: "switch",
           role: "switch",
-          "aria-checked": String(on[key]),
+          "aria-checked": String(toggleOn(s.settings, key)),
           "aria-labelledby": `setting-${key}`,
           "data-action": `toggle:${key}`,
           "data-key": `toggle-${key}`,
@@ -132,10 +196,140 @@ function settings(on: Settings): HTMLElement {
         h("i", { class: "switch-knob" }),
       ),
     );
+  // The camera first: the frame rates depend on it.
   return h(
     "div",
-    {},
-    h("div", { class: "rows" }, toggle("imu"), toggle("gps")),
-    h("p", { class: "footnote" }, TEXT.settingsFootnote),
+    { class: "rows" },
+    cameraGroup(s, toggle),
+    h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
+    toggle("imu"),
+    toggle("gps"),
   );
+}
+
+/**
+ * The camera setting: the Automatic switch and the list; a plain row where there's only one
+ * camera; the switch and a note in place of the list without camera access.
+ */
+function cameraGroup(s: AppState, toggle: (key: Toggle) => HTMLElement): HTMLElement {
+  const choice = cameraChoice(s);
+  if (choice.kind === "only") {
+    return h(
+      "div",
+      { class: "row" },
+      h(
+        "span",
+        { class: "row-text" },
+        h("b", {}, SETTINGS.camera.name),
+        h("small", {}, choice.detail),
+      ),
+    );
+  }
+  return h(
+    "div",
+    { class: "setting-group" },
+    toggle("autoCamera"),
+    ...(choice.kind === "list" ? cameras(s) : [h("p", { class: "setting-note" }, choice.note)]),
+  );
+}
+
+/**
+ * The camera list below the Automatic switch, and the note under it: a segmented control on its
+ * side, one camera per row. The thumb sits on the camera in use; screen.ts slides it there.
+ */
+function cameras(s: AppState): (HTMLElement | null)[] {
+  const auto = s.settings.camera === "auto";
+  const options = cameraOptions(s);
+  const note = cameraNote(s);
+  const group = h(
+    "div",
+    {
+      class: "cameras",
+      role: "radiogroup",
+      "aria-label": TEXT.cameraGroup,
+      "aria-disabled": String(auto),
+      "data-segmented": "camera",
+      "data-thumb": String(options.findIndex((o) => o.inUse)),
+    },
+    h("i", { class: "cameras-thumb", "aria-hidden": "true" }),
+    ...options.map((o) => {
+      const classes = [
+        "camera-option",
+        o.available ? "" : "option-unavailable",
+        o.inUse ? "option-in-use" : "",
+        o.chosenButUnavailable ? "option-chosen" : "",
+      ];
+      return h(
+        "button",
+        {
+          type: "button",
+          class: classes.filter(Boolean).join(" "),
+          role: "radio",
+          "aria-checked": String(o.inUse),
+          "aria-label": cameraLabel(o),
+          disabled: auto || !o.available,
+          "data-action": `camera:${o.id}`,
+          "data-key": `camera-${o.id}`,
+        },
+        h("b", {}, o.name),
+        h("small", {}, o.detail),
+      );
+    }),
+  );
+  return [
+    group,
+    note ? h("p", { class: `setting-note setting-note-${note.level}` }, note.text) : null,
+  ];
+}
+
+/**
+ * The frame rate control below the Automatic switch, and the lines under it. The thumb sits on the
+ * rate in use; screen.ts slides it there.
+ */
+function frameRates(s: AppState): (HTMLElement | null)[] {
+  const auto = s.settings.frameRate === "auto";
+  const available = cameraRates(s);
+  const used = frameRate(s);
+  const chosen = unavailableChoice(s.settings.frameRate, available);
+  const note = frameRateNote(s);
+  const group = h(
+    "div",
+    {
+      class: "frame-rates",
+      role: "radiogroup",
+      "aria-label": TEXT.frameRateGroup,
+      "aria-disabled": String(auto),
+      "data-segmented": "frameRate",
+      "data-thumb": String(used === null ? -1 : FRAME_RATES.indexOf(used)),
+    },
+    h("i", { class: "frame-rates-thumb", "aria-hidden": "true" }),
+    ...FRAME_RATES.map((rate) => {
+      const can = available.includes(rate);
+      const classes = [
+        "frame-rate",
+        can ? "" : "option-unavailable",
+        rate === used ? "option-in-use" : "",
+        rate === chosen ? "option-chosen" : "",
+      ];
+      return h(
+        "button",
+        {
+          type: "button",
+          class: classes.filter(Boolean).join(" "),
+          role: "radio",
+          "aria-checked": String(rate === used),
+          "aria-label": frameRateLabel(rate, rate === chosen),
+          disabled: auto || !can,
+          "data-action": `fps:${rate}`,
+          "data-key": `fps-${rate}`,
+        },
+        String(rate),
+      );
+    }),
+  );
+  return [
+    group,
+    note ? h("p", { class: "setting-note setting-note-warning" }, note) : null,
+    h("p", { class: "setting-note" }, perMinute(s.measurements)),
+  ];
 }

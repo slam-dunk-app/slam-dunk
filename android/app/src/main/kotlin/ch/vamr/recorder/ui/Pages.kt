@@ -34,12 +34,38 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import ch.vamr.core.AppState
+import ch.vamr.core.Capability
+import ch.vamr.core.Has
+import ch.vamr.core.capabilities
+import ch.vamr.core.FRAME_RATES
+import ch.vamr.core.FrameRateSetting
+import ch.vamr.core.frameRate
+import ch.vamr.core.frameRateLabel
+import ch.vamr.core.frameRateNote
+import ch.vamr.core.perMinute
+import ch.vamr.core.unavailableChoice
+import ch.vamr.core.CameraChoiceView
+import ch.vamr.core.CameraSetting
+import ch.vamr.core.NoteLevel
+import ch.vamr.core.cameraChoice
+import ch.vamr.core.cameraLabel
+import ch.vamr.core.cameraNote
+import ch.vamr.core.cameraOptions
+import ch.vamr.core.cameraRates
 import ch.vamr.core.Issue
 import ch.vamr.core.Level
 import ch.vamr.core.PageId
@@ -61,6 +87,12 @@ import ch.vamr.core.tokens.Tokens
 class PageActions(
     val fix: (Sensor) -> Unit,
     val toggle: (Setting) -> Unit,
+    /** Tap on a rate of the frame rate control. */
+    val pickFrameRate: (Int) -> Unit,
+    /** Tap on a camera of the camera list, by id. */
+    val pickCamera: (String) -> Unit,
+    /** A fix that leads to another page. */
+    val openPage: (PageId) -> Unit,
     val select: (String) -> Unit,
     val share: (String) -> Unit,
     val delete: (String) -> Unit,
@@ -78,6 +110,12 @@ fun PageContent(
     id: PageId,
     wallNow: Long,
     switchOn: (Setting) -> Double,
+    /** The frame rate control's thumb (a segment index, moving) and how enabled it looks (0–1). */
+    frameRateThumb: () -> Double,
+    frameRatesEnabled: () -> Double,
+    /** The camera list's, likewise: its thumb is a row index. */
+    cameraThumb: () -> Double,
+    camerasEnabled: () -> Double,
     thumbnail: @Composable (String?) -> ImageBitmap?,
     actions: PageActions,
     titleFocus: FocusRequester,
@@ -95,7 +133,7 @@ fun PageContent(
         )
         when (id) {
             PageId.STATUS -> StatusPage(s, actions)
-            PageId.SETTINGS -> SettingsPage(switchOn, { s.settings[it] }, actions)
+            PageId.SETTINGS -> SettingsPage(s, switchOn, frameRateThumb, frameRatesEnabled, cameraThumb, camerasEnabled, actions)
             PageId.RECORDINGS -> RecordingsPage(s, wallNow, thumbnail, actions, reducedMotion)
         }
     }
@@ -112,7 +150,47 @@ private fun StatusPage(s: AppState, actions: PageActions) {
             for (issue in pinned) Pin(issue, actions)
         }
     }
-    Rows(rows(s)) { StatusRowView(it) }
+    val lines = capabilities(s)
+    Rows(rows(s)) { r ->
+        Column {
+            StatusRowView(r)
+            val caps = lines[r.id].orEmpty()
+            if (caps.isNotEmpty()) {
+                Column(
+                    Modifier.padding(
+                        start = (Tokens.size.row.iconColumn + Tokens.space.page.rowGap).dp,
+                        bottom = Tokens.space.page.capabilitiesBottom.dp,
+                    ),
+                ) {
+                    for (c in caps) CapabilityLine(c)
+                }
+            }
+        }
+    }
+}
+
+/** A capability line: check, cross or question mark, its name, and its value on the right. */
+@Composable
+private fun CapabilityLine(c: Capability) {
+    val tertiary = Tokens.color.text.tertiary.color
+    val (icon, color) = when (c.has) {
+        Has.YES -> Icon.CHECK to Tokens.color.status.healthy.color
+        Has.NO -> Icon.CLOSE to tertiary
+        Has.UNKNOWN -> Icon.HELP to tertiary
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Tokens.size.row.capabilityHeight.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.capabilityGap.dp),
+    ) {
+        DesignIcon(icon, Tokens.size.icon.capability, Tokens.size.icon.capabilityStroke, color, shadow = Tokens.shadow.text)
+        BasicText(
+            c.name,
+            Modifier.weight(1f),
+            style = Tokens.typography.detail.onFeed(if (c.has == Has.YES) Tokens.color.text.secondary.color else tertiary),
+        )
+        BasicText(c.value, style = Tokens.typography.detail.onFeed(tertiary), maxLines = 1)
+    }
 }
 
 @Composable
@@ -154,7 +232,13 @@ private fun Pin(issue: Issue, actions: PageActions) {
             BasicText(issue.detail, style = Tokens.typography.detail.style(Tokens.color.text.tertiary.color))
         }
         val sensor = issue.id
-        if (issue.action != null && sensor != null) PrimaryButton(issue.action!!) { actions.fix(sensor) }
+        val opens = issue.opens
+        val action = issue.action
+        if (action != null && opens != null) {
+            PrimaryButton(action) { actions.openPage(opens) }
+        } else if (action != null && sensor != null) {
+            PrimaryButton(action) { actions.fix(sensor) }
+        }
     }
 }
 
@@ -212,29 +296,226 @@ private fun Mark(r: StatusRow) {
 }
 
 @Composable
-private fun SettingsPage(switchOn: (Setting) -> Double, checked: (Setting) -> Boolean, actions: PageActions) {
+private fun SettingsPage(
+    s: AppState,
+    switchOn: (Setting) -> Double,
+    frameRateThumb: () -> Double,
+    frameRatesEnabled: () -> Double,
+    cameraThumb: () -> Double,
+    camerasEnabled: () -> Double,
+    actions: PageActions,
+) {
+    // The camera first: the frame rates depend on it.
     Rows(Setting.entries) { key ->
-        val text = Text.settings.getValue(key)
-        val on = switchOn(key)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = Tokens.size.row.minHeight.dp)
-                // The whole row is the switch, labelled by its text (behaviour.md, Accessibility).
-                .toggleable(value = checked(key), role = Role.Switch) { actions.toggle(key) },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.rowGap.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                BasicText(text.name, style = Tokens.typography.rowTitle.onFeed())
-                BasicText(text.detail, style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
+        if (key == Setting.AUTO_CAMERA) {
+            CameraSettings(s, switchOn(key), cameraThumb(), camerasEnabled(), actions)
+        } else if (key == Setting.AUTO_FRAME_RATE) {
+            // The switch, the rates and the lines below them: one block, without dividers.
+            Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) {
+                SwitchRow(key, s.settings[key], switchOn(key), actions)
+                FrameRates(s, frameRateThumb(), frameRatesEnabled(), actions)
             }
-            Switch(on)
+        } else {
+            SwitchRow(key, s.settings[key], switchOn(key), actions)
         }
     }
+}
+
+@Composable
+private fun SwitchRow(key: Setting, checked: Boolean, on: Double, actions: PageActions) {
+    val text = Text.settings.getValue(key)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = Tokens.size.row.minHeight.dp)
+            // The whole row is the switch, labelled by its text (behaviour.md, Accessibility).
+            .toggleable(value = checked, role = Role.Switch) { actions.toggle(key) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.rowGap.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            BasicText(text.name, style = Tokens.typography.rowTitle.onFeed())
+            BasicText(text.detail, style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
+        }
+        Switch(on)
+    }
+}
+
+/**
+ * The camera setting: the Automatic switch and the camera list below it, as one block; a plain row
+ * where there's only one camera; the switch and a note in place of the list without camera access.
+ */
+@Composable
+private fun CameraSettings(s: AppState, on: Double, thumb: Double, enabled: Double, actions: PageActions) {
+    when (val choice = cameraChoice(s)) {
+        is CameraChoiceView.Only -> Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = Tokens.size.row.minHeight.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                BasicText(Text.CAMERA, style = Tokens.typography.rowTitle.onFeed())
+                BasicText(choice.detail, style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
+            }
+        }
+        else -> Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) {
+            SwitchRow(Setting.AUTO_CAMERA, s.settings[Setting.AUTO_CAMERA], on, actions)
+            if (choice is CameraChoiceView.NoAccess) {
+                BasicText(
+                    choice.note,
+                    Modifier.padding(top = Tokens.space.segmented.below.dp),
+                    style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color),
+                )
+            } else {
+                Cameras(s, thumb, enabled, actions)
+            }
+        }
+    }
+}
+
+/**
+ * The camera list: the frame rates' segmented control on its side, one camera per row, its name on
+ * the left and its detail on the right. The camera in use is under a solid thumb at [thumb] (a row
+ * index, sliding); the list is greyed out by [enabled] while Automatic is on. Then the note.
+ */
+@Composable
+private fun Cameras(s: AppState, thumb: Double, enabled: Double, actions: PageActions) {
+    val t = Tokens.size.segmented
+    val auto = s.settings.camera == CameraSetting.Auto
+    val dim = Tokens.opacity.disabledRow
+    val thumbColor = Tokens.color.segmented.thumb.color
+    Column(
+        Modifier
+            .padding(top = Tokens.space.segmented.above.dp)
+            .fillMaxWidth()
+            .graphicsLayer { alpha = (dim + (1 - dim) * enabled.coerceIn(0.0, 1.0)).toFloat() }
+            .background(Tokens.color.segmented.track.color, RoundedCornerShape((t.row / 2 + t.inset).dp))
+            .padding(t.inset.dp)
+            .drawBehind {
+                if (thumb >= 0) {
+                    val h = t.row.dp.toPx()
+                    drawRoundRect(thumbColor, Offset(0f, h * thumb.toFloat()), Size(size.width, h), CornerRadius(h / 2))
+                }
+            }
+            .selectableGroup()
+            .semantics {
+                contentDescription = Text.CAMERA_GROUP
+                if (auto) disabled()
+            },
+    ) {
+        for (o in cameraOptions(s)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(t.row.dp)
+                    .alpha(if (o.available) 1f else Tokens.opacity.unavailableSegment.toFloat())
+                    .then(
+                        if (o.chosenButUnavailable) {
+                            Modifier.border(t.outline.dp, Tokens.color.segmented.outline.color, CircleShape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clip(CircleShape)
+                    .selectable(selected = o.inUse, enabled = !auto && o.available, role = Role.RadioButton) { actions.pickCamera(o.id) }
+                    .semantics { contentDescription = cameraLabel(o) }
+                    .padding(horizontal = Tokens.space.button.paddingHorizontal.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.rowGap.dp),
+            ) {
+                val onThumb = Tokens.color.segmented.thumbText.color
+                BasicText(
+                    o.name,
+                    Modifier.weight(1f),
+                    style = if (o.inUse) Tokens.typography.segment.style(onThumb) else Tokens.typography.segment.onFeed(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val detail = if (o.inUse) Tokens.typography.detail.style(onThumb) else Tokens.typography.detail.onFeed(Tokens.color.text.secondary.color)
+                BasicText(o.detail, style = detail.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+            }
+        }
+    }
+    val note = cameraNote(s)
+    if (note != null) {
+        val color = if (note.level == NoteLevel.WARNING) Tokens.color.status.warning.color else Tokens.color.text.tertiary.color
+        BasicText(note.text, Modifier.padding(top = Tokens.space.segmented.below.dp), style = Tokens.typography.detail.onFeed(color))
+    }
+}
+
+/**
+ * The frame rates below the Automatic switch: one segment per rate, the rate in use under a solid
+ * thumb at [thumb] (a segment index, sliding), greyed out by [enabled] while Automatic is on. Then
+ * the note about a chosen rate the camera can't do, and what a minute takes.
+ */
+@Composable
+private fun FrameRates(s: AppState, thumb: Double, enabled: Double, actions: PageActions) {
+    val t = Tokens.size.segmented
+    val auto = s.settings.frameRate == FrameRateSetting.Auto
+    val available = s.cameraRates()
+    val used = s.frameRate()
+    val chosen = unavailableChoice(s.settings.frameRate, available)
+    val dim = Tokens.opacity.disabledRow
+    val thumbColor = Tokens.color.segmented.thumb.color
+    Row(
+        Modifier
+            .padding(top = Tokens.space.segmented.above.dp)
+            .fillMaxWidth()
+            .height(t.height.dp)
+            .graphicsLayer { alpha = (dim + (1 - dim) * enabled.coerceIn(0.0, 1.0)).toFloat() }
+            .background(Tokens.color.segmented.track.color, CircleShape)
+            .padding(t.inset.dp)
+            .drawBehind {
+                if (thumb >= 0) {
+                    val w = size.width / FRAME_RATES.size
+                    drawRoundRect(thumbColor, Offset(w * thumb.toFloat(), 0f), Size(w, size.height), CornerRadius(size.height / 2))
+                }
+            }
+            .selectableGroup()
+            .semantics {
+                contentDescription = Text.FRAME_RATE_GROUP
+                if (auto) disabled()
+            },
+    ) {
+        for (fps in FRAME_RATES) {
+            val can = fps in available
+            val inUse = fps == used
+            val isChosen = fps == chosen
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .alpha(if (can) 1f else Tokens.opacity.unavailableSegment.toFloat())
+                    .then(
+                        if (isChosen) {
+                            Modifier.border(t.outline.dp, Tokens.color.segmented.outline.color, CircleShape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clip(CircleShape)
+                    .selectable(selected = inUse, enabled = !auto && can, role = Role.RadioButton) { actions.pickFrameRate(fps) }
+                    .semantics { contentDescription = frameRateLabel(fps, isChosen) },
+                contentAlignment = Alignment.Center,
+            ) {
+                val style = if (inUse) {
+                    Tokens.typography.segment.style(Tokens.color.segmented.thumbText.color)
+                } else {
+                    Tokens.typography.segment.onFeed()
+                }
+                BasicText(fps.toString(), style = style.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+            }
+        }
+    }
+    val below = Tokens.space.segmented.below.dp
+    val note = frameRateNote(s)
+    if (note != null) {
+        BasicText(note, Modifier.padding(top = below), style = Tokens.typography.detail.onFeed(Tokens.color.status.warning.color))
+    }
     BasicText(
-        Text.SETTINGS_FOOTNOTE,
-        Modifier.padding(top = Tokens.space.page.footnoteTop.dp),
+        perMinute(s.measurements),
+        Modifier.padding(top = if (note != null) 0.0.dp else below),
         style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color),
     )
 }

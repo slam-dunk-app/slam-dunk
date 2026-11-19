@@ -3,6 +3,8 @@
 > **Vision Algorithms for Mobile Robotics (VAMR) — UZH (Fall 2026)**  
 > *“It’s 2026—why can’t I just record a dataset with my smartphone and demonstrate visual odometry/SLAM in five minutes?”*
 
+**[📲 Download the Android recording app](https://github.com/VAMR-Team/slam_smartphone/releases/latest/download/vamr-recorder.apk)** (latest release, Android 10+)
+
 ---
 
 ## 🎯 Project Overview
@@ -113,7 +115,9 @@ web read it at build time. Start with [`design/README.md`](design/README.md).
 
 The Android app in [`android/`](android) records camera, IMU and GPS straight
 into the dataset format, with the ultra-wide lens, fixed focus and exposure
-capped at 10 ms. It runs on Android 10 and later. Build, test and install:
+capped at 10 ms. It runs on Android 10 and later.
+[Download the latest release](https://github.com/VAMR-Team/slam_smartphone/releases/latest/download/vamr-recorder.apk) ([all releases](https://github.com/VAMR-Team/slam_smartphone/releases)).
+Build, test, install and release:
 [`android/README.md`](android/README.md). How it records:
 [`docs/recorder.md`](docs/recorder.md).
 

@@ -49,10 +49,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -160,10 +162,25 @@ private fun RecordingList(
         for (r in shown) visible[r.id]?.targetState = r.id in present
     }
 
+    // The rows are built one per frame rather than all in the frame the page opens. Built at
+    // once, they held up that frame for longer the more recordings there were, and with it the
+    // drops, which are moved on the same thread. They aren't seen until they rise in anyway,
+    // and one per frame keeps ahead of the stagger.
+    val openedAt = remember { System.nanoTime() }
+    var built by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (built < shown.size) {
+            withFrameNanos {}
+            built++
+        }
+        // From now on every row is built at once, such as one that comes back with an undo.
+        built = Int.MAX_VALUE
+    }
+
     if (shown.isEmpty()) {
         BasicText(
             Text.NO_RECORDINGS,
-            Modifier.padding(vertical = Tokens.space.page.titleGap.dp).riseIn(0, reducedMotion),
+            Modifier.padding(vertical = Tokens.space.page.titleGap.dp).riseIn(0, reducedMotion, openedAt),
             style = Tokens.typography.feedMessageBody.onFeed(Tokens.color.text.tertiary.color),
         )
         return
@@ -173,7 +190,7 @@ private fun RecordingList(
         var above = false
         // Keyed by recording, so a row's state (where it's swiped to, whether it's leaving)
         // stays with its recording when rows above it go, and isn't handed to the next one.
-        shown.forEachIndexed { i, r -> key(r.id) {
+        shown.forEachIndexed { i, r -> if (i < built) key(r.id) {
             val inList = r.id in present
             val v = visible.getOrPut(r.id) { MutableTransitionState(r.id in initial).apply { targetState = inList } }
             if (!inList) {
@@ -207,7 +224,7 @@ private fun RecordingList(
                         scaleOut(tween(Tokens.motion.card.fadeOut), Tokens.motion.card.scale.toFloat())
                 },
             ) {
-                Column(Modifier.riseIn(if (r.id in initial) i else -1, reducedMotion)) {
+                Column(Modifier.riseIn(if (r.id in initial) i else -1, reducedMotion, openedAt)) {
                     if (divider) Box(Modifier.fillMaxWidth().height(Tokens.size.divider.dp).background(Tokens.color.divider.color))
                     RecordingRow(r, inList, r.id == selected, wallNow, thumbnail, actions, reducedMotion)
                 }
@@ -216,13 +233,19 @@ private fun RecordingList(
     }
 }
 
-/** Rises into place and fades in when the page opens, [index] rows after the first; -1: as is. */
+/**
+ * Rises into place and fades in when the page opens, [index] rows after the first; -1: as is.
+ * Timed from [openedAt] (System.nanoTime), so a row built a few frames late keeps its place in
+ * the stagger.
+ */
 @Composable
-private fun Modifier.riseIn(index: Int, reducedMotion: Boolean): Modifier {
+private fun Modifier.riseIn(index: Int, reducedMotion: Boolean, openedAt: Long): Modifier {
     val t = Tokens.motion.recordings
     val p = remember { Animatable(if (index < 0) 1f else 0f) }
     LaunchedEffect(Unit) {
-        if (index >= 0) p.animateTo(1f, tween(t.rowIn, t.stagger * min(index, MAX_STAGGERED)))
+        if (index < 0) return@LaunchedEffect
+        val late = (System.nanoTime() - openedAt) / 1e6
+        p.animateTo(1f, tween(t.rowIn, (t.stagger * min(index, MAX_STAGGERED) - late).coerceAtLeast(-t.rowIn.delayMs)))
     }
     val density = LocalDensity.current.density
     return graphicsLayer {

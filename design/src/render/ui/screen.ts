@@ -6,12 +6,19 @@
  * and sets everything that moves, from the stage and the clock.
  */
 
-import { feedMessage, overall, TEXT } from "../../core/content.ts";
+import { feedMessage, overall, TEXT, unsupportedMessage } from "../../core/content.ts";
 import { Animated } from "../../core/easing.ts";
 import { closePosition, restingLayout, type Box, type Viewport } from "../../core/layout.ts";
 import { iconOpacity, shutterLook, type Backdrop, type Stage } from "../../core/stage.ts";
 import type { Rect } from "../gl/glass.ts";
-import { canRecord, pageOpen, type AppState, type DropId, type PageId } from "../../core/state.ts";
+import {
+  canRecord,
+  pageOpen,
+  toggleOn,
+  type AppState,
+  type DropId,
+  type PageId,
+} from "../../core/state.ts";
 import { formatTimer } from "../../core/content.ts";
 import type { Transition } from "../../tokens/dtcg.ts";
 import { T } from "../../tokens/index.ts";
@@ -42,6 +49,15 @@ interface SwitchMotion {
   readonly color: Animated;
 }
 
+/**
+ * A segmented control (the camera list, the frame rates): where its thumb is (an option index)
+ * and how enabled it looks.
+ */
+interface SegmentedMotion {
+  readonly thumb: Animated;
+  readonly enabled: Animated;
+}
+
 export class Screen {
   readonly element: HTMLElement;
   readonly canvas: HTMLCanvasElement;
@@ -56,6 +72,9 @@ export class Screen {
   readonly #card: HTMLElement;
   readonly #cardBadge: HTMLElement;
   readonly #cardText: HTMLElement;
+  readonly #cardDismiss: HTMLElement;
+  readonly #cardAction: HTMLButtonElement;
+  readonly #unsupported: HTMLElement;
   readonly #undo: HTMLElement;
   #recordings: RecordingsView | null = null;
 
@@ -66,6 +85,7 @@ export class Screen {
   readonly #undoOpacity = new Animated(0);
   readonly #undoMove = new Animated(0);
   readonly #switches = new Map<string, SwitchMotion>();
+  readonly #segmented = new Map<string, SegmentedMotion>();
 
   #shownPage: PageId | null = null;
   #shownCard: number | null = null;
@@ -137,20 +157,36 @@ export class Screen {
 
     this.#cardBadge = h("span", {});
     this.#cardText = h("span", { class: "card-text" });
+    this.#cardDismiss = h(
+      "button",
+      {
+        type: "button",
+        class: "card-dismiss",
+        "data-action": "dismiss",
+        "aria-label": TEXT.dismiss,
+      },
+      icon("close", T.size.icon.dismiss, T.size.icon.dismissStroke),
+    );
+    // In place of the cross on a card that offers something: Got it, Download.
+    this.#cardAction = h("button", { type: "button", class: "action", hidden: true });
     this.#card = h(
       "div",
       { class: "card", role: "status", "aria-live": "polite" },
       this.#cardBadge,
       this.#cardText,
+      this.#cardDismiss,
+      this.#cardAction,
+    );
+    this.#unsupported = h(
+      "div",
+      { class: "unsupported", hidden: true },
       h(
-        "button",
-        {
-          type: "button",
-          class: "card-dismiss",
-          "data-action": "dismiss",
-          "aria-label": TEXT.dismiss,
-        },
-        icon("close", T.size.icon.dismiss, T.size.icon.dismissStroke),
+        "div",
+        { class: "feed-message" },
+        icon("globe", T.size.icon.feedMessage, T.size.icon.feedMessageStroke),
+        h("h3", {}),
+        h("p", {}),
+        h("button", { type: "button", "data-action": "copyLink" }),
       ),
     );
 
@@ -165,6 +201,7 @@ export class Screen {
       this.#drops.settings,
       this.#drops.shutter,
       this.#card,
+      this.#unsupported,
     );
   }
 
@@ -185,6 +222,10 @@ export class Screen {
     s.paddingBottom = `${v.safe.bottom + T.space.page.bottom}px`;
     s.paddingLeft = `${v.safe.left + T.space.page.side}px`;
     s.paddingRight = `${v.safe.right + T.space.page.side}px`;
+    const inner = this.#unsupported.firstElementChild as HTMLElement | null;
+    if (inner) {
+      inner.style.padding = `${v.safe.top + T.space.feedMessage.padding}px ${T.space.feedMessage.padding}px`;
+    }
     this.#message.style.padding = `${v.safe.top + T.space.feedMessage.padding}px ${T.space.feedMessage.padding}px`;
   }
 
@@ -198,6 +239,25 @@ export class Screen {
     this.#renderMessage(s, now);
     this.#renderPage(s, previous, now);
     this.#renderCard(s, now);
+    this.#renderUnsupported(s);
+  }
+
+  /** A browser the app doesn't run in: its message takes the whole screen. */
+  #renderUnsupported(s: AppState): void {
+    const m = unsupportedMessage(s);
+    this.#unsupported.hidden = !m;
+    for (const el of this.element.children) {
+      if (el !== this.#unsupported)
+        (el as HTMLElement).inert = Boolean(m) || (el as HTMLElement).inert;
+    }
+    if (!m) return;
+    const [, title, body, button] = this.#unsupported.firstElementChild?.children ?? [];
+    if (title) title.textContent = m.title;
+    if (body) body.textContent = m.body;
+    if (button instanceof HTMLElement) {
+      button.hidden = !m.action;
+      button.textContent = m.action ?? "";
+    }
   }
 
   #reducedMotion = false;
@@ -252,7 +312,10 @@ export class Screen {
       const [, title, body, button] = this.#message.children;
       if (title) title.textContent = m.title;
       if (body) body.textContent = m.body;
-      if (button) button.textContent = m.action;
+      if (button instanceof HTMLElement) {
+        button.hidden = m.action === null;
+        button.textContent = m.action ?? "";
+      }
     }
     this.#messageOpacity.set(s.page ? 0 : 1, now, T.motion.feedMessageFade);
     this.#message.inert = Boolean(s.page);
@@ -273,7 +336,9 @@ export class Screen {
       return;
     }
 
-    const opening = page.phase === "open" && previous?.page?.phase !== "open";
+    // A fix can lead from one open page straight to another: that opens it too.
+    const opening =
+      page.phase === "open" && (previous?.page?.phase !== "open" || previous.page.id !== page.id);
     if (page.phase === "closing") {
       // Content goes at once; the backdrop and the drops take their time.
       this.#pageOpacity.jump(0);
@@ -326,8 +391,8 @@ export class Screen {
   }
 
   #renderSwitches(s: AppState, now: number): void {
-    for (const key of ["imu", "gps"] as const) {
-      const on = s.settings[key] ? 1 : 0;
+    for (const key of ["autoCamera", "autoFrameRate", "imu", "gps"] as const) {
+      const on = toggleOn(s.settings, key) ? 1 : 0;
       let motion = this.#switches.get(key);
       if (!motion) {
         motion = { knob: new Animated(on), color: new Animated(on) };
@@ -336,6 +401,22 @@ export class Screen {
       motion.knob.set(on, now, this.#move(T.motion.switchKnob));
       motion.color.set(on, now, T.motion.switchColor);
     }
+    // Each control's thumb index comes from the page (data-thumb), so it is decided in one place.
+    for (const el of this.#pageScroll.querySelectorAll<HTMLElement>("[data-segmented]")) {
+      const key = el.dataset.segmented ?? "";
+      const index = Number(el.dataset.thumb ?? -1);
+      const enabled = el.getAttribute("aria-disabled") === "true" ? 0 : 1;
+      let motion = this.#segmented.get(key);
+      if (!motion) {
+        motion = { thumb: new Animated(index), enabled: new Animated(enabled) };
+        this.#segmented.set(key, motion);
+      }
+      // From nothing in use to something (a camera that could do no rate), the thumb appears
+      // rather than slides.
+      if (index < 0 || motion.thumb.target < 0) motion.thumb.jump(index);
+      else motion.thumb.set(index, now, this.#move(T.motion.segmentedThumb));
+      motion.enabled.set(enabled, now, T.motion.switchColor);
+    }
   }
 
   #renderCard(s: AppState, now: number): void {
@@ -343,6 +424,13 @@ export class Screen {
     if (card && card.id !== this.#shownCard) {
       this.#cardBadge.replaceChildren(badge(card.level));
       this.#cardText.textContent = card.text;
+      const offer =
+        card.kind === "intro" ? TEXT.gotIt : card.kind === "download" ? TEXT.download : null;
+      this.#cardDismiss.hidden = offer !== null;
+      this.#cardAction.hidden = offer === null;
+      this.#cardAction.textContent = offer ?? "";
+      this.#cardAction.dataset.action =
+        card.kind === "download" ? `download:${card.recordingId ?? ""}` : "dismiss";
       this.#cardOpacity.jump(0);
       this.#cardMove.jump(0);
       this.#cardOpacity.set(1, now, T.motion.card.fadeIn);
@@ -457,6 +545,18 @@ export class Screen {
     this.#card.style.transform = `translateY(${offset * (1 - move)}px) scale(${scale + (1 - scale) * move})`;
 
     this.#frameSwitches(now);
+    this.#frameSegmented(now);
+  }
+
+  #frameSegmented(now: number): void {
+    for (const el of this.#pageScroll.querySelectorAll<HTMLElement>("[data-segmented]")) {
+      const motion = this.#segmented.get(el.dataset.segmented ?? "");
+      if (!motion) continue;
+      const thumb = motion.thumb.value(now);
+      el.style.setProperty("--thumb", String(thumb));
+      el.style.setProperty("--thumb-visible", thumb < 0 ? "0" : "1");
+      el.style.setProperty("--enabled", String(motion.enabled.value(now)));
+    }
   }
 
   #frameSwitches(now: number): void {

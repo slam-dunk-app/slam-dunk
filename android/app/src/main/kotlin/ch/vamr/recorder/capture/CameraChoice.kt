@@ -7,30 +7,63 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.util.Size
+import ch.vamr.core.DeviceCamera
+import ch.vamr.core.FRAME_RATES
+import ch.vamr.core.Facing
+import ch.vamr.core.Kind
+import ch.vamr.core.kind
 import ch.vamr.dataset.RecordingInfo
 import kotlin.math.abs
 import kotlin.math.atan
 
 /**
- * Which camera records, at which size. The default is the widest back camera the app can use: the
- * ultra-wide where there is one (a wide view gives odometry more to track), otherwise the main
- * camera. A phone's ultra-wide is often only reachable as a "physical camera" behind the logical
- * back camera; then [physicalId] is set and the streams are requested from it explicitly.
+ * A camera the app can record with, at the size it records at (behaviour.md, "Camera"). Which one
+ * records is the state's to say (ch.vamr.core.camera); [choose] lists them all. A phone's
+ * ultra-wide is often only reachable as a "physical camera" behind the logical back camera; then
+ * [physicalId] is set and the streams are requested from it explicitly.
  */
 data class CameraChoice(
     val logicalId: String,
     val physicalId: String?,
+    val facing: Facing,
     /** Characteristics of the camera that actually records (the physical one, if any). */
     val characteristics: CameraCharacteristics,
     val size: Size,
     val horizontalFovDeg: Double,
-    val lens: Lens,
+    /** Its facing's 1×: the first logical camera of that facing, which camera apps open with. */
+    val main: Boolean = false,
+    /** Ultra-wide, main or telephoto, among the cameras of its facing. */
+    val kind: Kind = Kind.MAIN,
+    /** The rates of [FRAME_RATES] this camera can record at [size] (behaviour.md, "Frame rate"). */
+    val frameRates: List<Int> = emptyList(),
+    /** True if the frame duration is ours to set (manual sensor control, our auto-exposure). */
+    val manualFrameDuration: Boolean = false,
+    /** The fixed rates the camera's own auto-exposure offers, for cameras without manual control. */
+    val aeRates: List<Int> = emptyList(),
 ) {
-    enum class Lens(val label: String) { ULTRA_WIDE("Ultra-wide"), MAIN("Main") }
+    /** The design's id for it: "0", or "0/3" for a physical camera behind logical camera 0. */
+    val id: String
+        get() = physicalId?.let { "$logicalId/$it" } ?: logicalId
 
-    /** As recording.yaml's camera.id, e.g. "back ultra-wide (3)". */
+    /** As the state knows it, with the rates it can do now. */
+    fun device(frameRates: List<Int>) = DeviceCamera(id, facing, horizontalFovDeg, main, frameRates)
+
+    /**
+     * How the camera runs to deliver [fps]: at that rate, or, without manual control, at a rate its
+     * auto-exposure offers that [fps] divides, keeping every n-th frame.
+     */
+    fun capture(fps: Int): Capture {
+        if (manualFrameDuration || fps in aeRates) return Capture(fps, 1)
+        val source = aeRates.filter { it % fps == 0 }.minOrNull() ?: return Capture(fps, 1)
+        return Capture(source, source / fps)
+    }
+
+    /** The camera runs at [sourceFps]; every [keepEvery]-th frame is kept. */
+    data class Capture(val sourceFps: Int, val keepEvery: Int)
+
+    /** As recording.yaml's camera.id, e.g. "back ultra-wide (3)", "front main (1)". */
     val datasetId: String
-        get() = "back ${lens.label.lowercase()} (${physicalId ?: logicalId})"
+        get() = "${facing.name.lowercase()} ${kind.label.lowercase()} (${physicalId ?: logicalId})"
 
     val timestampOnBootClock: Boolean
         get() = characteristics.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
@@ -51,7 +84,7 @@ data class CameraChoice(
      */
     val focusDiopters: Float
         get() {
-            if (lens == Lens.ULTRA_WIDE) return 0f
+            if (kind == Kind.ULTRA_WIDE) return 0f
             val calibrated = characteristics.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION) !=
                 CameraMetadata.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED
             val hyperfocal = characteristics.get(CameraCharacteristics.LENS_INFO_HYPERFOCAL_DISTANCE) ?: 0f
@@ -61,6 +94,10 @@ data class CameraChoice(
     val canDisableOis: Boolean
         get() = characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
             ?.let { modes -> modes.isEmpty() || modes.contains(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF) } ?: true
+
+    /** Focus can be set by hand: autofocus can be turned off. */
+    val manualFocus: Boolean
+        get() = characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)?.contains(CameraMetadata.CONTROL_AF_MODE_OFF) == true
 
     /** True if the lens has optical stabilisation at all. */
     val hasOis: Boolean
@@ -108,22 +145,19 @@ data class CameraChoice(
      * position, relative to the gyroscope or to the main camera. The translation is used only if
      * it's relative to the gyroscope; otherwise it's left at zero (a few cm off, which calibration
      * corrects).
+     *
+     * Some cameras report no rotation, or one that contradicts their facing and sensor orientation
+     * (the Pixel 9a's front camera reports none at all: the identity). Then the rotation follows
+     * from the facing and the sensor orientation alone, which is right to within the lens's
+     * mounting, a degree or so.
      */
-    private fun imuCameraTransform(): List<List<Double>>? {
-        val q = characteristics.get(CameraCharacteristics.LENS_POSE_ROTATION) ?: return null
-        if (q.size != 4 || q.all { it == 0f }) return null
-        val (x, y, z, w) = q.map { it.toDouble() }
-        val n = kotlin.math.sqrt(x * x + y * y + z * z + w * w)
-        val (qx, qy, qz, qw) = listOf(x / n, y / n, z / n, w / n)
-        // R_camera_sensor from the quaternion; T_imu_camera holds its transpose.
-        val r = arrayOf(
-            doubleArrayOf(1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw)),
-            doubleArrayOf(2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw)),
-            doubleArrayOf(2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy)),
-        )
+    private fun imuCameraTransform(): List<List<Double>> {
+        val nominal = nominalRotation()
+        val reported = reportedRotation()
+        val r = reported?.takeIf { angleDeg(it, nominal) <= POSE_AGREEMENT_DEG } ?: nominal
         val reference = characteristics.get(CameraCharacteristics.LENS_POSE_REFERENCE)
         val t = characteristics.get(CameraCharacteristics.LENS_POSE_TRANSLATION)
-            ?.takeIf { reference == CameraMetadata.LENS_POSE_REFERENCE_GYROSCOPE && it.size == 3 }
+            ?.takeIf { r === reported && reference == CameraMetadata.LENS_POSE_REFERENCE_GYROSCOPE && it.size == 3 }
             ?.map { it.toDouble() } ?: listOf(0.0, 0.0, 0.0)
         return listOf(
             listOf(r[0][0], r[1][0], r[2][0], t[0]),
@@ -133,32 +167,132 @@ data class CameraChoice(
         ).map { row -> row.map(::round6) }
     }
 
+    /** R_camera_sensor from the lens pose's quaternion; null if there is none. */
+    private fun reportedRotation(): Array<DoubleArray>? {
+        val q = characteristics.get(CameraCharacteristics.LENS_POSE_ROTATION) ?: return null
+        if (q.size != 4 || q.all { it == 0f }) return null
+        val (x, y, z, w) = q.map { it.toDouble() }
+        val n = kotlin.math.sqrt(x * x + y * y + z * z + w * w)
+        val (qx, qy, qz, qw) = listOf(x / n, y / n, z / n, w / n)
+        return arrayOf(
+            doubleArrayOf(1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw)),
+            doubleArrayOf(2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw)),
+            doubleArrayOf(2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy)),
+        )
+    }
+
+    /**
+     * R_camera_sensor as the facing and the sensor orientation give it. Shown upright (the image
+     * turned clockwise by the orientation), a back camera's image has x along the phone's x and y
+     * along its −y, looking along −z; a front camera's, unmirrored, has x along −x and y along −y,
+     * looking along +z. Rows: the camera's axes in the phone's sensor axes.
+     */
+    private fun nominalRotation(): Array<DoubleArray> {
+        val orientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+        val (rx, ry, rz) = if (facing == Facing.BACK) {
+            Triple(doubleArrayOf(1.0, 0.0, 0.0), doubleArrayOf(0.0, -1.0, 0.0), doubleArrayOf(0.0, 0.0, -1.0))
+        } else {
+            Triple(doubleArrayOf(-1.0, 0.0, 0.0), doubleArrayOf(0.0, -1.0, 0.0), doubleArrayOf(0.0, 0.0, 1.0))
+        }
+        // The sensor's own x and y are the upright ones turned back by the orientation.
+        val a = Math.toRadians(orientation.toDouble())
+        val c = kotlin.math.round(kotlin.math.cos(a))
+        val s = kotlin.math.round(kotlin.math.sin(a))
+        val x = DoubleArray(3) { c * rx[it] + s * ry[it] }
+        val y = DoubleArray(3) { -s * rx[it] + c * ry[it] }
+        return arrayOf(x, y, rz)
+    }
+
+    /** The angle between two rotations, in degrees. */
+    private fun angleDeg(a: Array<DoubleArray>, b: Array<DoubleArray>): Double {
+        val trace = (0..2).sumOf { i -> (0..2).sumOf { j -> a[i][j] * b[i][j] } }
+        return Math.toDegrees(kotlin.math.acos(((trace - 1) / 2).coerceIn(-1.0, 1.0)))
+    }
+
     companion object {
         /** Rows of the recorded images: the "720p" of the design, at the sensor's aspect ratio. */
         const val TARGET_HEIGHT = 720
-        const val FPS = 30
+        /** The size must allow this rate, as the default always did; faster rates may not fit. */
+        private const val SIZE_FPS = 30
 
-        /** The widest usable back camera, or null if the phone has no back camera. */
+        /** How far a size's aspect ratio may be from the sensor's and still count as the same. */
+        private const val ASPECT_SLACK = 0.05
+
+        /** A reported lens pose this close to the nominal one is taken; beyond, it's a placeholder. */
+        private const val POSE_AGREEMENT_DEG = 30.0
+
+        /** Slack on frame durations: cameras report 33 333 334 ns for 30 fps, and the like. */
+        private const val SLACK_NS = 1_000_000L
+
+        /**
+         * Every camera the app can record with, back and front, in the platform's order: each
+         * logical camera that is one lens, and the lenses behind a logical multi-camera (where
+         * phones hide their ultra-wide and telephoto). A logical multi-camera itself is never
+         * offered: it switches between its lenses on its own, which would change the calibration
+         * in the middle of a recording (behaviour.md, "Camera"). A lens that also has an id of its
+         * own is listed once, by that id. External cameras aren't offered.
+         *
+         * The 1× of a side is its first logical camera; behind a multi-camera, the lens whose view
+         * is closest to the multi-camera's own.
+         */
         fun choose(manager: CameraManager): List<CameraChoice> {
+            val ids = manager.cameraIdList.toList()
             val candidates = ArrayList<CameraChoice>()
-            for (id in manager.cameraIdList) {
+            /** Per side, its first logical camera: its view, and the ids its lenses are offered by. */
+            val firsts = HashMap<Facing, Pair<Double?, Set<String>>>()
+            /** Multi-cameras, by the ids their lenses are offered by: kept back until all are known. */
+            val multis = ArrayList<Triple<CameraChoice?, Set<String>, Double?>>()
+            for (id in ids) {
                 val logical = runCatching { manager.getCameraCharacteristics(id) }.getOrNull() ?: continue
-                if (logical.get(CameraCharacteristics.LENS_FACING) != CameraMetadata.LENS_FACING_BACK) continue
-                if (!logical.isBackwardCompatible()) continue
-                candidate(id, null, logical)?.let(candidates::add)
-                val physical = if (logical.isLogicalMultiCamera()) logical.physicalCameraIds else emptySet()
-                for (pid in physical) {
-                    val chars = runCatching { manager.getCameraCharacteristics(pid) }.getOrNull() ?: continue
-                    candidate(id, pid, chars, streamsFrom = chars)?.let(candidates::add)
+                val facing = when (logical.get(CameraCharacteristics.LENS_FACING)) {
+                    CameraMetadata.LENS_FACING_BACK -> Facing.BACK
+                    CameraMetadata.LENS_FACING_FRONT -> Facing.FRONT
+                    else -> continue
                 }
+                if (!logical.isBackwardCompatible()) continue
+                if (!logical.isLogicalMultiCamera()) {
+                    candidate(id, null, facing, logical)?.let(candidates::add)
+                    firsts.putIfAbsent(facing, fieldOfView(logical) to setOf(id))
+                    continue
+                }
+                val members = logical.physicalCameraIds
+                // A lens with an id of its own is listed by that id, where the loop gets to it.
+                val hidden = members - ids.toSet()
+                val lenses = hidden.mapNotNull { pid ->
+                    val chars = runCatching { manager.getCameraCharacteristics(pid) }.getOrNull() ?: return@mapNotNull null
+                    candidate(id, pid, facing, chars, streamsFrom = chars)
+                }
+                candidates += lenses
+                val offeredBy = (members.filter { it in ids } + hidden.map { "$id/$it" }).toSet()
+                firsts.putIfAbsent(facing, fieldOfView(logical) to offeredBy)
+                multis += Triple(candidate(id, null, facing, logical), offeredBy, fieldOfView(logical))
             }
-            if (candidates.isEmpty()) return emptyList()
-            // Widest first; label lenses by field of view relative to the logical (main) camera.
-            val main = candidates.filter { it.physicalId == null }.minByOrNull { it.logicalId.toIntOrNull() ?: Int.MAX_VALUE }
-            val mainFov = main?.horizontalFovDeg ?: candidates.minOf { it.horizontalFovDeg }
-            return candidates
-                .map { it.copy(lens = if (it.horizontalFovDeg > mainFov * 1.2) Lens.ULTRA_WIDE else Lens.MAIN) }
-                .sortedWith(compareByDescending<CameraChoice> { it.horizontalFovDeg }.thenBy { it.physicalId != null })
+            // Only where none of its lenses can be used, by any id, is a multi-camera itself
+            // offered, rather than no camera at all.
+            for ((own, offeredBy, fov) in multis) {
+                if (own == null || candidates.any { it.id in offeredBy }) continue
+                candidates += own
+                if (firsts[own.facing]?.second == offeredBy) firsts[own.facing] = fov to setOf(own.id)
+            }
+            // The 1× of a side: its first logical camera, or the lens behind it closest to its view.
+            val mains = firsts.mapValues { (_, first) ->
+                val (fov, offeredBy) = first
+                candidates.filter { it.id in offeredBy }.minByOrNull { abs(it.horizontalFovDeg - (fov ?: it.horizontalFovDeg)) }?.id
+            }
+            val marked = candidates.map { it.copy(main = mains[it.facing] == it.id) }
+            val devices = marked.map { it.device(it.frameRates) }
+            return marked.mapIndexed { i, c -> c.copy(kind = kind(devices[i], devices)) }
+        }
+
+        /** The horizontal field of view of the active array, in degrees; null if unknown. */
+        private fun fieldOfView(chars: CameraCharacteristics): Double? {
+            val array = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return null
+            val focal = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull() ?: return null
+            val physical = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE) ?: return null
+            val pixels = chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+            // Width of the active array in mm.
+            val widthMm = physical.width * (pixels?.let { array.width().toDouble() / it.width } ?: 1.0)
+            return Math.toDegrees(2 * atan(widthMm / (2 * focal)))
         }
 
         private fun CameraCharacteristics.isBackwardCompatible() =
@@ -172,6 +306,7 @@ data class CameraChoice(
         private fun candidate(
             logicalId: String,
             physicalId: String?,
+            facing: Facing,
             chars: CameraCharacteristics,
             streamsFrom: CameraCharacteristics = chars,
         ): CameraChoice? {
@@ -180,18 +315,40 @@ data class CameraChoice(
             val aspect = array.width().toDouble() / array.height()
             val yuv = map.getOutputSizes(ImageFormat.YUV_420_888)?.toList().orEmpty()
             val preview = map.getOutputSizes(SurfaceTexture::class.java)?.toSet().orEmpty()
-            val frameNs = 1_000_000_000L / FPS + 1_000_000L
+            val frameNs = 1_000_000_000L / SIZE_FPS + SLACK_NS
             val size = yuv
                 .filter { it in preview && it.height >= TARGET_HEIGHT && map.getOutputMinFrameDuration(ImageFormat.YUV_420_888, it) <= frameNs }
-                .sortedWith(compareBy<Size> { abs(it.width.toDouble() / it.height - aspect) > 0.02 }.thenBy { it.width * it.height })
+                // The sensor's aspect ratio, or close to it (a 4208×3072 sensor offers 4:3), at
+                // the smallest such size; a full-resolution stream would need hundreds of MB.
+                .sortedWith(compareBy<Size> { abs(it.width.toDouble() / it.height - aspect) > ASPECT_SLACK }.thenBy { it.width * it.height })
                 .firstOrNull() ?: return null
-            val focal = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull() ?: return null
-            val physical = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE) ?: return null
-            val pixels = chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
-            // Width of the active array in mm, for the field of view.
-            val widthMm = physical.width * (pixels?.let { array.width().toDouble() / it.width } ?: 1.0)
-            val fov = Math.toDegrees(2 * atan(widthMm / (2 * focal)))
-            return CameraChoice(logicalId, physicalId, chars, size, fov, Lens.MAIN)
+            val fov = fieldOfView(chars) ?: return null
+            // Both streams of a session (recording and preview) at this size: the slower one sets
+            // the shortest frame the camera can deliver.
+            val minNs = maxOf(
+                map.getOutputMinFrameDuration(ImageFormat.YUV_420_888, size),
+                map.getOutputMinFrameDuration(SurfaceTexture::class.java, size),
+            )
+            val maxNs = chars.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION) ?: Long.MAX_VALUE
+            val manual = Overrides.manualExposure &&
+                chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) == true &&
+                chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE) != null &&
+                chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE) != null
+            fun fits(fps: Int) = 1_000_000_000L / fps + SLACK_NS >= minNs
+            val aeRates = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
+                .filter { it.lower == it.upper && fits(it.upper) }
+                .map { it.upper }
+                .distinct()
+                .sorted()
+            val rates = FRAME_RATES.filter { fps ->
+                if (manual) {
+                    fits(fps) && 1_000_000_000L / fps <= maxNs
+                } else {
+                    // Listed, or made from a listed rate by keeping every n-th frame.
+                    aeRates.any { it % fps == 0 }
+                }
+            }
+            return CameraChoice(logicalId, physicalId, facing, chars, size, fov, frameRates = rates, manualFrameDuration = manual, aeRates = aeRates)
         }
 
         /** The centred region of [array] with [size]'s aspect ratio. */

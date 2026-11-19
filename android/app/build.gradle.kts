@@ -4,6 +4,20 @@ plugins {
     id("vamr.design.android")
 }
 
+// The version comes from the release tag (v1.2.3 → -Pvamr.versionName=1.2.3, see
+// .github/workflows/release-android.yml). versionCode follows from it, so every release installs as
+// an update of the one before: 1.2.3 → 10203 (so minor and patch stay below 100).
+val appVersionName = providers.gradleProperty("vamr.versionName").getOrElse("0.0.0-dev")
+val appVersionCode = Regex("""(\d{1,3})\.(\d{1,2})\.(\d{1,2})""").matchEntire(appVersionName.removeSuffix("-dev"))
+    ?.destructured?.let { (major, minor, patch) -> major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt() }
+    ?.coerceAtLeast(1)
+    ?: error("vamr.versionName must be like 1.2.3, with minor and patch below 100: $appVersionName")
+
+// Release signing, from the environment (the release workflow sets these from the repository's
+// secrets). Without them, assembleRelease still builds, unsigned.
+val releaseKeystore = providers.environmentVariable("VAMR_KEYSTORE_FILE").orNull
+val releaseKeystorePassword = providers.environmentVariable("VAMR_KEYSTORE_PASSWORD").orNull
+
 android {
     namespace = "ch.vamr.recorder"
     compileSdk = 37
@@ -12,9 +26,26 @@ android {
         applicationId = "ch.vamr.recorder"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (releaseKeystore != null && releaseKeystorePassword != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = releaseKeystorePassword
+                keyAlias = "vamr-recorder"
+                keyPassword = releaseKeystorePassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     buildFeatures {

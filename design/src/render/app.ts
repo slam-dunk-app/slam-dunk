@@ -8,6 +8,7 @@
 import { layout, type Viewport } from "../core/layout.ts";
 import { Stage } from "../core/stage.ts";
 import {
+  camera,
   handlesBack,
   pageOpen,
   update,
@@ -15,7 +16,11 @@ import {
   type AppState,
   type Context,
   type Thumbnail,
+  type PageId,
+  type Toggle,
 } from "../core/state.ts";
+import { viewZoom } from "../core/cameras.ts";
+import { isFrameRate } from "../core/frame-rate.ts";
 import type { TapTarget } from "../scenarios/index.ts";
 import { T } from "../tokens/index.ts";
 import type { Clock } from "./clock.ts";
@@ -42,7 +47,10 @@ export interface AppOptions {
   /** Push a browser history entry while a page is open, so the browser's back closes it. */
   readonly history: boolean;
   /** Share and Show folder: the platforms hand these to the system. */
-  readonly onSystemAction?: (action: "share" | "folder", recordingId?: string) => void;
+  readonly onSystemAction?: (
+    action: "share" | "folder" | "download" | "copyLink",
+    recordingId?: string,
+  ) => void;
   /** Called after every change of state. */
   readonly onChange?: (state: AppState) => void;
 }
@@ -211,6 +219,7 @@ export class App {
       case "shutter":
         return q(`[data-action="drop:${target}"]`);
       case "share":
+      case "download":
       case "delete":
         // The open row's: the others' actions are there too, but inert.
         return (
@@ -241,11 +250,33 @@ export class App {
         );
         break;
       case "fix":
-        this.dispatch({ type: "requestAccess", sensor: arg as "camera" | "imu" | "gps" });
+        this.dispatch(
+          arg === "persistence"
+            ? { type: "keepStorage" }
+            : { type: "requestAccess", sensor: arg as "camera" | "imu" | "gps" },
+        );
+        break;
+      case "download":
+        this.dispatch({ type: "downloadRecording", id: arg });
+        this.#o.onSystemAction?.("download", arg);
+        break;
+      case "copyLink":
+        this.#o.onSystemAction?.("copyLink");
+        break;
+      case "open":
+        this.dispatch({ type: "openPage", page: arg as PageId });
         break;
       case "toggle":
-        this.dispatch({ type: "toggleSetting", setting: arg as "imu" | "gps" });
+        this.dispatch({ type: "toggleSetting", setting: arg as Toggle });
         break;
+      case "camera":
+        this.dispatch({ type: "pickCamera", id: arg });
+        break;
+      case "fps": {
+        const rate = Number(arg);
+        if (isFrameRate(rate)) this.dispatch({ type: "pickFrameRate", rate });
+        break;
+      }
       case "select":
         this.dispatch({ type: "selectRecording", id: arg });
         break;
@@ -343,8 +374,10 @@ export class App {
   #draw(now: number): void {
     const feed = this.#o.feeds.get(this.#feed);
     if (!feed) return;
-    const cameraOn = this.#state.permissions.camera === "granted";
-    const rect = feedRect(feed, this.#viewport, now, this.#o.reducedMotion());
+    const cameraOn = this.#state.permissions.camera === "granted" && camera(this.#state) !== null;
+    const used = camera(this.#state);
+    const zoom = used ? viewZoom(used, this.#state.measurements.cameras) : 1;
+    const rect = feedRect(feed, this.#viewport, now, this.#o.reducedMotion(), zoom);
     if (!this.#glass) {
       this.#screen.fallbackFrame(cameraOn ? { url: feed.url, rect } : null, this.#stage.backdrop);
       return;

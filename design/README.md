@@ -139,18 +139,33 @@ below it.
 ## Scenarios
 
 [`scenarios.json`](scenarios.json) defines the device (size and safe area), a
-fixed time and time zone, sample data (`fixtures`), and the scenarios:
+fixed time and time zone, sample data (`fixtures`: the measurements, device
+profiles, other devices' cameras in `cameraSets`, the recordings), and the
+scenarios:
 
 - **Stills** set up a state, optionally run actions, and take a picture after
   `at` ms (default 2000, when everything has settled).
 - **Videos** set up a state and run timed actions for `duration` ms.
 
 A state names only what differs from the defaults (camera, motion and location
-allowed; IMU and GPS on, the IMU on the camera's clock; not recording; no page
-open; the sample recordings).
+allowed; IMU and GPS on, the IMU on the camera's clock; a phone with an
+ultra-wide, a main and a front camera; automatic camera and frame rate, the
+ultra-wide able to do every rate, a 50 Hz grid; not recording; no page open;
+the sample recordings; the native app on a phone that can do everything).
+`profile` picks a device from `fixtures.profiles`: its cameras, what they
+and its IMU can do (a lens that stays stabilised, Chrome or Firefox on a phone, a laptop's
+webcam). `web` makes it the web version: `firstStart` shows the first-time
+card, `keepFix` is what the user can do about storage the browser may clear
+(`allow`, `install`), `unsupported` is Safari (`safari`, or `webkit` on iPhone
+and iPad), and `notDownloaded` is how many of the newest sample recordings
+haven't been downloaded yet.
+
+The Android app plays a scenario's `profile` but not `web`: it has no web
+version, so web scenarios play as the app on that device.
 Actions tap controls by name (`recordings`, `close`, `toggle:gps`,
-`select:1`, …), go `back`, change `permissions`, or fill the storage
-(`storageFull`). [`src/scenarios/index.ts`](src/scenarios/index.ts) has the
+`camera:0`, `fps:25`, `select:1`, …), go `back`, change `permissions`, change
+the rates the camera in use can do (`frameRates`), swap the device's cameras
+for a set of `cameraSets` (`cameras`), or fill the storage (`storageFull`). [`src/scenarios/index.ts`](src/scenarios/index.ts) has the
 full list.
 
 ## Sources

@@ -67,7 +67,10 @@ import ch.vamr.core.Overall
 import ch.vamr.core.Page
 import ch.vamr.core.PageId
 import ch.vamr.core.Sensor
+import ch.vamr.core.FRAME_RATES
+import ch.vamr.core.FrameRateSetting
 import ch.vamr.core.Setting
+import ch.vamr.core.frameRate
 import ch.vamr.core.Stage
 import ch.vamr.core.Text
 import ch.vamr.core.Viewport
@@ -75,6 +78,7 @@ import ch.vamr.core.backdropTarget
 import ch.vamr.core.canRecord
 import ch.vamr.core.closePosition
 import ch.vamr.core.drop
+import ch.vamr.core.camera
 import ch.vamr.core.feedMessage
 import ch.vamr.core.formatTimer
 import ch.vamr.core.handlesBack
@@ -168,7 +172,7 @@ fun RecorderScreen(state: AppState, host: ScreenHost) {
                         sprites.build(s, stage, now, host.reducedMotion()),
                     )
                     // Without the camera, the dark "no feed" gradient (the design's feed.unavailable).
-                    host.renderer.showFeed = s.permissions.camera == ch.vamr.core.CameraAccess.GRANTED
+                    host.renderer.showFeed = s.permissions.camera == ch.vamr.core.CameraAccess.GRANTED && s.camera() != null
                     host.renderer.requestRender?.invoke()
                     frameNow = now
                 }
@@ -208,6 +212,12 @@ private class ScreenMotion {
     val cardMove = Animated(0.0)
     val knob = Setting.entries.associateWith { Animated(Double.NaN) }
     val switchColor = Setting.entries.associateWith { Animated(Double.NaN) }
+    /** The frame rate control: where its thumb is (a segment index) and how enabled it looks. */
+    val frameRateThumb = Animated(Double.NaN)
+    val frameRatesEnabled = Animated(Double.NaN)
+    /** The camera list, likewise: its thumb is a row index. */
+    val cameraThumb = Animated(Double.NaN)
+    val camerasEnabled = Animated(Double.NaN)
     var shownCard: Int? = null
     /** The card shown, kept while it fades out; observable, since it's set after composition. */
     var card by mutableStateOf<ch.vamr.core.Card?>(null)
@@ -220,7 +230,8 @@ private class ScreenMotion {
 
         val page = s.page
         if (page?.phase == Page.Phase.CLOSING) pageOpacity.jump(0.0)
-        if (page?.phase == Page.Phase.OPEN && previous?.page?.phase != Page.Phase.OPEN) {
+        // A fix can lead from one open page straight to another: that opens it too.
+        if (page?.phase == Page.Phase.OPEN && (previous?.page?.phase != Page.Phase.OPEN || previous.page?.id != page.id)) {
             pageOpacity.jump(0.0)
             pageOpacity.set(1.0, now, Tokens.motion.page.contentIn)
             focusTitle = true
@@ -237,6 +248,26 @@ private class ScreenMotion {
             k.set(on, now, move(Tokens.motion.switch.knob))
             c.set(on, now, Tokens.motion.switch.color)
         }
+        val index = s.frameRate()?.let { FRAME_RATES.indexOf(it).toDouble() } ?: -1.0
+        val enabled = if (s.settings.frameRate == FrameRateSetting.Auto) 0.0 else 1.0
+        // From no rate to one (a camera that could do none), the thumb appears rather than slides.
+        if (frameRateThumb.target.isNaN() || index < 0 || frameRateThumb.target < 0) {
+            frameRateThumb.jump(index)
+        } else {
+            frameRateThumb.set(index, now, move(Tokens.motion.segmented.thumb))
+        }
+        if (frameRatesEnabled.target.isNaN()) frameRatesEnabled.jump(enabled)
+        frameRatesEnabled.set(enabled, now, Tokens.motion.switch.color)
+
+        val row = ch.vamr.core.cameraOptions(s).indexOfFirst { it.inUse }.toDouble()
+        val camerasOn = if (s.settings.camera == ch.vamr.core.CameraSetting.Auto) 0.0 else 1.0
+        if (cameraThumb.target.isNaN() || row < 0 || cameraThumb.target < 0) {
+            cameraThumb.jump(row)
+        } else {
+            cameraThumb.set(row, now, move(Tokens.motion.segmented.thumb))
+        }
+        if (camerasEnabled.target.isNaN()) camerasEnabled.jump(camerasOn)
+        camerasEnabled.set(camerasOn, now, Tokens.motion.switch.color)
 
         val card = s.card
         if (card != null && card.id != shownCard) {
@@ -371,9 +402,11 @@ private fun FeedMessageView(s: AppState, motion: ScreenMotion, frame: () -> Doub
         DesignIcon(Icon.CAMERA_OFF, Tokens.size.icon.feedMessage, Tokens.size.icon.feedMessageStroke, Tokens.color.feed.messageIcon.color)
         BasicText(m.title, style = Tokens.typography.feedMessageTitle.style())
         BasicText(m.body, style = Tokens.typography.feedMessageBody.style(Tokens.color.feed.messageText.color).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+        // No camera at all: nothing to fix, so no button.
+        val action = m.action ?: return@Column
         Box(Modifier.padding(top = fm.gap.dp)) {
             PrimaryButton(
-                m.action,
+                action,
                 Tokens.typography.feedMessageAction,
                 fm.buttonPaddingVertical,
                 fm.buttonPaddingHorizontal,
@@ -392,6 +425,9 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
         PageActions(
             fix = host.fix,
             toggle = { host.dispatch(Event.ToggleSetting(it)) },
+            pickFrameRate = { host.dispatch(Event.PickFrameRate(it)) },
+            pickCamera = { host.dispatch(Event.PickCamera(it)) },
+            openPage = { host.dispatch(Event.OpenPage(it)) },
             select = { host.dispatch(Event.SelectRecording(it)) },
             share = host.share,
             delete = host.delete,
@@ -422,6 +458,10 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
             PageContent(
                 s, page.id, host.wallNow(),
                 switchOn = { motion.knob.getValue(it).value(frame()) },
+                frameRateThumb = { motion.frameRateThumb.value(frame()) },
+                frameRatesEnabled = { motion.frameRatesEnabled.value(frame()) },
+                cameraThumb = { motion.cameraThumb.value(frame()) },
+                camerasEnabled = { motion.camerasEnabled.value(frame()) },
                 thumbnail = host.thumbnail,
                 actions = actions,
                 titleFocus = motion.titleFocus,

@@ -5,8 +5,9 @@
 import { describe, expect, it } from "vitest";
 import { T } from "../tokens/index.ts";
 import { overall } from "./content.ts";
-import { forgotten, handlesBack, pageOpen, update } from "./state.ts";
-import { context, run, state } from "./test-support.ts";
+import { cameraSet } from "../scenarios/index.ts";
+import { camera, canRecord, forgotten, frameRate, handlesBack, pageOpen, update } from "./state.ts";
+import { context, run, scenarios, state } from "./test-support.ts";
 
 const CLOSE = T.motion.pageClose;
 const UNDO = T.motion.recordings.undoWindow;
@@ -330,5 +331,256 @@ describe("storage full", () => {
     };
     const s = run(low, [[0, { type: "storageFull" }]]);
     expect(s.card).toMatchObject({ level: "error", sticky: true });
+  });
+});
+
+describe("frame rate", () => {
+  const toggleAuto = { type: "toggleSetting", setting: "autoFrameRate" } as const;
+  const pick = (rate: 10 | 25 | 30 | 50 | 60) => ({ type: "pickFrameRate", rate }) as const;
+
+  it("is automatic by default and ignores taps on the rates", () => {
+    const s = run(state(), [[0, pick(25)]]);
+    expect(s.settings.frameRate).toBe("auto");
+    expect(frameRate(s)).toBe(50);
+  });
+
+  it("keeps the rate in use when automatic is turned off", () => {
+    const s = run(state({ frameRates: [10, 25, 30, 60] }), [[0, toggleAuto]]);
+    expect(s.settings.frameRate).toBe(60);
+  });
+
+  it("takes a rate the camera can do, and only such a rate", () => {
+    let s = run(state({ frameRate: 50, frameRates: [10, 25, 30, 50] }), [[0, pick(25)]]);
+    expect(frameRate(s)).toBe(25);
+    s = run(s, [[100, pick(60)]]);
+    expect(s.settings.frameRate).toBe(25);
+  });
+
+  it("keeps a manual choice the camera can no longer do, and uses it again when it can", () => {
+    let s = run(state({ frameRate: 60 }), [
+      [0, { type: "frameRatesChanged", frameRates: [10, 25, 30, 50] }],
+    ]);
+    expect(s.settings.frameRate).toBe(60);
+    expect(frameRate(s)).toBe(50);
+    s = run(s, [[100, { type: "frameRatesChanged", frameRates: [10, 25, 30, 50, 60] }]]);
+    expect(frameRate(s)).toBe(60);
+  });
+
+  it("goes back to automatic, which follows the grid", () => {
+    let s = run(state({ frameRate: 25 }), [[0, toggleAuto]]);
+    expect(s.settings.frameRate).toBe("auto");
+    s = run(s, [[100, { type: "mainsChanged", mainsHz: 60 }]]);
+    expect(frameRate(s)).toBe(60);
+  });
+
+  it("scales the data written per second with the rate", () => {
+    const s0 = state({ frameRate: 50 });
+    const s = run(s0, [[0, pick(25)]]);
+    expect(s.measurements.camera.fps).toBe(25);
+    expect(s.measurements.dataRate).toBe(Math.round(s0.measurements.dataRate / 2));
+  });
+
+  it("can't record with a camera that can do none of the rates", () => {
+    // A webcam: its one camera is the only one to fall back on.
+    const s = run(state({ cameraSet: "webcam" }), [
+      [0, { type: "frameRatesChanged", frameRates: [] }],
+      [100, { type: "tapShutter" }],
+    ]);
+    expect(s.recording).toBeNull();
+    expect(overall(s)).toBe("error");
+  });
+
+  it("keeps the rate a recording started with; a change takes effect when it stops", () => {
+    const s0 = state({ frameRate: 50 });
+    let s = run(s0, [
+      [0, { type: "tapShutter" }],
+      [10_000, { type: "frameRatesChanged", frameRates: [10, 25, 30] }],
+    ]);
+    expect(s.measurements.camera.fps).toBe(50);
+    expect(s.measurements.dataRate).toBe(s0.measurements.dataRate);
+    s = run(s, [[20_000, { type: "tapShutter" }]]);
+    expect(s.recordings[0]?.sizeBytes).toBe(20 * s0.measurements.dataRate);
+    expect(s.measurements.camera.fps).toBe(25);
+  });
+
+  it("warns once when a manual choice becomes unavailable outside the settings page", () => {
+    const s = run(state({ frameRate: 60 }), [
+      [0, { type: "frameRatesChanged", frameRates: [10, 25, 30, 50] }],
+    ]);
+    expect(overall(s)).toBe("warning");
+    expect(s.card?.text).toBe("60 fps not available – recording at 50 fps");
+  });
+
+  it("warns without a card when the choice is made unavailable on the settings page", () => {
+    let s = run(state({ frameRate: 60, page: "settings" }), [
+      [0, { type: "frameRatesChanged", frameRates: [10, 25, 30, 50] }],
+      [100, { type: "tapDrop", drop: "settings" }],
+    ]);
+    s = run(s, [[100 + CLOSE, { type: "tick" }]]);
+    expect(s.page).toBeNull();
+    expect(overall(s)).toBe("warning");
+    expect(s.card).toBeNull();
+  });
+
+  it("stops warning once the choice is available again or automatic is on", () => {
+    const s = run(state({ frameRate: 60, frameRates: [10, 25, 30, 50] }), [
+      [0, { type: "toggleSetting", setting: "autoFrameRate" }],
+    ]);
+    expect(overall(s)).toBe("ok");
+  });
+
+  it("leads from the warning on the status page straight to settings", () => {
+    let s = run(state({ frameRate: 60, frameRates: [10, 25, 30, 50], page: "status" }), [
+      [0, { type: "openPage", page: "settings" }],
+    ]);
+    expect(s.page).toMatchObject({ id: "settings", phase: "open" });
+    // No stack: closing it leads to the main screen.
+    s = run(s, [
+      [500, { type: "back" }],
+      [500 + CLOSE, { type: "tick" }],
+    ]);
+    expect(s.page).toBeNull();
+  });
+});
+
+describe("web", () => {
+  it("shows the first-time card on the first start, until Got it", () => {
+    let s = state({ web: { firstStart: true } });
+    expect(s.card).toMatchObject({ kind: "intro", level: "warning", sticky: true });
+    expect(overall(s)).toBe("ok");
+    s = run(s, [[600_000, { type: "tick" }]]);
+    expect(s.card?.kind).toBe("intro");
+    s = run(s, [[600_001, { type: "dismissCard" }]]);
+    expect(s.card).toBeNull();
+    expect(s.web?.introDismissed).toBe(true);
+  });
+
+  it("puts the first-time card away for now when a page opens, without remembering it", () => {
+    const s = run(state({ web: { firstStart: true } }), [[0, tap("status")]]);
+    expect(s.card).toBeNull();
+    expect(s.web?.introDismissed).toBe(false);
+  });
+
+  it("starts without a card once the first-time card was dismissed, and natively", () => {
+    expect(state({ web: {} }).card).toBeNull();
+    expect(state().card).toBeNull();
+  });
+
+  it("offers the download when a recording stops and the browser may clear it", () => {
+    let s = run(state({ web: {}, profile: "firefox-android" }), [
+      [0, { type: "tapShutter" }],
+      [5_000, { type: "tapShutter" }],
+    ]);
+    const id = s.recordings[0]?.id ?? "";
+    expect(s.recordings[0]?.downloaded).toBe(false);
+    expect(s.card).toMatchObject({ kind: "download", recordingId: id, sticky: false });
+    s = run(s, [[5_100, { type: "downloadRecording", id }]]);
+    expect(s.card).toBeNull();
+    expect(s.recordings[0]?.downloaded).toBe(true);
+  });
+
+  it("doesn't offer it where the browser keeps the recordings", () => {
+    const s = run(state({ web: {}, profile: "chrome-android" }), [
+      [0, { type: "tapShutter" }],
+      [5_000, { type: "tapShutter" }],
+    ]);
+    expect(s.card).toBeNull();
+    expect(s.recordings[0]?.downloaded).toBe(false);
+  });
+
+  it("solves storage the browser may clear with its fix", () => {
+    const s = run(state({ web: { keepFix: "allow" }, profile: "firefox-android" }), [
+      [0, { type: "keepStorage" }],
+    ]);
+    expect(s.measurements.storageKept).toBe(true);
+    expect(overall(s)).toBe("ok");
+  });
+
+  it("can't record in a browser it doesn't support", () => {
+    expect(canRecord(state({ web: { unsupported: "safari" } }))).toBe(false);
+    expect(state({ web: { unsupported: "safari", firstStart: true } }).card).toBeNull();
+  });
+});
+
+describe("camera", () => {
+  const toggleAuto = { type: "toggleSetting", setting: "autoCamera" } as const;
+  const pick = (id: string) => ({ type: "pickCamera", id }) as const;
+
+  it("is automatic by default, picks the widest back camera and ignores taps", () => {
+    const s = run(state(), [[0, pick("0")]]);
+    expect(s.settings.camera).toBe("auto");
+    expect(camera(s)?.id).toBe("0/3");
+  });
+
+  it("keeps the camera in use, with its name, when automatic is turned off", () => {
+    const s = run(state(), [[0, toggleAuto]]);
+    expect(s.settings.camera).toEqual({ id: "0/3", name: "Ultra-wide" });
+  });
+
+  it("takes a camera that can record, and only such a camera", () => {
+    let s = run(state(), [
+      [0, toggleAuto],
+      [100, pick("1")],
+    ]);
+    expect(camera(s)?.facing).toBe("front");
+    s = run(s, [[200, { type: "frameRatesChanged", frameRates: [] }]]);
+    s = run(s, [[300, pick("1")]]);
+    expect(camera(s)?.id).toBe("0/3");
+  });
+
+  it("brings the frame rate along: automatic picks again for the new camera", () => {
+    const s = run(state(), [
+      [0, toggleAuto],
+      [100, pick("1")],
+    ]);
+    // The front camera does 10, 25 and 30; on a 50 Hz grid automatic falls back to 25.
+    expect(frameRate(s)).toBe(25);
+    expect(s.measurements.camera.fps).toBe(25);
+  });
+
+  it("falls back to the next camera when automatic's can't record", () => {
+    const s = run(state(), [[0, { type: "frameRatesChanged", frameRates: [] }]]);
+    expect(camera(s)?.id).toBe("0");
+    expect(overall(s)).toBe("ok");
+  });
+
+  it("keeps a choice that isn't on the phone, records with automatic's, and warns once", () => {
+    let s = run(state({ cameraChoice: { id: "0/5", name: "Telephoto 3×" } }), []);
+    expect(camera(s)?.id).toBe("0/3");
+    expect(overall(s)).toBe("warning");
+    s = run(s, [[0, { type: "camerasChanged", cameras: cameraSet(scenarios, "flagship") }]]);
+    expect(camera(s)?.id).toBe("0/5");
+    s = run(s, [
+      [100, { type: "camerasChanged", cameras: scenarios.fixtures.measurements.cameras }],
+    ]);
+    expect(s.settings.camera).toEqual({ id: "0/5", name: "Telephoto 3×" });
+    expect(s.card?.text).toBe("Telephoto 3× not available – recording with the ultra-wide");
+  });
+
+  it("can't record on a device without a camera", () => {
+    const s = run(state(), [
+      [0, { type: "camerasChanged", cameras: [] }],
+      [100, { type: "tapShutter" }],
+    ]);
+    expect(s.recording).toBeNull();
+    expect(overall(s)).toBe("error");
+  });
+
+  it("keeps the camera a recording started with, whatever happens to the cameras meanwhile", () => {
+    let s = run(state(), [
+      [0, { type: "tapShutter" }],
+      [1000, { type: "frameRatesChanged", frameRates: [] }],
+    ]);
+    // The ultra-wide failed its check mid-recording: the recording goes on with it.
+    expect(camera(s)?.id).toBe("0/3");
+    s = run(s, [[2000, { type: "tapShutter" }]]);
+    expect(camera(s)?.id).toBe("0");
+  });
+
+  it("doesn't take a restored choice for another phone's camera with the same id", () => {
+    // On the flagship, "0/5" is the 3× telephoto; on the single-camera phone there is none.
+    const s = state({ cameraSet: "single", cameraChoice: { id: "0", name: "Telephoto 3×" } });
+    expect(camera(s)?.id).toBe("0");
+    expect(overall(s)).toBe("warning");
   });
 });

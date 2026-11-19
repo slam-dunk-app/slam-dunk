@@ -15,12 +15,14 @@ import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.media.ImageReader
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Log
 import android.util.Range
 import android.view.Surface
+import ch.vamr.core.Measurements
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicLong
@@ -67,7 +69,7 @@ enum class CameraClock {
 
 /**
  * The camera, configured for recording: fixed focus, stabilisation and distortion
- * correction off, 30 fps, and our own auto-exposure with exposure time capped at
+ * correction off, at [fps] frames per second, and our own auto-exposure with exposure time capped at
  * [Exposure.MAX_EXPOSURE_NS] (see [Exposure]). Frames are copied out as 8-bit grayscale (the Y
  * plane), in sensor orientation.
  *
@@ -75,7 +77,10 @@ enum class CameraClock {
  */
 class Camera(
     private val manager: CameraManager,
-    private val choice: CameraChoice,
+    /** The camera it runs. */
+    val choice: CameraChoice,
+    /** One of the choice's [CameraChoice.frameRates]. */
+    val fps: Int,
     private val listener: Listener,
 ) {
     interface Listener {
@@ -90,13 +95,21 @@ class Camera(
         fun onClock(clock: CameraClock) {}
     }
 
+    private val capture = choice.capture(fps)
+    /** Frames from the camera, before keeping every n-th (camera thread). */
+    private var sourceFrames = 0L
+    /** Timestamps of the frames kept over the last few seconds, for [measuredFps]. */
+    private val recent = ArrayDeque<Long>()
+    private var firstFrameNs = 0L
+
     private val thread = HandlerThread("camera").apply { start() }
     private val handler = Handler(thread.looper)
     private val executor = Executor { handler.post(it) }
     private val width = choice.size.width
     private val height = choice.size.height
     private val reader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 6)
-    private val pool = ArrayBlockingQueue<ByteArray>(POOL_SIZE)
+    private val poolSize = maxOf(POOL_SIZE, fps)
+    private val pool = ArrayBlockingQueue<ByteArray>(poolSize)
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var previewSurface: Surface? = null
@@ -114,10 +127,28 @@ class Camera(
     /** Frames dropped because no buffer was free (the consumer fell behind). */
     val framesDropped = AtomicLong()
 
+    /** The rolling shutter's readout time the last frame reported, in ms; null if frames don't. */
+    @Volatile
+    var readoutMs: Double? = null
+        private set
+
+    /**
+     * Stabilisation as the capture results show it: on once any result shows optical or video
+     * stabilisation on; off while results confirm both off; unknown until then, or where they
+     * don't say.
+     */
+    @Volatile
+    var stabilisation = Measurements.Stabilisation.UNKNOWN
+        private set
+
+    /** The app sets exposure time and ISO itself. */
+    val manualExposure: Boolean
+        get() = exposure.manual != null
+
     private class PendingImage(val timeNs: Long, val data: ByteArray)
 
     init {
-        repeat(POOL_SIZE) { pool.add(ByteArray(width * height)) }
+        repeat(poolSize) { pool.add(ByteArray(width * height)) }
         reader.setOnImageAvailableListener(::onImage, handler)
     }
 
@@ -163,7 +194,12 @@ class Camera(
 
     private fun startSession(camera: CameraDevice) {
         val outputs = listOfNotNull(reader.surface, previewSurface).map { surface ->
-            OutputConfiguration(surface).apply { choice.physicalId?.let(::setPhysicalCameraId) }
+            OutputConfiguration(surface).apply {
+                choice.physicalId?.let(::setPhysicalCameraId)
+                // A front camera's preview isn't mirrored: it shows what is recorded (behaviour.md,
+                // "Camera"). Before Android 13 the system mirrors it; the renderer undoes that.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) mirrorMode = OutputConfiguration.MIRROR_MODE_NONE
+            }
         }
         val config = SessionConfiguration(SessionConfiguration.SESSION_REGULAR, outputs, executor, object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(s: CameraCaptureSession) {
@@ -221,9 +257,9 @@ class Camera(
         if (c.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES)?.contains(CameraMetadata.EDGE_MODE_OFF) == true) {
             b.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
         }
-        val fps = Range(CameraChoice.FPS, CameraChoice.FPS)
-        if (c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.contains(fps) == true) {
-            b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps)
+        val range = Range(capture.sourceFps, capture.sourceFps)
+        if (c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.contains(range) == true) {
+            b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
         }
         // Focus: fixed (see CameraChoice.focusDiopters). Ultra-wides are usually fixed-focus anyway.
         if (!choice.fixedFocus) {
@@ -239,7 +275,7 @@ class Camera(
             b.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
             set(CaptureRequest.SENSOR_EXPOSURE_TIME, manual.exposureNs)
             set(CaptureRequest.SENSOR_SENSITIVITY, manual.iso)
-            b.set(CaptureRequest.SENSOR_FRAME_DURATION, 1_000_000_000L / CameraChoice.FPS)
+            b.set(CaptureRequest.SENSOR_FRAME_DURATION, 1_000_000_000L / capture.sourceFps)
         } else {
             b.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
             b.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO)
@@ -253,6 +289,8 @@ class Camera(
             val physical = choice.physicalId?.let { result.physicalCameraResults[it] }
             val r = physical ?: result
             results[t] = r
+            readoutMs = r.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW)?.let { it / 1e6 }
+            observeStabilisation(result, physical)
             while (results.size > 16) results.remove(results.keys.first())
             pending.remove(t)?.let { deliver(it.timeNs, it.data, r) }
             if (!awbLocked && result.get(CaptureResult.CONTROL_AWB_STATE) == CameraMetadata.CONTROL_AWB_STATE_CONVERGED && framesSeen > 30) {
@@ -262,10 +300,31 @@ class Camera(
         }
     }
 
+    /**
+     * Optical stabilisation is the recording lens's (the physical camera's result, if any); video
+     * stabilisation is set on the logical camera's request and reported in its result. A lens
+     * without optical stabilisation may leave its mode out.
+     */
+    private fun observeStabilisation(logical: CaptureResult, physical: CaptureResult?) {
+        if (stabilisation == Measurements.Stabilisation.ON) return
+        val ois = physical?.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE) ?: logical.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)
+        val video = logical.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE)
+        stabilisation = when {
+            ois == CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON -> Measurements.Stabilisation.ON
+            video != null && video != CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF -> Measurements.Stabilisation.ON
+            video == CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF &&
+                (ois == CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF || (ois == null && !choice.hasOis)) -> Measurements.Stabilisation.OFF
+            else -> Measurements.Stabilisation.UNKNOWN
+        }
+    }
+
     private fun onImage(reader: ImageReader) {
         val image = runCatching { reader.acquireNextImage() }.getOrNull() ?: return
         image.use {
             val t = image.timestamp
+            // Rates the camera's auto-exposure doesn't offer: every n-th frame of a faster one.
+            if (sourceFrames++ % capture.keepEvery != 0L) return
+            count(t)
             framesSeen++
             val buffer = pool.poll()
             if (buffer == null) {
@@ -348,10 +407,32 @@ class Camera(
         }
     }
 
+    /** Remembers a kept frame's time for [measuredFps] (camera thread). */
+    private fun count(t: Long) {
+        synchronized(recent) {
+            if (recent.isEmpty() && firstFrameNs == 0L) firstFrameNs = t
+            // The first second is the camera settling; it doesn't count.
+            if (t - firstFrameNs < SETTLE_NS) return
+            recent.addLast(t)
+            while (t - recent.first() > WINDOW_NS) recent.removeFirst()
+        }
+    }
+
+    /**
+     * Frames per second the camera delivered over the last [WINDOW_NS], or null until it has run
+     * that long (after settling). Any thread.
+     */
+    fun measuredFps(): Double? = synchronized(recent) {
+        if (recent.size < 2) return null
+        val span = recent.last() - recent.first()
+        if (span < WINDOW_NS - 2 * 1_000_000_000L / fps) null else (recent.size - 1) * 1e9 / span
+    }
+
     val currentClock: CameraClock
         get() = clock
 
-    fun close() {
+    /** Closes the camera; [then] runs on the camera's thread once it's released. */
+    fun close(then: (() -> Unit)? = null) {
         handler.post {
             closed = true
             exposure.remember()
@@ -362,14 +443,22 @@ class Camera(
             reader.close()
             previewSurface?.release()
             thread.quitSafely()
+            then?.invoke()
         }
     }
 
     private companion object {
         const val TAG = "Camera"
 
-        /** Frame buffers: the dataset writer holds up to half a second of frames to sort them. */
+        /**
+         * Frame buffers, at least; at least a second's worth at higher rates. The dataset writer
+         * holds up to half a second of frames to sort them, and frames arrive late.
+         */
         const val POOL_SIZE = 32
+
+        /** The frame rate is measured over this long, after the camera settles for [SETTLE_NS]. */
+        const val WINDOW_NS = 3_000_000_000L
+        const val SETTLE_NS = 1_000_000_000L
     }
 }
 
