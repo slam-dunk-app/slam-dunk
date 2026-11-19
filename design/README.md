@@ -148,7 +148,17 @@ fixed time and time zone, sample data (`fixtures`), and the scenarios:
 A state names only what differs from the defaults (camera, motion and location
 allowed; IMU and GPS on, the IMU on the camera's clock; automatic frame rate,
 a camera that can do every rate, a 50 Hz grid; not recording; no page open;
-the sample recordings).
+the sample recordings; the native app on a phone that can do everything).
+`profile` picks a device from `fixtures.profiles`: what its camera and IMU
+can do (a lens that stays stabilised, Chrome or Firefox on a phone, a laptop's
+webcam). `web` makes it the web version: `firstStart` shows the first-time
+card, `keepFix` is what the user can do about storage the browser may clear
+(`allow`, `install`), `unsupported` is Safari (`safari`, or `webkit` on iPhone
+and iPad), and `notDownloaded` is how many of the newest sample recordings
+haven't been downloaded yet.
+
+The Android app plays a scenario's `profile` but not `web`: it has no web
+version, so web scenarios play as the app on that device.
 Actions tap controls by name (`recordings`, `close`, `toggle:gps`,
 `fps:25`, `select:1`, …), go `back`, change `permissions`, change the rates
 the camera can do (`frameRates`), or fill the storage (`storageFull`). [`src/scenarios/index.ts`](src/scenarios/index.ts) has the

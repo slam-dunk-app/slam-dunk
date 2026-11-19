@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { T } from "../tokens/index.ts";
 import { overall } from "./content.ts";
-import { forgotten, frameRate, handlesBack, pageOpen, update } from "./state.ts";
+import { canRecord, forgotten, frameRate, handlesBack, pageOpen, update } from "./state.ts";
 import { context, run, state } from "./test-support.ts";
 
 const CLOSE = T.motion.pageClose;
@@ -438,5 +438,64 @@ describe("frame rate", () => {
       [500 + CLOSE, { type: "tick" }],
     ]);
     expect(s.page).toBeNull();
+  });
+});
+
+describe("web", () => {
+  it("shows the first-time card on the first start, until Got it", () => {
+    let s = state({ web: { firstStart: true } });
+    expect(s.card).toMatchObject({ kind: "intro", level: "warning", sticky: true });
+    expect(overall(s)).toBe("ok");
+    s = run(s, [[600_000, { type: "tick" }]]);
+    expect(s.card?.kind).toBe("intro");
+    s = run(s, [[600_001, { type: "dismissCard" }]]);
+    expect(s.card).toBeNull();
+    expect(s.web?.introDismissed).toBe(true);
+  });
+
+  it("puts the first-time card away for now when a page opens, without remembering it", () => {
+    const s = run(state({ web: { firstStart: true } }), [[0, tap("status")]]);
+    expect(s.card).toBeNull();
+    expect(s.web?.introDismissed).toBe(false);
+  });
+
+  it("starts without a card once the first-time card was dismissed, and natively", () => {
+    expect(state({ web: {} }).card).toBeNull();
+    expect(state().card).toBeNull();
+  });
+
+  it("offers the download when a recording stops and the browser may clear it", () => {
+    let s = run(state({ web: {}, profile: "firefox-android" }), [
+      [0, { type: "tapShutter" }],
+      [5_000, { type: "tapShutter" }],
+    ]);
+    const id = s.recordings[0]?.id ?? "";
+    expect(s.recordings[0]?.downloaded).toBe(false);
+    expect(s.card).toMatchObject({ kind: "download", recordingId: id, sticky: false });
+    s = run(s, [[5_100, { type: "downloadRecording", id }]]);
+    expect(s.card).toBeNull();
+    expect(s.recordings[0]?.downloaded).toBe(true);
+  });
+
+  it("doesn't offer it where the browser keeps the recordings", () => {
+    const s = run(state({ web: {}, profile: "chrome-android" }), [
+      [0, { type: "tapShutter" }],
+      [5_000, { type: "tapShutter" }],
+    ]);
+    expect(s.card).toBeNull();
+    expect(s.recordings[0]?.downloaded).toBe(false);
+  });
+
+  it("solves storage the browser may clear with its fix", () => {
+    const s = run(state({ web: { keepFix: "allow" }, profile: "firefox-android" }), [
+      [0, { type: "keepStorage" }],
+    ]);
+    expect(s.measurements.storageKept).toBe(true);
+    expect(overall(s)).toBe("ok");
+  });
+
+  it("can't record in a browser it doesn't support", () => {
+    expect(canRecord(state({ web: { unsupported: "safari" } }))).toBe(false);
+    expect(state({ web: { unsupported: "safari", firstStart: true } }).card).toBeNull();
   });
 });

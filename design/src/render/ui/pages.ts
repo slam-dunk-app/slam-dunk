@@ -4,6 +4,7 @@
  */
 
 import {
+  capabilities,
   frameRateLabel,
   frameRateNote,
   issues,
@@ -11,6 +12,9 @@ import {
   rows,
   SETTINGS,
   TEXT,
+  type Capability,
+  type Has,
+  type IconName,
   type Issue,
   type Row,
 } from "../../core/content.ts";
@@ -61,11 +65,43 @@ export function pageContent(
 
 function status(s: AppState): HTMLElement {
   const pinned = issues(s);
+  const lines = capabilities(s);
   return h(
     "div",
     {},
     pinned.length ? h("div", { class: "pins" }, ...pinned.map(pin)) : null,
-    h("div", { class: "rows" }, ...rows(s).map(row)),
+    h(
+      "div",
+      { class: "rows" },
+      ...rows(s).map((r) => {
+        const caps = lines[r.id];
+        return caps.length
+          ? h(
+              "div",
+              { class: "row-group" },
+              row(r),
+              h("div", { class: "capabilities" }, ...caps.map(capability)),
+            )
+          : row(r);
+      }),
+    ),
+  );
+}
+
+const SYMBOL: Record<Has, IconName> = { yes: "check", no: "close", unknown: "help" };
+
+/** A capability line: check, cross or question mark, its name, and its value on the right. */
+function capability(c: Capability): HTMLElement {
+  return h(
+    "div",
+    { class: `capability capability-${c.has}`, "data-key": `capability-${c.id}` },
+    h(
+      "span",
+      { class: "capability-symbol" },
+      icon(SYMBOL[c.has], T.size.icon.capability, T.size.icon.capabilityStroke),
+    ),
+    h("span", { class: "capability-name" }, c.name),
+    h("span", { class: "capability-value" }, c.value),
   );
 }
 
@@ -75,6 +111,12 @@ export function badge(level: "warning" | "error"): HTMLElement {
     { class: `badge badge-${level}` },
     icon("alert", T.size.icon.badge, T.size.icon.badgeStroke),
   );
+}
+
+/** The fix a pinned problem's button runs. */
+function fixAction(i: Issue): string {
+  if (i.opens) return `open:${i.opens}`;
+  return `fix:${i.id}`;
 }
 
 function pin(i: Issue): HTMLElement {
@@ -90,8 +132,8 @@ function pin(i: Issue): HTMLElement {
         {
           type: "button",
           class: "action",
-          "data-action": i.opens ? `open:${i.opens}` : `fix:${i.id}`,
-          "data-key": i.opens ? `open-${i.opens}` : `fix-${i.id}`,
+          "data-action": fixAction(i),
+          "data-key": fixAction(i).replace(":", "-"),
         },
         i.action,
       ),

@@ -37,6 +37,8 @@ interface Row {
   /** Moves with the finger; carries the highlight. */
   readonly slide: HTMLElement;
   readonly when: HTMLElement;
+  /** Length and size, and on the web whether it's downloaded yet. */
+  readonly detail: HTMLElement;
   readonly red: HTMLElement;
   readonly trash: HTMLElement;
   readonly actions: HTMLElement;
@@ -89,17 +91,19 @@ export class RecordingsView {
         "div",
         { class: "list-header" },
         this.#summary,
-        h(
-          "button",
-          {
-            type: "button",
-            class: "link pressable",
-            "data-action": "folder",
-            "data-key": "folder",
-          },
-          icon("folder", T.size.icon.link, T.size.icon.dropStroke),
-          TEXT.showFolder,
-        ),
+        // Files leave a browser only as downloads: no folder to show on the web.
+        !s.web &&
+          h(
+            "button",
+            {
+              type: "button",
+              class: "link pressable",
+              "data-action": "folder",
+              "data-key": "folder",
+            },
+            icon("folder", T.size.icon.link, T.size.icon.dropStroke),
+            TEXT.showFolder,
+          ),
       ),
       this.#list,
       this.#empty,
@@ -145,6 +149,7 @@ export class RecordingsView {
         this.#rows.set(r.id, row);
       }
       row.when.textContent = formatWhen(r.startedAt, this.#ctx.wall());
+      row.detail.textContent = recordingDetail(r);
     }
     // Newest first, leaving rows where they were.
     const order = [...this.#rows.values()].sort(
@@ -178,7 +183,12 @@ export class RecordingsView {
   }
 
   #row(r: Recording, rise: Animated, initial: boolean): Row {
-    const pill = (action: string, name: "share" | "folder" | "delete", label: string, extra = "") =>
+    const pill = (
+      action: string,
+      name: "share" | "folder" | "delete" | "download",
+      label: string,
+      extra = "",
+    ) =>
       h(
         "button",
         {
@@ -190,11 +200,19 @@ export class RecordingsView {
         icon(name, T.size.icon.action, T.size.icon.dropStroke),
         label,
       );
-    const pills = [
-      pill("share", "share", TEXT.share),
-      pill("folder", "folder", TEXT.folder),
-      pill("delete", "delete", TEXT.delete, " danger"),
-    ];
+    // On the web: Download in place of Share, and no Folder.
+    const web = r.downloaded !== undefined;
+    const pills = web
+      ? [
+          pill("download", "download", TEXT.download),
+          pill("delete", "delete", TEXT.delete, " danger"),
+        ]
+      : [
+          pill("share", "share", TEXT.share),
+          pill("folder", "folder", TEXT.folder),
+          pill("delete", "delete", TEXT.delete, " danger"),
+        ];
+    const detail = h("small", {}, "");
     const actionsInner = h("div", { class: "recording-actions" }, ...pills);
     const actions = h("div", { class: "recording-actions-clip" }, actionsInner);
     const when = h("b", {}, "");
@@ -208,12 +226,7 @@ export class RecordingsView {
         "data-key": `select-${r.id}`,
       },
       this.#ctx.thumbnail(r.thumbnail),
-      h(
-        "span",
-        { class: "row-text" },
-        when,
-        h("small", {}, `${formatDuration(r.durationMs)} · ${formatSize(r.sizeBytes)}`),
-      ),
+      h("span", { class: "row-text" }, when, detail),
     );
     const slide = h("div", { class: "recording-slide" }, button, actions);
     const trash = h(
@@ -233,6 +246,7 @@ export class RecordingsView {
       divider,
       slide,
       when,
+      detail,
       red,
       trash,
       actions,
@@ -253,7 +267,7 @@ export class RecordingsView {
     };
     row.present.target = 1;
     // Delete goes through #delete, as a swipe does.
-    pills[2]?.addEventListener("click", (e) => {
+    pills.at(-1)?.addEventListener("click", (e) => {
       e.stopPropagation();
       this.#delete(row, false);
     });
@@ -435,4 +449,10 @@ export class RecordingsView {
       row.trash.style.transform = `translateX(${shift}px) scale(${(0.6 + 0.4 * grow) * row.trashGrow.value})`;
     }
   }
+}
+
+/** "1:42 · 1.4 GB", and " · Not downloaded" on the web until it is. */
+function recordingDetail(r: Recording): string {
+  const base = `${formatDuration(r.durationMs)} · ${formatSize(r.sizeBytes)}`;
+  return r.downloaded === false ? `${base} · ${TEXT.notDownloaded}` : base;
 }

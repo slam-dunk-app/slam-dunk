@@ -21,6 +21,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.util.Range
 import android.view.Surface
+import ch.vamr.core.Measurements
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicLong
@@ -123,6 +124,24 @@ class Camera(
 
     /** Frames dropped because no buffer was free (the consumer fell behind). */
     val framesDropped = AtomicLong()
+
+    /** The rolling shutter's readout time the last frame reported, in ms; null if frames don't. */
+    @Volatile
+    var readoutMs: Double? = null
+        private set
+
+    /**
+     * Stabilisation as the capture results show it: on once any result shows optical or video
+     * stabilisation on; off while results confirm both off; unknown until then, or where they
+     * don't say.
+     */
+    @Volatile
+    var stabilisation = Measurements.Stabilisation.UNKNOWN
+        private set
+
+    /** The app sets exposure time and ISO itself. */
+    val manualExposure: Boolean
+        get() = exposure.manual != null
 
     private class PendingImage(val timeNs: Long, val data: ByteArray)
 
@@ -263,12 +282,32 @@ class Camera(
             val physical = choice.physicalId?.let { result.physicalCameraResults[it] }
             val r = physical ?: result
             results[t] = r
+            readoutMs = r.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW)?.let { it / 1e6 }
+            observeStabilisation(result, physical)
             while (results.size > 16) results.remove(results.keys.first())
             pending.remove(t)?.let { deliver(it.timeNs, it.data, r) }
             if (!awbLocked && result.get(CaptureResult.CONTROL_AWB_STATE) == CameraMetadata.CONTROL_AWB_STATE_CONVERGED && framesSeen > 30) {
                 awbLocked = true
                 repeat()
             }
+        }
+    }
+
+    /**
+     * Optical stabilisation is the recording lens's (the physical camera's result, if any); video
+     * stabilisation is set on the logical camera's request and reported in its result. A lens
+     * without optical stabilisation may leave its mode out.
+     */
+    private fun observeStabilisation(logical: CaptureResult, physical: CaptureResult?) {
+        if (stabilisation == Measurements.Stabilisation.ON) return
+        val ois = physical?.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE) ?: logical.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)
+        val video = logical.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE)
+        stabilisation = when {
+            ois == CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON -> Measurements.Stabilisation.ON
+            video != null && video != CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF -> Measurements.Stabilisation.ON
+            video == CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF &&
+                (ois == CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF || (ois == null && !choice.hasOis)) -> Measurements.Stabilisation.OFF
+            else -> Measurements.Stabilisation.UNKNOWN
         }
     }
 

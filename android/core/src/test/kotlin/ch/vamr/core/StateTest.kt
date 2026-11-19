@@ -347,9 +347,9 @@ class StateTest {
     @Test
     fun `a newly measured problem is announced`() {
         val s = state()
-        val m = s.measurements.copy(camera = s.measurements.camera.copy(stabilisationOff = false))
+        val m = s.measurements.copy(freeBytes = (60 * s.measurements.dataRate).toLong())
         val after = run(s, 0 to Event.Measured(m))
-        assertEquals("Stabilisation stays on – images may wobble", after.card?.text)
+        assertEquals("1 min of storage left", after.card?.text)
     }
 
     // Frame rate
