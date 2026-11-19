@@ -4,6 +4,10 @@
  */
 
 import {
+  cameraLabel,
+  cameraChoice,
+  cameraNote,
+  cameraOptions,
   capabilities,
   frameRateLabel,
   frameRateNote,
@@ -20,6 +24,7 @@ import {
 } from "../../core/content.ts";
 import { FRAME_RATES, unavailableChoice } from "../../core/frame-rate.ts";
 import {
+  cameraRates,
   frameRate,
   toggleOn,
   type AppState,
@@ -191,13 +196,90 @@ function settings(s: AppState): HTMLElement {
         h("i", { class: "switch-knob" }),
       ),
     );
+  // The camera first: the frame rates depend on it.
   return h(
     "div",
     { class: "rows" },
+    cameraGroup(s, toggle),
+    h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
     toggle("imu"),
     toggle("gps"),
-    h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
   );
+}
+
+/**
+ * The camera setting: the Automatic switch and the list; a plain row where there's only one
+ * camera; the switch and a note in place of the list without camera access.
+ */
+function cameraGroup(s: AppState, toggle: (key: Toggle) => HTMLElement): HTMLElement {
+  const choice = cameraChoice(s);
+  if (choice.kind === "only") {
+    return h(
+      "div",
+      { class: "row" },
+      h(
+        "span",
+        { class: "row-text" },
+        h("b", {}, SETTINGS.camera.name),
+        h("small", {}, choice.detail),
+      ),
+    );
+  }
+  return h(
+    "div",
+    { class: "setting-group" },
+    toggle("autoCamera"),
+    ...(choice.kind === "list" ? cameras(s) : [h("p", { class: "setting-note" }, choice.note)]),
+  );
+}
+
+/**
+ * The camera list below the Automatic switch, and the note under it: a segmented control on its
+ * side, one camera per row. The thumb sits on the camera in use; screen.ts slides it there.
+ */
+function cameras(s: AppState): (HTMLElement | null)[] {
+  const auto = s.settings.camera === "auto";
+  const options = cameraOptions(s);
+  const note = cameraNote(s);
+  const group = h(
+    "div",
+    {
+      class: "cameras",
+      role: "radiogroup",
+      "aria-label": TEXT.cameraGroup,
+      "aria-disabled": String(auto),
+      "data-segmented": "camera",
+      "data-thumb": String(options.findIndex((o) => o.inUse)),
+    },
+    h("i", { class: "cameras-thumb", "aria-hidden": "true" }),
+    ...options.map((o) => {
+      const classes = [
+        "camera-option",
+        o.available ? "" : "option-unavailable",
+        o.inUse ? "option-in-use" : "",
+        o.chosenButUnavailable ? "option-chosen" : "",
+      ];
+      return h(
+        "button",
+        {
+          type: "button",
+          class: classes.filter(Boolean).join(" "),
+          role: "radio",
+          "aria-checked": String(o.inUse),
+          "aria-label": cameraLabel(o),
+          disabled: auto || !o.available,
+          "data-action": `camera:${o.id}`,
+          "data-key": `camera-${o.id}`,
+        },
+        h("b", {}, o.name),
+        h("small", {}, o.detail),
+      );
+    }),
+  );
+  return [
+    group,
+    note ? h("p", { class: `setting-note setting-note-${note.level}` }, note.text) : null,
+  ];
 }
 
 /**
@@ -206,7 +288,7 @@ function settings(s: AppState): HTMLElement {
  */
 function frameRates(s: AppState): (HTMLElement | null)[] {
   const auto = s.settings.frameRate === "auto";
-  const available = s.measurements.camera.frameRates;
+  const available = cameraRates(s);
   const used = frameRate(s);
   const chosen = unavailableChoice(s.settings.frameRate, available);
   const note = frameRateNote(s);
@@ -218,15 +300,16 @@ function frameRates(s: AppState): (HTMLElement | null)[] {
       "aria-label": TEXT.frameRateGroup,
       "aria-disabled": String(auto),
       "data-segmented": "frameRate",
+      "data-thumb": String(used === null ? -1 : FRAME_RATES.indexOf(used)),
     },
     h("i", { class: "frame-rates-thumb", "aria-hidden": "true" }),
     ...FRAME_RATES.map((rate) => {
       const can = available.includes(rate);
       const classes = [
         "frame-rate",
-        can ? "" : "frame-rate-unavailable",
-        rate === used ? "frame-rate-in-use" : "",
-        rate === chosen ? "frame-rate-chosen" : "",
+        can ? "" : "option-unavailable",
+        rate === used ? "option-in-use" : "",
+        rate === chosen ? "option-chosen" : "",
       ];
       return h(
         "button",
@@ -246,7 +329,7 @@ function frameRates(s: AppState): (HTMLElement | null)[] {
   );
   return [
     group,
-    note ? h("p", { class: "frame-rate-note" }, note) : null,
-    h("p", { class: "frame-rate-size" }, perMinute(s.measurements)),
+    note ? h("p", { class: "setting-note setting-note-warning" }, note) : null,
+    h("p", { class: "setting-note" }, perMinute(s.measurements)),
   ];
 }

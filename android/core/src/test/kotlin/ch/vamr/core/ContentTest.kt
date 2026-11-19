@@ -185,4 +185,79 @@ class ContentTest {
         assertEquals("5 recordings · 10.9 GB", recordingsSummary(state().recordings))
         assertEquals("", recordingsSummary(emptyList()))
     }
+
+    // Cameras
+
+    private fun chosen(id: String, name: String) = CameraSetting.Chosen(id, name)
+
+    @Test
+    fun `a device without a camera says so in place of the feed`() {
+        val s0 = state()
+        val s = s0.copy(measurements = s0.measurements.copy(cameras = emptyList()))
+        assertEquals(FeedMessage("No camera", "This device has none the app can use.", null), feedMessage(s))
+        assertEquals(RowState.ERROR to "Missing", rows(s)[0].let { it.state to it.word })
+    }
+
+    @Test
+    fun `the capability lines are the camera in use's`() {
+        val main = state(Scenarios.StateSpec(cameraChoice = chosen("0", "Main")))
+        assertEquals("At 1.5 m", capabilities(main).getValue(Sensor.CAMERA).first { it.id == "focus" }.value)
+        val tele = state(Scenarios.StateSpec(cameraSet = "flagship", cameraChoice = chosen("0/5", "Telephoto 3×")))
+        assertEquals("Always on", capabilities(tele).getValue(Sensor.CAMERA).first { it.id == "stabilisation" }.value)
+    }
+
+    @Test
+    fun `a browser's cameras are named by facing`() {
+        assertTrue(rows(state(Scenarios.StateSpec(profile = "chrome-android")))[0].detail.startsWith("Back camera · "))
+    }
+
+    @Test
+    fun `the camera list shows every camera, back before front`() {
+        assertEquals(
+            listOf(
+                listOf("Ultra-wide", "108° · up to 60 fps", true),
+                listOf("Main", "72° · up to 60 fps", false),
+                listOf("Front", "74° · up to 30 fps", false),
+            ),
+            cameraOptions(state()).map { listOf(it.name, it.detail, it.inUse) },
+        )
+        assertNull(cameraNote(state()))
+        assertEquals(CameraChoiceView.List, cameraChoice(state()))
+    }
+
+    @Test
+    fun `a flagship's cameras are named by kind and zoom, and a telephoto is narrow`() {
+        val s = state(Scenarios.StateSpec(cameraSet = "flagship", cameraChoice = chosen("0/5", "Telephoto 3×")))
+        assertEquals(
+            listOf(
+                "Ultra-wide: 112° · up to 60 fps",
+                "Main: 72° · up to 60 fps",
+                "Telephoto 3×: 27° · narrow view",
+                "Telephoto 5×: 17° · narrow view",
+                "Front ultra-wide: 96° · up to 30 fps",
+                "Front main: 72° · up to 30 fps",
+            ),
+            cameraOptions(s).map { "${it.name}: ${it.detail}" },
+        )
+        assertEquals(Note("A narrow view gives tracking little to hold on to.", NoteLevel.INFO), cameraNote(s))
+    }
+
+    @Test
+    fun `a chosen camera that isn't on this device stays in the list, and the note says what records`() {
+        val s = state(Scenarios.StateSpec(cameraChoice = chosen("0/5", "Telephoto 3×")))
+        val last = cameraOptions(s).last()
+        assertEquals(CameraOption("0/5", "Telephoto 3×", "Not on this device", inUse = false, available = false, chosenButUnavailable = true), last)
+        assertEquals("Telephoto 3×, Not on this device, chosen, not available", cameraLabel(last))
+        assertEquals("The telephoto 3× isn't on this device. Recording with the ultra-wide.", cameraNote(s)?.text)
+        assertEquals(listOf("camera", "Telephoto 3× not available", "Change"), issues(s).map { listOf(it.id?.name?.lowercase(), it.title, it.action) }.single())
+    }
+
+    @Test
+    fun `the only camera is a row, and without access a note takes the list's place`() {
+        assertEquals(CameraChoiceView.Only("Front camera · the only one"), cameraChoice(state(Scenarios.StateSpec(profile = "laptop"))))
+        assertEquals(
+            CameraChoiceView.NoAccess("The cameras show here once the app may use the camera."),
+            cameraChoice(state(Scenarios.StateSpec(camera = CameraAccess.DENIED))),
+        )
+    }
 }

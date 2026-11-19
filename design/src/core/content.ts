@@ -3,8 +3,27 @@
  * matches behaviour.md, "Text".
  */
 
+import {
+  cameraNames,
+  chosenCamera,
+  kind,
+  orderCameras,
+  phrase,
+  unavailableCamera,
+  usable,
+} from "./cameras.ts";
 import { rateInUse, unavailableChoice } from "./frame-rate.ts";
-import type { AppState, Level, Measurements, PageId, Recording, Sensor } from "./state.ts";
+import {
+  camera,
+  cameraCapabilities,
+  cameraRates,
+  type AppState,
+  type Level,
+  type Measurements,
+  type PageId,
+  type Recording,
+  type Sensor,
+} from "./state.ts";
 
 export type IconName =
   | "alert"
@@ -54,12 +73,15 @@ export interface Row {
 export interface FeedMessage {
   readonly title: string;
   readonly body: string;
-  readonly action: string;
+  /** The one fix; null where there is none (no camera at all). */
+  readonly action: string | null;
 }
 
 export function issues(s: AppState): Issue[] {
   const list: Issue[] = [];
   const { permissions: p, settings: on, measurements: m } = s;
+  const used = camera(s);
+  const rates = cameraRates(s);
   if (p.camera === "denied") {
     list.push({
       id: "camera",
@@ -78,7 +100,16 @@ export function issues(s: AppState): Issue[] {
       action: "Retry",
       card: null,
     });
-  } else if (m.camera.frameRates.length === 0) {
+  } else if (!used) {
+    list.push({
+      id: "camera",
+      level: "error",
+      title: "No camera",
+      detail: "This device has none the app can use.",
+      action: null,
+      card: null,
+    });
+  } else if (rates.length === 0) {
     list.push({
       id: "camera",
       level: "error",
@@ -88,17 +119,30 @@ export function issues(s: AppState): Issue[] {
       card: "Camera not supported – can't record",
     });
   }
-  const chosen = unavailableChoice(on.frameRate, m.camera.frameRates);
-  const used = rateInUse(on.frameRate, m.camera.frameRates, m.mainsHz);
-  if (chosen !== null && used !== null) {
+  const missing = unavailableCamera(on.camera, m.cameras);
+  if (missing && used && usable(used)) {
+    const instead = phrase(cameraName(s) ?? "");
+    list.push({
+      id: "camera",
+      level: "warning",
+      title: `${missing.name} not available`,
+      detail: `Recording with ${instead}.`,
+      action: "Change",
+      opens: "settings",
+      card: `${missing.name} not available – recording with ${instead}`,
+    });
+  }
+  const chosen = unavailableChoice(on.frameRate, rates);
+  const rate = rateInUse(on.frameRate, rates, m.mainsHz);
+  if (chosen !== null && rate !== null) {
     list.push({
       id: "camera",
       level: "warning",
       title: `${chosen} fps not available`,
-      detail: `This camera records at ${used} fps.`,
+      detail: `This camera records at ${rate} fps.`,
       action: "Change",
       opens: "settings",
-      card: `${chosen} fps not available – recording at ${used} fps`,
+      card: `${chosen} fps not available – recording at ${rate} fps`,
     });
   }
   // Missing motion sensors and an IMU clock that can't be matched are limitations, not problems:
@@ -181,33 +225,43 @@ export function overall(s: AppState): "ok" | Level {
 
 export function rows(s: AppState): Row[] {
   const { permissions: p, settings: on, measurements: m } = s;
-  const camera: Row =
-    p.camera === "granted" && m.camera.frameRates.length === 0
+  const used = camera(s);
+  const cameraRow: Row =
+    p.camera === "granted" && !used
       ? {
           id: "camera",
           icon: "camera",
           name: "Camera",
           state: "error",
-          word: "Unsupported",
-          detail: "None of the frame rates",
+          word: "Missing",
+          detail: "None on this device",
         }
-      : p.camera === "granted"
+      : p.camera === "granted" && used && !usable(used)
         ? {
             id: "camera",
             icon: "camera",
             name: "Camera",
-            state: "healthy",
-            word: "Healthy",
-            detail: `${m.camera.lens} · ${m.camera.height}p · ${m.camera.fps} fps`,
-          }
-        : {
-            id: "camera",
-            icon: "camera",
-            name: "Camera",
             state: "error",
-            word: p.camera === "busy" ? "In use" : "No access",
-            detail: "Can't record without it",
-          };
+            word: "Unsupported",
+            detail: "None of the frame rates",
+          }
+        : p.camera === "granted"
+          ? {
+              id: "camera",
+              icon: "camera",
+              name: "Camera",
+              state: "healthy",
+              word: "Healthy",
+              detail: `${cameraName(s) ?? ""} · ${m.camera.height}p · ${m.camera.fps} fps`,
+            }
+          : {
+              id: "camera",
+              icon: "camera",
+              name: "Camera",
+              state: "error",
+              word: p.camera === "busy" ? "In use" : "No access",
+              detail: "Can't record without it",
+            };
 
   const imu: Row = !on.imu
     ? off("imu", "imu", "IMU")
@@ -295,7 +349,7 @@ export function rows(s: AppState): Row[] {
     detail: `${formatSize(m.freeBytes)} free`,
   };
 
-  return [camera, imu, gps, storage];
+  return [cameraRow, imu, gps, storage];
 }
 
 /** Has it, hasn't, or the platform can't say. */
@@ -315,9 +369,10 @@ export interface Capability {
  */
 export function capabilities(s: AppState): Record<Row["id"], Capability[]> {
   const { permissions: p, settings: on, measurements: m } = s;
-  const c = m.camera;
-  const camera: Capability[] =
-    p.camera === "granted" && c.frameRates.length > 0
+  const c = cameraCapabilities(s);
+  const used = camera(s);
+  const cameraLines: Capability[] =
+    p.camera === "granted" && used && usable(used)
       ? [
           line("exposure", "Manual exposure", c.manualExposure, "Set by the app", "Automatic"),
           {
@@ -388,7 +443,7 @@ export function capabilities(s: AppState): Record<Row["id"], Capability[]> {
         ),
       ]
     : [];
-  return { camera, imu, gps: [], storage };
+  return { camera: cameraLines, imu, gps: [], storage };
 }
 
 const line = (id: string, name: string, has: boolean, yes: string, no: string): Capability => ({
@@ -413,7 +468,9 @@ const every = (seconds: number): string => (seconds === 1 ? "once a second" : `e
 export function feedMessage(s: AppState): FeedMessage | null {
   switch (s.permissions.camera) {
     case "granted":
-      return null;
+      return camera(s)
+        ? null
+        : { title: "No camera", body: "This device has none the app can use.", action: null };
     case "denied":
       return {
         title: "Camera access needed",
@@ -448,6 +505,8 @@ export function unsupportedMessage(
 }
 
 export const SETTINGS = {
+  autoCamera: { name: "Automatic camera", detail: "The widest back camera" },
+  camera: { name: "Camera", detail: "" },
   imu: { name: "IMU", detail: "Gyroscope and accelerometer" },
   gps: { name: "GPS", detail: "Position, about once a second" },
   autoFrameRate: {
@@ -456,13 +515,118 @@ export const SETTINGS = {
   },
 } as const;
 
+/** The name of the camera in use: "Ultra-wide", "Front". Null without one. */
+export function cameraName(s: AppState): string | null {
+  const used = camera(s);
+  return used ? (cameraNames(s.measurements.cameras).get(used.id) ?? null) : null;
+}
+
+/** A row of the camera list. */
+export interface CameraOption {
+  readonly id: string;
+  readonly name: string;
+  /** "108° · up to 60 fps", or why it can't be used. */
+  readonly detail: string;
+  /** It records now. */
+  readonly inUse: boolean;
+  /** It can record, so it takes taps (while Automatic is off). */
+  readonly available: boolean;
+  /** Chosen by hand, but it can't record: outlined. */
+  readonly chosenButUnavailable: boolean;
+}
+
+/**
+ * The camera list: every camera of the device, back before front, wide to narrow; then a chosen
+ * camera that isn't on this device, so the choice stays visible.
+ */
+export function cameraOptions(s: AppState): CameraOption[] {
+  const all = s.measurements.cameras;
+  const names = cameraNames(all);
+  const used = camera(s);
+  const missing = unavailableCamera(s.settings.camera, all);
+  const options: CameraOption[] = orderCameras(all).map((c) => {
+    const view = c.fovDeg === null ? "" : `${Math.round(c.fovDeg)}° · `;
+    const detail = !usable(c)
+      ? "None of the frame rates"
+      : kind(c, all) === "telephoto"
+        ? `${view}narrow view`
+        : `${view}up to ${Math.max(...c.frameRates)} fps`;
+    const name = names.get(c.id) ?? c.id;
+    return {
+      id: c.id,
+      name,
+      detail,
+      inUse: c.id === used?.id,
+      available: usable(c),
+      chosenButUnavailable: missing?.id === c.id && missing.name === name,
+    };
+  });
+  if (missing && !options.some((o) => o.chosenButUnavailable)) {
+    options.push({
+      id: missing.id,
+      name: missing.name,
+      detail: "Not on this device",
+      inUse: false,
+      available: false,
+      chosenButUnavailable: true,
+    });
+  }
+  return options;
+}
+
+/** The note under the camera list, else null: why the choice isn't used, or a caveat. */
+export function cameraNote(s: AppState): { text: string; level: "warning" | "info" } | null {
+  const all = s.measurements.cameras;
+  const used = camera(s);
+  const missing = unavailableCamera(s.settings.camera, all);
+  if (missing && used && usable(used)) {
+    const why = chosenCamera(missing, all)
+      ? "can't record at any of the frame rates"
+      : "isn't on this device";
+    const name = phrase(missing.name).replace(/^the/, "The");
+    return {
+      text: `${name} ${why}. Recording with ${phrase(cameraName(s) ?? "")}.`,
+      level: "warning",
+    };
+  }
+  if (used && kind(used, all) === "telephoto") {
+    return { text: "A narrow view gives tracking little to hold on to.", level: "info" };
+  }
+  return null;
+}
+
+/**
+ * How the settings offer the cameras: the list; one row where there's nothing to choose (one
+ * camera, or none); or, without camera access, a note in place of the list, since a browser
+ * names its cameras only once it may use them.
+ */
+export type CameraChoice =
+  | { readonly kind: "list" }
+  | { readonly kind: "only"; readonly detail: string }
+  | { readonly kind: "noAccess"; readonly note: string };
+
+export function cameraChoice(s: AppState): CameraChoice {
+  if (s.permissions.camera === "denied") {
+    return { kind: "noAccess", note: "The cameras show here once the app may use the camera." };
+  }
+  const options = cameraOptions(s);
+  if (options.length > 1) return { kind: "list" };
+  const only = options[0];
+  if (!only) return { kind: "only", detail: "None on this device" };
+  return { kind: "only", detail: `${only.name} · the only one` };
+}
+
+/** What a screen reader says for a camera of the camera list. */
+export const cameraLabel = (o: CameraOption): string =>
+  `${o.name}, ${o.detail}${o.chosenButUnavailable ? ", chosen, not available" : ""}`;
+
 /** "About 1.4 GB per minute": what a minute takes at the rate in use. */
 export const perMinute = (m: Measurements): string =>
   `About ${formatSize(m.dataRate * 60)} per minute`;
 
 /** The note while a manual choice can't be used on this camera, else null. */
 export function frameRateNote(s: AppState): string | null {
-  const { frameRates } = s.measurements.camera;
+  const frameRates = cameraRates(s);
   const chosen = unavailableChoice(s.settings.frameRate, frameRates);
   const used = rateInUse(s.settings.frameRate, frameRates, s.measurements.mainsHz);
   if (chosen === null || used === null) return null;
@@ -477,6 +641,7 @@ export function frameRateLabel(rate: number, chosenButUnavailable: boolean): str
 export const TEXT = {
   pageTitle: { status: "Status", settings: "Settings", recordings: "Recordings" },
   frameRateGroup: "Frame rate",
+  cameraGroup: "Camera",
   showFolder: "Show folder",
   share: "Share",
   folder: "Folder",

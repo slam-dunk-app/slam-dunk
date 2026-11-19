@@ -58,6 +58,14 @@ import ch.vamr.core.frameRateLabel
 import ch.vamr.core.frameRateNote
 import ch.vamr.core.perMinute
 import ch.vamr.core.unavailableChoice
+import ch.vamr.core.CameraChoiceView
+import ch.vamr.core.CameraSetting
+import ch.vamr.core.NoteLevel
+import ch.vamr.core.cameraChoice
+import ch.vamr.core.cameraLabel
+import ch.vamr.core.cameraNote
+import ch.vamr.core.cameraOptions
+import ch.vamr.core.cameraRates
 import ch.vamr.core.Issue
 import ch.vamr.core.Level
 import ch.vamr.core.PageId
@@ -81,6 +89,8 @@ class PageActions(
     val toggle: (Setting) -> Unit,
     /** Tap on a rate of the frame rate control. */
     val pickFrameRate: (Int) -> Unit,
+    /** Tap on a camera of the camera list, by id. */
+    val pickCamera: (String) -> Unit,
     /** A fix that leads to another page. */
     val openPage: (PageId) -> Unit,
     val select: (String) -> Unit,
@@ -103,6 +113,9 @@ fun PageContent(
     /** The frame rate control's thumb (a segment index, moving) and how enabled it looks (0–1). */
     frameRateThumb: () -> Double,
     frameRatesEnabled: () -> Double,
+    /** The camera list's, likewise: its thumb is a row index. */
+    cameraThumb: () -> Double,
+    camerasEnabled: () -> Double,
     thumbnail: @Composable (String?) -> ImageBitmap?,
     actions: PageActions,
     titleFocus: FocusRequester,
@@ -120,7 +133,7 @@ fun PageContent(
         )
         when (id) {
             PageId.STATUS -> StatusPage(s, actions)
-            PageId.SETTINGS -> SettingsPage(s, switchOn, frameRateThumb, frameRatesEnabled, actions)
+            PageId.SETTINGS -> SettingsPage(s, switchOn, frameRateThumb, frameRatesEnabled, cameraThumb, camerasEnabled, actions)
             PageId.RECORDINGS -> RecordingsPage(s, wallNow, thumbnail, actions, reducedMotion)
         }
     }
@@ -288,10 +301,15 @@ private fun SettingsPage(
     switchOn: (Setting) -> Double,
     frameRateThumb: () -> Double,
     frameRatesEnabled: () -> Double,
+    cameraThumb: () -> Double,
+    camerasEnabled: () -> Double,
     actions: PageActions,
 ) {
+    // The camera first: the frame rates depend on it.
     Rows(Setting.entries) { key ->
-        if (key == Setting.AUTO_FRAME_RATE) {
+        if (key == Setting.AUTO_CAMERA) {
+            CameraSettings(s, switchOn(key), cameraThumb(), camerasEnabled(), actions)
+        } else if (key == Setting.AUTO_FRAME_RATE) {
             // The switch, the rates and the lines below them: one block, without dividers.
             Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) {
                 SwitchRow(key, s.settings[key], switchOn(key), actions)
@@ -324,6 +342,109 @@ private fun SwitchRow(key: Setting, checked: Boolean, on: Double, actions: PageA
 }
 
 /**
+ * The camera setting: the Automatic switch and the camera list below it, as one block; a plain row
+ * where there's only one camera; the switch and a note in place of the list without camera access.
+ */
+@Composable
+private fun CameraSettings(s: AppState, on: Double, thumb: Double, enabled: Double, actions: PageActions) {
+    when (val choice = cameraChoice(s)) {
+        is CameraChoiceView.Only -> Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = Tokens.size.row.minHeight.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                BasicText(Text.CAMERA, style = Tokens.typography.rowTitle.onFeed())
+                BasicText(choice.detail, style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
+            }
+        }
+        else -> Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) {
+            SwitchRow(Setting.AUTO_CAMERA, s.settings[Setting.AUTO_CAMERA], on, actions)
+            if (choice is CameraChoiceView.NoAccess) {
+                BasicText(
+                    choice.note,
+                    Modifier.padding(top = Tokens.space.segmented.below.dp),
+                    style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color),
+                )
+            } else {
+                Cameras(s, thumb, enabled, actions)
+            }
+        }
+    }
+}
+
+/**
+ * The camera list: the frame rates' segmented control on its side, one camera per row, its name on
+ * the left and its detail on the right. The camera in use is under a solid thumb at [thumb] (a row
+ * index, sliding); the list is greyed out by [enabled] while Automatic is on. Then the note.
+ */
+@Composable
+private fun Cameras(s: AppState, thumb: Double, enabled: Double, actions: PageActions) {
+    val t = Tokens.size.segmented
+    val auto = s.settings.camera == CameraSetting.Auto
+    val dim = Tokens.opacity.disabledRow
+    val thumbColor = Tokens.color.segmented.thumb.color
+    Column(
+        Modifier
+            .padding(top = Tokens.space.segmented.above.dp)
+            .fillMaxWidth()
+            .graphicsLayer { alpha = (dim + (1 - dim) * enabled.coerceIn(0.0, 1.0)).toFloat() }
+            .background(Tokens.color.segmented.track.color, RoundedCornerShape((t.row / 2 + t.inset).dp))
+            .padding(t.inset.dp)
+            .drawBehind {
+                if (thumb >= 0) {
+                    val h = t.row.dp.toPx()
+                    drawRoundRect(thumbColor, Offset(0f, h * thumb.toFloat()), Size(size.width, h), CornerRadius(h / 2))
+                }
+            }
+            .selectableGroup()
+            .semantics {
+                contentDescription = Text.CAMERA_GROUP
+                if (auto) disabled()
+            },
+    ) {
+        for (o in cameraOptions(s)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(t.row.dp)
+                    .alpha(if (o.available) 1f else Tokens.opacity.unavailableSegment.toFloat())
+                    .then(
+                        if (o.chosenButUnavailable) {
+                            Modifier.border(t.outline.dp, Tokens.color.segmented.outline.color, CircleShape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clip(CircleShape)
+                    .selectable(selected = o.inUse, enabled = !auto && o.available, role = Role.RadioButton) { actions.pickCamera(o.id) }
+                    .semantics { contentDescription = cameraLabel(o) }
+                    .padding(horizontal = Tokens.space.button.paddingHorizontal.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.rowGap.dp),
+            ) {
+                val onThumb = Tokens.color.segmented.thumbText.color
+                BasicText(
+                    o.name,
+                    Modifier.weight(1f),
+                    style = if (o.inUse) Tokens.typography.segment.style(onThumb) else Tokens.typography.segment.onFeed(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val detail = if (o.inUse) Tokens.typography.detail.style(onThumb) else Tokens.typography.detail.onFeed(Tokens.color.text.secondary.color)
+                BasicText(o.detail, style = detail.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+            }
+        }
+    }
+    val note = cameraNote(s)
+    if (note != null) {
+        val color = if (note.level == NoteLevel.WARNING) Tokens.color.status.warning.color else Tokens.color.text.tertiary.color
+        BasicText(note.text, Modifier.padding(top = Tokens.space.segmented.below.dp), style = Tokens.typography.detail.onFeed(color))
+    }
+}
+
+/**
  * The frame rates below the Automatic switch: one segment per rate, the rate in use under a solid
  * thumb at [thumb] (a segment index, sliding), greyed out by [enabled] while Automatic is on. Then
  * the note about a chosen rate the camera can't do, and what a minute takes.
@@ -332,7 +453,7 @@ private fun SwitchRow(key: Setting, checked: Boolean, on: Double, actions: PageA
 private fun FrameRates(s: AppState, thumb: Double, enabled: Double, actions: PageActions) {
     val t = Tokens.size.segmented
     val auto = s.settings.frameRate == FrameRateSetting.Auto
-    val available = s.measurements.camera.frameRates
+    val available = s.cameraRates()
     val used = s.frameRate()
     val chosen = unavailableChoice(s.settings.frameRate, available)
     val dim = Tokens.opacity.disabledRow

@@ -15,6 +15,7 @@ import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.media.ImageReader
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
@@ -76,7 +77,8 @@ enum class CameraClock {
  */
 class Camera(
     private val manager: CameraManager,
-    private val choice: CameraChoice,
+    /** The camera it runs. */
+    val choice: CameraChoice,
     /** One of the choice's [CameraChoice.frameRates]. */
     val fps: Int,
     private val listener: Listener,
@@ -192,7 +194,12 @@ class Camera(
 
     private fun startSession(camera: CameraDevice) {
         val outputs = listOfNotNull(reader.surface, previewSurface).map { surface ->
-            OutputConfiguration(surface).apply { choice.physicalId?.let(::setPhysicalCameraId) }
+            OutputConfiguration(surface).apply {
+                choice.physicalId?.let(::setPhysicalCameraId)
+                // A front camera's preview isn't mirrored: it shows what is recorded (behaviour.md,
+                // "Camera"). Before Android 13 the system mirrors it; the renderer undoes that.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) mirrorMode = OutputConfiguration.MIRROR_MODE_NONE
+            }
         }
         val config = SessionConfiguration(SessionConfiguration.SESSION_REGULAR, outputs, executor, object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(s: CameraCaptureSession) {

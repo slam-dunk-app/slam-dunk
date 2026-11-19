@@ -410,7 +410,8 @@ class StateTest {
 
     @Test
     fun `a camera that can do none of the rates can't record`() {
-        val s = run(state(), 0 to Event.FrameRatesChanged(emptyList()), 100 to Event.TapShutter)
+        // A webcam: its one camera is the only one to fall back on.
+        val s = run(state(Scenarios.StateSpec(cameraSet = "webcam")), 0 to Event.FrameRatesChanged(emptyList()), 100 to Event.TapShutter)
         assertNull(s.recording)
         assertEquals(Overall.ERROR, overall(s))
     }
@@ -463,5 +464,81 @@ class StateTest {
         // No stack: closing it leads to the main screen.
         s = run(s, 500 to Event.Back, 500 + close to Event.Tick)
         assertNull(s.page)
+    }
+
+    // Camera
+
+    private val toggleAutoCamera = Event.ToggleSetting(Setting.AUTO_CAMERA)
+
+    @Test
+    fun `the camera is automatic by default, picks the widest back camera and ignores taps`() {
+        val s = run(state(), 0 to Event.PickCamera("0"))
+        assertEquals(CameraSetting.Auto, s.settings.camera)
+        assertEquals("0/3", s.camera()?.id)
+    }
+
+    @Test
+    fun `turning automatic camera off keeps the camera in use, with its name`() {
+        val s = run(state(), 0 to toggleAutoCamera)
+        assertEquals(CameraSetting.Chosen("0/3", "Ultra-wide"), s.settings.camera)
+    }
+
+    @Test
+    fun `a camera that can record is taken, and only such a camera`() {
+        var s = run(state(), 0 to toggleAutoCamera, 100 to Event.PickCamera("1"))
+        assertEquals(Facing.FRONT, s.camera()?.facing)
+        s = run(s, 200 to Event.FrameRatesChanged(emptyList()))
+        s = run(s, 300 to Event.PickCamera("1"))
+        assertEquals("0/3", s.camera()?.id)
+    }
+
+    @Test
+    fun `a new camera brings its frame rate along`() {
+        val s = run(state(), 0 to toggleAutoCamera, 100 to Event.PickCamera("1"))
+        // The front camera does 10, 25 and 30; on a 50 Hz grid automatic falls back to 25.
+        assertEquals(25, s.frameRate())
+        assertEquals(25, s.measurements.camera.fps)
+    }
+
+    @Test
+    fun `automatic falls back to the next camera when its own can't record`() {
+        val s = run(state(), 0 to Event.FrameRatesChanged(emptyList()))
+        assertEquals("0", s.camera()?.id)
+        assertEquals(Overall.OK, overall(s))
+    }
+
+    @Test
+    fun `a choice that isn't on the phone is kept, records with automatic's, and warns once`() {
+        var s = state(Scenarios.StateSpec(cameraChoice = CameraSetting.Chosen("0/5", "Telephoto 3×")))
+        assertEquals("0/3", s.camera()?.id)
+        assertEquals(Overall.WARNING, overall(s))
+        s = run(s, 0 to Event.CamerasChanged(TestSupport.scenarios.cameraSet("flagship")))
+        assertEquals("0/5", s.camera()?.id)
+        s = run(s, 100 to Event.CamerasChanged(TestSupport.scenarios.measurements.cameras))
+        assertEquals(CameraSetting.Chosen("0/5", "Telephoto 3×"), s.settings.camera)
+        assertEquals("Telephoto 3× not available – recording with the ultra-wide", s.card?.text)
+    }
+
+    @Test
+    fun `a device without a camera can't record`() {
+        val s = run(state(), 0 to Event.CamerasChanged(emptyList()), 100 to Event.TapShutter)
+        assertNull(s.recording)
+        assertEquals(Overall.ERROR, overall(s))
+    }
+
+    @Test
+    fun `a recording keeps the camera it started with, whatever happens to the cameras meanwhile`() {
+        var s = run(state(), 0 to Event.TapShutter, 1000 to Event.FrameRatesChanged(emptyList()))
+        // The ultra-wide failed its check mid-recording: the recording goes on with it.
+        assertEquals("0/3", s.camera()?.id)
+        s = run(s, 2000 to Event.TapShutter)
+        assertEquals("0", s.camera()?.id)
+    }
+
+    @Test
+    fun `a restored choice isn't taken for another phone's camera with the same id`() {
+        val s = state(Scenarios.StateSpec(cameraSet = "single", cameraChoice = CameraSetting.Chosen("0", "Telephoto 3×")))
+        assertEquals("0", s.camera()?.id)
+        assertEquals(Overall.WARNING, overall(s))
     }
 }

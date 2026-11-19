@@ -5,7 +5,13 @@
 
 import type { Action, StateSpec } from "../scenarios/index.ts";
 import "../scenarios/mock-api.ts";
-import { DEFAULT_FEED, deviceViewport, initialState, SETTLE } from "../scenarios/index.ts";
+import {
+  cameraSet,
+  DEFAULT_FEED,
+  deviceViewport,
+  initialState,
+  SETTLE,
+} from "../scenarios/index.ts";
 import { App } from "../render/app.ts";
 import { ManualClock } from "../render/clock.ts";
 import { loadFeeds } from "../render/feed.ts";
@@ -41,6 +47,9 @@ function run(action: Action, target: App): void {
       break;
     case "frameRates":
       target.dispatch({ type: "frameRatesChanged", frameRates: action.set });
+      break;
+    case "cameras":
+      target.dispatch({ type: "camerasChanged", cameras: cameraSet(scenarios, action.set) });
       break;
   }
 }

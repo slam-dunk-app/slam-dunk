@@ -5,8 +5,9 @@
 import { describe, expect, it } from "vitest";
 import { T } from "../tokens/index.ts";
 import { overall } from "./content.ts";
-import { canRecord, forgotten, frameRate, handlesBack, pageOpen, update } from "./state.ts";
-import { context, run, state } from "./test-support.ts";
+import { cameraSet } from "../scenarios/index.ts";
+import { camera, canRecord, forgotten, frameRate, handlesBack, pageOpen, update } from "./state.ts";
+import { context, run, scenarios, state } from "./test-support.ts";
 
 const CLOSE = T.motion.pageClose;
 const UNDO = T.motion.recordings.undoWindow;
@@ -380,7 +381,8 @@ describe("frame rate", () => {
   });
 
   it("can't record with a camera that can do none of the rates", () => {
-    const s = run(state(), [
+    // A webcam: its one camera is the only one to fall back on.
+    const s = run(state({ cameraSet: "webcam" }), [
       [0, { type: "frameRatesChanged", frameRates: [] }],
       [100, { type: "tapShutter" }],
     ]);
@@ -497,5 +499,88 @@ describe("web", () => {
   it("can't record in a browser it doesn't support", () => {
     expect(canRecord(state({ web: { unsupported: "safari" } }))).toBe(false);
     expect(state({ web: { unsupported: "safari", firstStart: true } }).card).toBeNull();
+  });
+});
+
+describe("camera", () => {
+  const toggleAuto = { type: "toggleSetting", setting: "autoCamera" } as const;
+  const pick = (id: string) => ({ type: "pickCamera", id }) as const;
+
+  it("is automatic by default, picks the widest back camera and ignores taps", () => {
+    const s = run(state(), [[0, pick("0")]]);
+    expect(s.settings.camera).toBe("auto");
+    expect(camera(s)?.id).toBe("0/3");
+  });
+
+  it("keeps the camera in use, with its name, when automatic is turned off", () => {
+    const s = run(state(), [[0, toggleAuto]]);
+    expect(s.settings.camera).toEqual({ id: "0/3", name: "Ultra-wide" });
+  });
+
+  it("takes a camera that can record, and only such a camera", () => {
+    let s = run(state(), [
+      [0, toggleAuto],
+      [100, pick("1")],
+    ]);
+    expect(camera(s)?.facing).toBe("front");
+    s = run(s, [[200, { type: "frameRatesChanged", frameRates: [] }]]);
+    s = run(s, [[300, pick("1")]]);
+    expect(camera(s)?.id).toBe("0/3");
+  });
+
+  it("brings the frame rate along: automatic picks again for the new camera", () => {
+    const s = run(state(), [
+      [0, toggleAuto],
+      [100, pick("1")],
+    ]);
+    // The front camera does 10, 25 and 30; on a 50 Hz grid automatic falls back to 25.
+    expect(frameRate(s)).toBe(25);
+    expect(s.measurements.camera.fps).toBe(25);
+  });
+
+  it("falls back to the next camera when automatic's can't record", () => {
+    const s = run(state(), [[0, { type: "frameRatesChanged", frameRates: [] }]]);
+    expect(camera(s)?.id).toBe("0");
+    expect(overall(s)).toBe("ok");
+  });
+
+  it("keeps a choice that isn't on the phone, records with automatic's, and warns once", () => {
+    let s = run(state({ cameraChoice: { id: "0/5", name: "Telephoto 3×" } }), []);
+    expect(camera(s)?.id).toBe("0/3");
+    expect(overall(s)).toBe("warning");
+    s = run(s, [[0, { type: "camerasChanged", cameras: cameraSet(scenarios, "flagship") }]]);
+    expect(camera(s)?.id).toBe("0/5");
+    s = run(s, [
+      [100, { type: "camerasChanged", cameras: scenarios.fixtures.measurements.cameras }],
+    ]);
+    expect(s.settings.camera).toEqual({ id: "0/5", name: "Telephoto 3×" });
+    expect(s.card?.text).toBe("Telephoto 3× not available – recording with the ultra-wide");
+  });
+
+  it("can't record on a device without a camera", () => {
+    const s = run(state(), [
+      [0, { type: "camerasChanged", cameras: [] }],
+      [100, { type: "tapShutter" }],
+    ]);
+    expect(s.recording).toBeNull();
+    expect(overall(s)).toBe("error");
+  });
+
+  it("keeps the camera a recording started with, whatever happens to the cameras meanwhile", () => {
+    let s = run(state(), [
+      [0, { type: "tapShutter" }],
+      [1000, { type: "frameRatesChanged", frameRates: [] }],
+    ]);
+    // The ultra-wide failed its check mid-recording: the recording goes on with it.
+    expect(camera(s)?.id).toBe("0/3");
+    s = run(s, [[2000, { type: "tapShutter" }]]);
+    expect(camera(s)?.id).toBe("0");
+  });
+
+  it("doesn't take a restored choice for another phone's camera with the same id", () => {
+    // On the flagship, "0/5" is the 3× telephoto; on the single-camera phone there is none.
+    const s = state({ cameraSet: "single", cameraChoice: { id: "0", name: "Telephoto 3×" } });
+    expect(camera(s)?.id).toBe("0");
+    expect(overall(s)).toBe("warning");
   });
 });

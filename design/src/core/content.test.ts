@@ -253,3 +253,34 @@ describe("unsupported browsers", () => {
     expect(unsupportedMessage(state())).toBeNull();
   });
 });
+
+describe("cameras", () => {
+  it("say so in place of the feed on a device without one", () => {
+    const s0 = state();
+    const s = { ...s0, measurements: { ...s0.measurements, cameras: [] } };
+    expect(feedMessage(s)).toEqual({
+      title: "No camera",
+      body: "This device has none the app can use.",
+      action: null,
+    });
+    expect(rows(s)[0]).toMatchObject({ state: "error", word: "Missing" });
+  });
+
+  it("give the capability lines of the camera in use", () => {
+    const main = state({ cameraChoice: { id: "0", name: "Main" } });
+    expect(capabilities(main).camera.find((c) => c.id === "focus")?.value).toBe("At 1.5 m");
+    const tele = state({
+      cameraSet: "flagship",
+      cameraChoice: { id: "0/5", name: "Telephoto 3×" },
+    });
+    expect(capabilities(tele).camera.find((c) => c.id === "stabilisation")?.value).toBe(
+      "Always on",
+    );
+  });
+
+  it("name a browser's cameras by facing", () => {
+    expect(rows(state({ web: {}, profile: "chrome-android" }))[0]?.detail).toMatch(
+      /^Back camera · /,
+    );
+  });
+});

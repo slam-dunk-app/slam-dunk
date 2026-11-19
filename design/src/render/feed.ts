@@ -34,10 +34,13 @@ export async function loadFeeds(
   return new Map(entries);
 }
 
-/** Where the photo lies on screen at time `now` (ms): covering it, plus the hand's drift. */
-export function feedRect(feed: Feed, v: Viewport, now: number, still: boolean): Rect {
+/**
+ * Where the photo lies on screen at time `now` (ms): covering it, plus the hand's drift. The photo
+ * is what the widest camera sees; a narrower one sees its centre, `zoom` times larger.
+ */
+export function feedRect(feed: Feed, v: Viewport, now: number, still: boolean, zoom = 1): Rect {
   const { naturalWidth: iw, naturalHeight: ih } = feed.image;
-  const scale = Math.max(v.width / iw, v.height / ih) * OVERSCAN;
+  const scale = Math.max(v.width / iw, v.height / ih) * OVERSCAN * zoom;
   const width = iw * scale;
   const height = ih * scale;
   const t = now / 1000;

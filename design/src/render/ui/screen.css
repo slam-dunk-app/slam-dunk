@@ -505,7 +505,7 @@
   );
 }
 
-/* ---------- Frame rate: the Automatic switch, the rates, the lines below ---------- */
+/* ---------- Camera and frame rate: the Automatic switch, the control, the lines below ---------- */
 
 .setting-group {
   padding-bottom: var(--space-segmented-end);
@@ -548,32 +548,82 @@
   color: var(--color-text);
 }
 
-.screen .frame-rate-in-use {
+/* The camera list: the same control on its side, one camera per row, its pill ends round. */
+.cameras {
+  --thumb: 0;
+  --thumb-visible: 1;
+  --enabled: 1;
+  position: relative;
+  display: grid;
+  grid-auto-rows: var(--size-segmented-row);
+  margin-top: var(--space-segmented-above);
+  padding: var(--size-segmented-inset);
+  border-radius: calc(var(--size-segmented-row) / 2 + var(--size-segmented-inset));
+  background: var(--color-segmented-track);
+  opacity: calc(var(--opacity-disabled-row) + (1 - var(--opacity-disabled-row)) * var(--enabled));
+}
+
+.cameras-thumb {
+  position: absolute;
+  top: var(--size-segmented-inset);
+  left: var(--size-segmented-inset);
+  right: var(--size-segmented-inset);
+  height: var(--size-segmented-row);
+  border-radius: var(--radius-full);
+  background: var(--color-segmented-thumb);
+  opacity: var(--thumb-visible);
+  transform: translateY(calc(var(--thumb) * 100%));
+}
+
+.screen .camera-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-page-row-gap);
+  padding: 0 var(--space-button-padding-horizontal);
+  border-radius: var(--radius-full);
+  text-align: left;
+  color: var(--color-text);
+}
+
+.camera-option b {
+  font: var(--font-segment);
+}
+
+.camera-option small {
+  font: var(--font-detail);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.screen .option-in-use,
+.screen .option-in-use small {
   color: var(--color-segmented-thumb-text);
   text-shadow: none;
 }
 
-.screen .frame-rate-unavailable {
+.screen .option-unavailable {
   opacity: var(--opacity-unavailable-segment);
 }
 
-/* A chosen rate the camera can't do: outlined, at the unavailable dimness. */
-.screen .frame-rate-chosen {
+/* A chosen option that can't be used: outlined, at the unavailable dimness. */
+.screen .option-chosen {
   box-shadow: inset 0 0 0 var(--size-segmented-outline) var(--color-segmented-outline);
 }
 
-.frame-rate-note,
-.frame-rate-size {
+.setting-note {
   margin: var(--space-segmented-below) 0 0;
   font: var(--font-detail);
   color: var(--color-text-tertiary);
 }
 
-.frame-rate-note {
+.setting-note-warning {
   color: var(--color-warning);
 }
 
-.frame-rate-note + .frame-rate-size {
+.setting-note-warning + .setting-note {
   margin-top: 0;
 }
 

@@ -114,6 +114,10 @@ h1 {
   gap: 10px;
 }
 
+.control[hidden] {
+  display: none;
+}
+
 .control-label {
   width: 80px;
   color: var(--muted);
@@ -147,6 +151,11 @@ h1 {
 .segmented button[aria-pressed="true"] {
   background: var(--accent);
   color: #000;
+}
+
+/* The only option there is: shown, not picked. */
+.segmented button:disabled {
+  cursor: default;
 }
 
 .button {

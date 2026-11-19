@@ -5,9 +5,11 @@
  */
 
 import type { Insets, Viewport } from "../core/layout.ts";
+import type { Camera } from "../core/cameras.ts";
 import type { Access, AppState, CameraAccess, LocationAccess } from "../core/state.ts";
-import { isFrameRate } from "../core/frame-rate.ts";
-import { initialState, type StateSpec } from "../scenarios/index.ts";
+import { isFrameRate, type FrameRate } from "../core/frame-rate.ts";
+import { camera, cameraRates } from "../core/state.ts";
+import { cameraSet, initialState, type StateSpec } from "../scenarios/index.ts";
 import { App } from "../render/app.ts";
 import { DisplayClock } from "../render/clock.ts";
 import { loadFeeds } from "../render/feed.ts";
@@ -37,14 +39,59 @@ const DEVICES: readonly Device[] = [
   { label: "430 × 932", width: 430, height: 932, safe: { top: 59, right: 0, bottom: 34, left: 0 } },
 ];
 
-/** The versions the demo can start as: the native app, and the web on a few devices. */
-const VERSIONS: readonly (readonly [string, string, StateSpec])[] = [
-  ["android", "Android", {}],
-  ["chrome", "Chrome", { web: { firstStart: true }, profile: "chrome-android" }],
-  ["firefox", "Firefox", { web: { keepFix: "allow" }, profile: "firefox-android" }],
-  ["laptop", "Laptop", { web: {}, profile: "laptop" }],
-  ["safari", "Safari", { web: { unsupported: "safari" } }],
+/** The cameras a version can be shown with: [id, label, the set]. */
+type CameraChoices = readonly (readonly [string, string, readonly Camera[]])[];
+
+/** A version of the app, and the cameras it can be shown with. */
+interface Version {
+  readonly id: string;
+  readonly label: string;
+  readonly spec: StateSpec;
+  readonly cameras: CameraChoices;
+}
+
+const ANDROID: Version = {
+  id: "android",
+  label: "Android",
+  spec: {},
+  cameras: [
+    ["two", "Two back", scenarios.fixtures.measurements.cameras],
+    ["four", "Four back", cameraSet(scenarios, "flagship")],
+    ["one", "One back", cameraSet(scenarios, "single")],
+  ],
+};
+
+/**
+ * The versions the demo can start as: the native app, and the web on a few devices. Each offers
+ * the cameras its device could have, the first by default. A browser only tells back from front,
+ * so the web on a phone sees one of each, and a laptop its webcam.
+ */
+const VERSIONS: readonly Version[] = [
+  ANDROID,
+  {
+    id: "chrome",
+    label: "Chrome",
+    spec: { web: { firstStart: true }, profile: "chrome-android" },
+    cameras: [["web-phone", "Back and front", cameraSet(scenarios, "web-phone")]],
+  },
+  {
+    id: "firefox",
+    label: "Firefox",
+    spec: { web: { keepFix: "allow" }, profile: "firefox-android" },
+    cameras: [["web-phone", "Back and front", cameraSet(scenarios, "web-phone")]],
+  },
+  {
+    id: "laptop",
+    label: "Laptop",
+    spec: { web: {}, profile: "laptop" },
+    cameras: [["webcam", "Webcam", cameraSet(scenarios, "webcam")]],
+  },
+  { id: "safari", label: "Safari", spec: { web: { unsupported: "safari" } }, cameras: [] },
 ];
+
+let version = ANDROID;
+/** The cameras last picked; the rates control changes the cameras without changing this. */
+let shownSet = version.cameras[0]?.[0] ?? "";
 
 const clock = new DisplayClock();
 const fullscreen = matchMedia("(max-width: 520px)");
@@ -114,8 +161,80 @@ const sync = (s: AppState) => {
   press("motion", s.permissions.motion);
   press("location", s.permissions.location);
   press("mains", String(s.measurements.mainsHz));
-  press("rates", s.measurements.camera.frameRates.join(","));
+  fillRates(s);
+  press("rates", cameraRates(s).join(","));
+  press("cameras", shownSet);
   storage.disabled = !s.recording;
+};
+
+/**
+ * The cameras control, filled for the version shown: a choice where the device could have
+ * different cameras, else what it has, not to be changed. Gone where the app doesn't run.
+ */
+const camerasControl = segmented("cameras", "Cameras", [], (v) => {
+  const set = version.cameras.find(([id]) => id === v);
+  if (!set || version.cameras.length < 2) return;
+  shownSet = v;
+  app.dispatch({ type: "camerasChanged", cameras: set[2] });
+});
+const fillCameras = () => {
+  const fixed = version.cameras.length < 2;
+  controls.cameras?.replaceChildren(
+    ...version.cameras.map(([id, label]) =>
+      h(
+        "button",
+        { type: "button", "data-value": id, "aria-pressed": "false", disabled: fixed },
+        label,
+      ),
+    ),
+  );
+};
+
+/** Controls of the running app: gone where the version only says it isn't supported. */
+const APP_CONTROLS = ["camera", "motion", "location", "mains", "cameras", "rates"];
+
+/** Fits the controls to the version shown. */
+const fitControls = () => {
+  fillCameras();
+  const runs = version.cameras.length > 0;
+  for (const name of APP_CONTROLS) {
+    const wrapper = controls[name]?.parentElement;
+    if (wrapper) wrapper.hidden = !runs;
+  }
+  storageControl.hidden = !runs;
+};
+
+/** Fewer rates than the camera reports, to see what the app does without them. */
+const RATE_PRESETS: readonly (readonly [string, readonly FrameRate[] | null])[] = [
+  ["All", null],
+  ["No 60", [10, 25, 30, 50]],
+  ["Only 30", [10, 30]],
+];
+
+/** The rates the camera in use reports, in the cameras shown. */
+const ownRates = (s: AppState): readonly FrameRate[] => {
+  const id = camera(s)?.id;
+  const set = version.cameras.find(([setId]) => setId === shownSet)?.[2] ?? [];
+  return set.find((c) => c.id === id)?.frameRates ?? cameraRates(s);
+};
+
+/** The rates control's options, made from the camera in use's rates; ones it can't tell apart go. */
+let shownRates = "";
+const fillRates = (s: AppState) => {
+  const own = ownRates(s);
+  const options = new Map<string, string>();
+  for (const [label, preset] of RATE_PRESETS) {
+    const value = (preset ? own.filter((r) => preset.includes(r)) : own).join(",");
+    if (value && !options.has(value)) options.set(value, label);
+  }
+  const key = [...options].join(";");
+  if (key === shownRates) return;
+  shownRates = key;
+  controls.rates?.replaceChildren(
+    ...[...options].map(([value, label]) =>
+      h("button", { type: "button", "data-value": value, "aria-pressed": "false" }, label),
+    ),
+  );
 };
 
 const storage = h(
@@ -126,6 +245,12 @@ const storage = h(
 storage.addEventListener("click", () => {
   app.dispatch({ type: "storageFull" });
 });
+const storageControl = h(
+  "div",
+  { class: "control" },
+  h("span", { class: "control-label" }, "Storage"),
+  storage,
+);
 
 const motionBox = h("input", { type: "checkbox", id: "reduce-motion" });
 motionBox.checked = reduceMotion;
@@ -154,7 +279,7 @@ const panel = h(
     segmented(
       "version",
       "Version",
-      VERSIONS.map(([id, label]) => [id, label] as const),
+      VERSIONS.map((v) => [v.id, v.label] as const),
       (v) => {
         start(v);
       },
@@ -208,21 +333,13 @@ const panel = h(
         app.dispatch({ type: "mainsChanged", mainsHz: v === "60" ? 60 : 50 });
       },
     ),
-    segmented(
-      "rates",
-      "Camera rates",
-      [
-        ["10,25,30,50,60", "All"],
-        ["10,25,30,50", "No 60"],
-        ["10,30", "Only 30"],
-      ],
-      (v) => {
-        app.dispatch({
-          type: "frameRatesChanged",
-          frameRates: v.split(",").map(Number).filter(isFrameRate),
-        });
-      },
-    ),
+    camerasControl,
+    segmented("rates", "Camera rates", [], (v) => {
+      app.dispatch({
+        type: "frameRatesChanged",
+        frameRates: v.split(",").map(Number).filter(isFrameRate),
+      });
+    }),
     segmented(
       "scene",
       "Scene",
@@ -245,7 +362,7 @@ const panel = h(
         press("device", v);
       },
     ),
-    h("div", { class: "control" }, h("span", { class: "control-label" }, "Storage"), storage),
+    storageControl,
     h(
       "div",
       { class: "control" },
@@ -288,14 +405,17 @@ const SYSTEM_ACTION = {
 let app = createApp({});
 
 /** Starts the app over as another version: the native app, or the web in a browser. */
-function start(version: string): void {
-  const spec = VERSIONS.find(([id]) => id === version)?.[2] ?? {};
+function start(id: string): void {
+  version = VERSIONS.find((v) => v.id === id) ?? version;
+  shownSet = version.cameras[0]?.[0] ?? "";
+  fitControls();
   app.destroy();
-  app = createApp(spec);
-  press("version", version);
+  app = createApp(version.spec);
+  press("version", version.id);
   sync(app.state);
 }
+fitControls();
 sync(app.state);
-press("version", "android");
+press("version", version.id);
 press("scene", "bright");
 press("device", device.label);

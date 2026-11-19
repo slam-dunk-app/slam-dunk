@@ -8,6 +8,14 @@
  */
 
 import { issues, storageFull, TEXT } from "./content.ts";
+import {
+  cameraInUse,
+  cameraName,
+  usable,
+  type Camera,
+  type CameraCapabilities,
+  type CameraSetting,
+} from "./cameras.ts";
 import { rateInUse, type FrameRate, type FrameRateSetting, type MainsHz } from "./frame-rate.ts";
 
 export type PageId = "status" | "recordings" | "settings";
@@ -28,6 +36,8 @@ export interface Permissions {
 
 /** What the user turned on and chose. The camera is always recorded. */
 export interface Settings {
+  /** What the user asked for; the camera in use may differ (see cameras.ts). */
+  readonly camera: CameraSetting;
   readonly imu: boolean;
   readonly gps: boolean;
   /** What the user asked for; the rate in use may differ (see frame-rate.ts). */
@@ -35,10 +45,14 @@ export interface Settings {
 }
 
 /** The settings that are switches. */
-export type Toggle = "imu" | "gps" | "autoFrameRate";
+export type Toggle = "autoCamera" | "autoFrameRate" | "imu" | "gps";
 
 export const toggleOn = (on: Settings, t: Toggle): boolean =>
-  t === "autoFrameRate" ? on.frameRate === "auto" : on[t];
+  t === "autoCamera"
+    ? on.camera === "auto"
+    : t === "autoFrameRate"
+      ? on.frameRate === "auto"
+      : on[t];
 
 /** A frame of a recording, used as its thumbnail: a crop of a feed image. */
 export interface Thumbnail {
@@ -63,26 +77,16 @@ export interface Recording {
 
 /** What the sensors deliver, as measured. The status page shows these. */
 export interface Measurements {
-  readonly camera: {
-    /** Which lens records: "Ultra-wide" where the phone lets apps use it, else "Main". */
-    readonly lens: string;
+  /** Every camera of the device, as reported and checked (see cameras.ts). */
+  readonly cameras: readonly Camera[];
+  /**
+   * The camera in use, as measured; its capabilities are those of every camera unless a camera
+   * says otherwise (see `cameraCapabilities`).
+   */
+  readonly camera: CameraCapabilities & {
     readonly height: number;
     /** Frames per second as measured. */
     readonly fps: number;
-    /** The rates this camera can do, as reported and checked (behaviour.md, "Frame rate"). */
-    readonly frameRates: readonly FrameRate[];
-    /** The app sets exposure time and ISO itself (behaviour.md, "Capabilities"). */
-    readonly manualExposure: boolean;
-    /** Locked by the app, a lens without focus, automatic, or not known (not controllable). */
-    readonly focus: "locked" | "fixed" | "automatic" | "unknown";
-    /** Where a locked focus is, in metres; null for infinity. */
-    readonly focusM: number | null;
-    /** "unknown" where the platform can't say, as in browsers. */
-    readonly stabilisation: "off" | "on" | "unknown";
-    /** What a frame's timestamp marks: the start of its exposure, or when it arrived. */
-    readonly frameTiming: "exposure" | "arrival";
-    /** The rolling shutter's readout time in ms, null if the camera doesn't report it. */
-    readonly readoutMs: number | null;
   };
   /**
    * `onCameraClock`: the IMU's timestamps are on the camera's clock, or the recorder can convert
@@ -158,6 +162,8 @@ export interface ActiveRecording {
   readonly startedWall: number;
   /** Free storage when the recording started. It can never grow past this. */
   readonly startFree: number;
+  /** The camera it records with, kept until it stops whatever the settings or cameras do. */
+  readonly cameraId: string | null;
 }
 
 /** A recording deleted a moment ago, which can still be brought back. */
@@ -198,6 +204,8 @@ export type AppEvent =
   /** Download on a recording, or on the card after a recording stops (web). */
   | { readonly type: "downloadRecording"; readonly id: string }
   | { readonly type: "toggleSetting"; readonly setting: Toggle }
+  /** Tap on a camera of the camera list: a manual choice. */
+  | { readonly type: "pickCamera"; readonly id: string }
   /** Tap on a rate of the frame rate control: a manual choice. */
   | { readonly type: "pickFrameRate"; readonly rate: FrameRate }
   | { readonly type: "selectRecording"; readonly id: string }
@@ -209,6 +217,8 @@ export type AppEvent =
   | { readonly type: "permissionsChanged"; readonly permissions: Partial<Permissions> }
   /** The camera's rates changed: a rate failed its check, the settings came from a backup. */
   | { readonly type: "frameRatesChanged"; readonly frameRates: readonly FrameRate[] }
+  /** The device's cameras changed: the settings came from a backup made on another phone. */
+  | { readonly type: "camerasChanged"; readonly cameras: readonly Camera[] }
   /** The app started in a country on another power grid. */
   | { readonly type: "mainsChanged"; readonly mainsHz: MainsHz }
   | { readonly type: "storageFull" }
@@ -240,10 +250,32 @@ export const pageOpen = (s: AppState): boolean => s.page?.phase === "open";
 export const canRecord = (s: AppState): boolean =>
   !s.web?.unsupported &&
   s.permissions.camera === "granted" &&
-  (s.recording !== null || (!storageFull(s.measurements) && cameraUsable(s.measurements)));
+  (s.recording !== null || (!storageFull(s.measurements) && cameraUsable(s)));
 
 /** The camera can do at least one of the frame rates. */
-export const cameraUsable = (m: Measurements): boolean => m.camera.frameRates.length > 0;
+export const cameraUsable = (s: AppState): boolean => {
+  const c = camera(s);
+  return c !== null && usable(c);
+};
+
+/**
+ * The camera that records now (see cameras.ts): during a recording the one it started with, else
+ * the one the setting and the cameras give. Null on a device without one.
+ */
+export function camera(s: AppState): Camera | null {
+  const id = s.recording?.cameraId;
+  const kept = id === undefined ? undefined : s.measurements.cameras.find((c) => c.id === id);
+  return kept ?? cameraInUse(s.settings.camera, s.measurements.cameras);
+}
+
+/** The capabilities of the camera in use: what all cameras have, with its own differences. */
+export const cameraCapabilities = (s: AppState): CameraCapabilities => ({
+  ...s.measurements.camera,
+  ...camera(s)?.capabilities,
+});
+
+/** The rates the camera in use can do. */
+export const cameraRates = (s: AppState): readonly FrameRate[] => camera(s)?.frameRates ?? [];
 
 /** Whether the platform's back does something here; if not, it leaves the app as usual. */
 export const handlesBack = (s: AppState): boolean => pageOpen(s);
@@ -255,7 +287,7 @@ export function update(s: AppState, e: AppEvent, ctx: Context): AppState {
 
 /** The rate the camera records at now. */
 export const frameRate = (s: AppState): FrameRate | null =>
-  rateInUse(s.settings.frameRate, s.measurements.camera.frameRates, s.measurements.mainsHz);
+  rateInUse(s.settings.frameRate, cameraRates(s), s.measurements.mainsHz);
 
 /**
  * A new rate in use: the camera restarts with it and delivers that many frames, and the data
@@ -282,8 +314,9 @@ function retime(s: AppState): AppState {
  */
 function announce(before: AppState, after: AppState, ctx: Context): AppState {
   if (after.page || after.card?.sticky) return after;
-  // A problem that got worse (storage: low, then full) counts as new.
-  const key = (i: { id: string; level: Level }) => `${i.id}:${i.level}`;
+  // A problem that got worse (storage: low, then full) counts as new, and so does another
+  // problem of the same sensor (the camera: a manual rate, then a chosen camera that's gone).
+  const key = (i: { id: string; level: Level; title: string }) => `${i.id}:${i.level}:${i.title}`;
   const known = new Set(issues(before).map(key));
   const fresh = issues(after).find((i) => !known.has(key(i)) && i.card);
   // Errors stay until dismissed; warnings go on their own.
@@ -326,6 +359,7 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
               startedAt: ctx.now,
               startedWall: ctx.wall,
               startFree: s.measurements.freeBytes,
+              cameraId: camera(s)?.id ?? null,
             },
           };
 
@@ -351,6 +385,15 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
     }
 
     case "toggleSetting": {
+      if (e.setting === "autoCamera") {
+        // Off keeps the camera in use, now as a manual choice, like the frame rate.
+        const used = camera(s);
+        const choice: CameraSetting =
+          s.settings.camera === "auto" && used
+            ? { id: used.id, name: cameraName(used, s.measurements.cameras) }
+            : "auto";
+        return { ...s, settings: { ...s.settings, camera: choice } };
+      }
       if (e.setting !== "autoFrameRate") {
         return { ...s, settings: { ...s.settings, [e.setting]: !s.settings[e.setting] } };
       }
@@ -360,23 +403,36 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       return { ...s, settings: { ...s.settings, frameRate: choice } };
     }
 
+    case "pickCamera": {
+      // Only cameras that can record take taps, and only while automatic is off.
+      const all = s.measurements.cameras;
+      const picked = all.find((c) => c.id === e.id);
+      if (s.settings.camera === "auto" || !picked || !usable(picked)) return s;
+      const choice = { id: picked.id, name: cameraName(picked, all) };
+      if (s.settings.camera.id === choice.id && s.settings.camera.name === choice.name) return s;
+      return { ...s, settings: { ...s.settings, camera: choice } };
+    }
+
     case "pickFrameRate":
       // Only rates the camera can do take taps, and only while automatic is off.
-      if (s.settings.frameRate === "auto" || !s.measurements.camera.frameRates.includes(e.rate)) {
+      if (s.settings.frameRate === "auto" || !cameraRates(s).includes(e.rate)) {
         return s;
       }
       return s.settings.frameRate === e.rate
         ? s
         : { ...s, settings: { ...s.settings, frameRate: e.rate } };
 
-    case "frameRatesChanged":
-      return {
-        ...s,
-        measurements: {
-          ...s.measurements,
-          camera: { ...s.measurements.camera, frameRates: e.frameRates },
-        },
-      };
+    case "frameRatesChanged": {
+      const used = camera(s);
+      if (!used) return s;
+      const cameras = s.measurements.cameras.map((c) =>
+        c.id === used.id ? { ...c, frameRates: e.frameRates } : c,
+      );
+      return { ...s, measurements: { ...s.measurements, cameras } };
+    }
+
+    case "camerasChanged":
+      return { ...s, measurements: { ...s.measurements, cameras: e.cameras } };
 
     case "mainsChanged":
       return { ...s, measurements: { ...s.measurements, mainsHz: e.mainsHz } };

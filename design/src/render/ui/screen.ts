@@ -13,14 +13,12 @@ import { iconOpacity, shutterLook, type Backdrop, type Stage } from "../../core/
 import type { Rect } from "../gl/glass.ts";
 import {
   canRecord,
-  frameRate,
   pageOpen,
   toggleOn,
   type AppState,
   type DropId,
   type PageId,
 } from "../../core/state.ts";
-import { FRAME_RATES } from "../../core/frame-rate.ts";
 import { formatTimer } from "../../core/content.ts";
 import type { Transition } from "../../tokens/dtcg.ts";
 import { T } from "../../tokens/index.ts";
@@ -51,7 +49,10 @@ interface SwitchMotion {
   readonly color: Animated;
 }
 
-/** The frame rate control: where its thumb is (a segment index) and how enabled it looks. */
+/**
+ * A segmented control (the camera list, the frame rates): where its thumb is (an option index)
+ * and how enabled it looks.
+ */
 interface SegmentedMotion {
   readonly thumb: Animated;
   readonly enabled: Animated;
@@ -84,7 +85,7 @@ export class Screen {
   readonly #undoOpacity = new Animated(0);
   readonly #undoMove = new Animated(0);
   readonly #switches = new Map<string, SwitchMotion>();
-  #segmented: SegmentedMotion | null = null;
+  readonly #segmented = new Map<string, SegmentedMotion>();
 
   #shownPage: PageId | null = null;
   #shownCard: number | null = null;
@@ -311,7 +312,10 @@ export class Screen {
       const [, title, body, button] = this.#message.children;
       if (title) title.textContent = m.title;
       if (body) body.textContent = m.body;
-      if (button) button.textContent = m.action;
+      if (button instanceof HTMLElement) {
+        button.hidden = m.action === null;
+        button.textContent = m.action ?? "";
+      }
     }
     this.#messageOpacity.set(s.page ? 0 : 1, now, T.motion.feedMessageFade);
     this.#message.inert = Boolean(s.page);
@@ -387,7 +391,7 @@ export class Screen {
   }
 
   #renderSwitches(s: AppState, now: number): void {
-    for (const key of ["imu", "gps", "autoFrameRate"] as const) {
+    for (const key of ["autoCamera", "autoFrameRate", "imu", "gps"] as const) {
       const on = toggleOn(s.settings, key) ? 1 : 0;
       let motion = this.#switches.get(key);
       if (!motion) {
@@ -397,16 +401,22 @@ export class Screen {
       motion.knob.set(on, now, this.#move(T.motion.switchKnob));
       motion.color.set(on, now, T.motion.switchColor);
     }
-    const used = frameRate(s);
-    const index = used === null ? -1 : FRAME_RATES.indexOf(used);
-    const enabled = s.settings.frameRate === "auto" ? 0 : 1;
-    if (!this.#segmented) {
-      this.#segmented = { thumb: new Animated(index), enabled: new Animated(enabled) };
+    // Each control's thumb index comes from the page (data-thumb), so it is decided in one place.
+    for (const el of this.#pageScroll.querySelectorAll<HTMLElement>("[data-segmented]")) {
+      const key = el.dataset.segmented ?? "";
+      const index = Number(el.dataset.thumb ?? -1);
+      const enabled = el.getAttribute("aria-disabled") === "true" ? 0 : 1;
+      let motion = this.#segmented.get(key);
+      if (!motion) {
+        motion = { thumb: new Animated(index), enabled: new Animated(enabled) };
+        this.#segmented.set(key, motion);
+      }
+      // From nothing in use to something (a camera that could do no rate), the thumb appears
+      // rather than slides.
+      if (index < 0 || motion.thumb.target < 0) motion.thumb.jump(index);
+      else motion.thumb.set(index, now, this.#move(T.motion.segmentedThumb));
+      motion.enabled.set(enabled, now, T.motion.switchColor);
     }
-    // From no rate to one (a camera that could do none), the thumb appears rather than slides.
-    if (index < 0 || this.#segmented.thumb.target < 0) this.#segmented.thumb.jump(index);
-    else this.#segmented.thumb.set(index, now, this.#move(T.motion.segmentedThumb));
-    this.#segmented.enabled.set(enabled, now, T.motion.switchColor);
   }
 
   #renderCard(s: AppState, now: number): void {
@@ -539,13 +549,14 @@ export class Screen {
   }
 
   #frameSegmented(now: number): void {
-    const motion = this.#segmented;
-    const el = this.#pageScroll.querySelector<HTMLElement>("[data-segmented]");
-    if (!motion || !el) return;
-    const thumb = motion.thumb.value(now);
-    el.style.setProperty("--thumb", String(thumb));
-    el.style.setProperty("--thumb-visible", thumb < 0 ? "0" : "1");
-    el.style.setProperty("--enabled", String(motion.enabled.value(now)));
+    for (const el of this.#pageScroll.querySelectorAll<HTMLElement>("[data-segmented]")) {
+      const motion = this.#segmented.get(el.dataset.segmented ?? "");
+      if (!motion) continue;
+      const thumb = motion.thumb.value(now);
+      el.style.setProperty("--thumb", String(thumb));
+      el.style.setProperty("--thumb-visible", thumb < 0 ? "0" : "1");
+      el.style.setProperty("--enabled", String(motion.enabled.value(now)));
+    }
   }
 
   #frameSwitches(now: number): void {
