@@ -48,6 +48,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import ch.vamr.core.AppState
+import ch.vamr.core.Capability
+import ch.vamr.core.Has
+import ch.vamr.core.capabilities
 import ch.vamr.core.FRAME_RATES
 import ch.vamr.core.FrameRateSetting
 import ch.vamr.core.frameRate
@@ -134,7 +137,47 @@ private fun StatusPage(s: AppState, actions: PageActions) {
             for (issue in pinned) Pin(issue, actions)
         }
     }
-    Rows(rows(s)) { StatusRowView(it) }
+    val lines = capabilities(s)
+    Rows(rows(s)) { r ->
+        Column {
+            StatusRowView(r)
+            val caps = lines[r.id].orEmpty()
+            if (caps.isNotEmpty()) {
+                Column(
+                    Modifier.padding(
+                        start = (Tokens.size.row.iconColumn + Tokens.space.page.rowGap).dp,
+                        bottom = Tokens.space.page.capabilitiesBottom.dp,
+                    ),
+                ) {
+                    for (c in caps) CapabilityLine(c)
+                }
+            }
+        }
+    }
+}
+
+/** A capability line: check, cross or question mark, its name, and its value on the right. */
+@Composable
+private fun CapabilityLine(c: Capability) {
+    val tertiary = Tokens.color.text.tertiary.color
+    val (icon, color) = when (c.has) {
+        Has.YES -> Icon.CHECK to Tokens.color.status.healthy.color
+        Has.NO -> Icon.CLOSE to tertiary
+        Has.UNKNOWN -> Icon.HELP to tertiary
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Tokens.size.row.capabilityHeight.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.capabilityGap.dp),
+    ) {
+        DesignIcon(icon, Tokens.size.icon.capability, Tokens.size.icon.capabilityStroke, color, shadow = Tokens.shadow.text)
+        BasicText(
+            c.name,
+            Modifier.weight(1f),
+            style = Tokens.typography.detail.onFeed(if (c.has == Has.YES) Tokens.color.text.secondary.color else tertiary),
+        )
+        BasicText(c.value, style = Tokens.typography.detail.onFeed(tertiary), maxLines = 1)
+    }
 }
 
 @Composable

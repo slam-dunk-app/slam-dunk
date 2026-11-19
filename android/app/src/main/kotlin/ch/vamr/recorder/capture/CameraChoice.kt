@@ -82,6 +82,10 @@ data class CameraChoice(
         get() = characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
             ?.let { modes -> modes.isEmpty() || modes.contains(CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF) } ?: true
 
+    /** Focus can be set by hand: autofocus can be turned off. */
+    val manualFocus: Boolean
+        get() = characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)?.contains(CameraMetadata.CONTROL_AF_MODE_OFF) == true
+
     /** True if the lens has optical stabilisation at all. */
     val hasOis: Boolean
         get() = characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)

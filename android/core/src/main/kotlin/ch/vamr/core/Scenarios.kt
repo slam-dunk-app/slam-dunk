@@ -24,7 +24,8 @@ class Scenarios(text: String) {
         val location: LocationAccess = LocationAccess.GRANTED,
         val imu: Boolean = true,
         val gps: Boolean = true,
-        val imuOnCameraClock: Boolean = true,
+        /** Null for the fixture's (or the profile's). */
+        val imuOnCameraClock: Boolean? = null,
         /** Seconds the recording has been running, or null for not recording. */
         val recordingFor: Double? = null,
         val page: PageId? = null,
@@ -36,6 +37,11 @@ class Scenarios(text: String) {
         val frameRates: List<Int>? = null,
         /** Null for the fixture's. */
         val mainsHz: Int? = null,
+        /**
+         * A device from `fixtures.profiles`: what its camera and IMU can do. (Scenarios of the web
+         * version, `web`, play as this app on that device.)
+         */
+        val profile: String? = null,
     )
 
     sealed interface Action {
@@ -67,6 +73,7 @@ class Scenarios(text: String) {
     val nowMs: Long
     val measurements: Measurements
     private val fixtures: List<Pair<JsonObject, Long>>
+    private val profiles: Map<String, JsonObject>
     val stills: List<Scenario>
     val videos: List<Scenario>
 
@@ -79,20 +86,16 @@ class Scenarios(text: String) {
         nowMs = OffsetDateTime.parse(root.str("now")).toInstant().toEpochMilli()
         val f = root.obj("fixtures")
         val m = f.obj("measurements")
-        val c = m.obj("camera")
-        val i = m.obj("imu")
-        val g = m.obj("gps")
         measurements = Measurements(
-            Measurements.Camera(
-                c.str("lens"), c.num("height").toInt(), c.num("fps").toInt(), c.rates("frameRates"),
-                c.bool("focusLocked"), c.bool("stabilisationOff"),
-            ),
-            Measurements.Imu(i.bool("available"), i.num("rateHz").toInt(), i.bool("onCameraClock")),
-            Measurements.Gps(g["accuracyM"]?.jsonPrimitive?.let { if (it.isString || it.content == "null") null else it.double }, g.num("intervalS").toInt()),
-            m.getValue("freeBytes").jsonPrimitive.long,
-            m.num("dataRate"),
-            m.num("mainsHz").toInt(),
+            camera = camera(m.obj("camera"), Measurements.Camera()),
+            imu = imu(m.obj("imu"), Measurements.Imu()),
+            gps = gps(m.obj("gps")),
+            freeBytes = m.getValue("freeBytes").jsonPrimitive.long,
+            storageKept = m.bool("storageKept"),
+            dataRate = m.num("dataRate"),
+            mainsHz = m.num("mainsHz").toInt(),
         )
+        profiles = f["profiles"]?.jsonObject.orEmpty().mapValues { it.value.jsonObject }
         fixtures = f.getValue("recordings").jsonArray.map {
             val o = it.jsonObject
             o to OffsetDateTime.parse(o.str("startedAt")).toInstant().toEpochMilli()
@@ -108,14 +111,14 @@ class Scenarios(text: String) {
      * clock is the scenarios' fixed `now`.
      */
     fun initialState(spec: StateSpec, now: Double): AppState {
-        val fixture = measurements
+        val fixture = withProfile(spec.profile)
         val frameRates = spec.frameRates ?: fixture.camera.frameRates
         val mainsHz = spec.mainsHz ?: fixture.mainsHz
         // The fixture's data rate is for its own frame rate; the camera records at the rate in use.
         val fps = rateInUse(spec.frameRate, frameRates, mainsHz) ?: fixture.camera.fps
         val m = fixture.copy(
             camera = fixture.camera.copy(fps = fps, frameRates = frameRates),
-            imu = fixture.imu.copy(onCameraClock = spec.imuOnCameraClock),
+            imu = fixture.imu.copy(onCameraClock = spec.imuOnCameraClock ?: fixture.imu.onCameraClock),
             dataRate = (fixture.dataRate * fps / fixture.camera.fps).let { Math.round(it).toDouble() },
             mainsHz = mainsHz,
         )
@@ -148,6 +151,19 @@ class Scenarios(text: String) {
         )
     }
 
+    /** The fixture's measurements with a profile's differences. */
+    private fun withProfile(name: String?): Measurements {
+        val p = profiles[name ?: return measurements] ?: error("scenarios.json: no profile $name")
+        val m = measurements
+        return m.copy(
+            camera = p["camera"]?.jsonObject?.let { camera(it, m.camera) } ?: m.camera,
+            imu = p["imu"]?.jsonObject?.let { imu(it, m.imu) } ?: m.imu,
+            gps = p["gps"]?.jsonObject?.let(::gps) ?: m.gps,
+            freeBytes = p["freeBytes"]?.jsonPrimitive?.long ?: m.freeBytes,
+            storageKept = p["storageKept"]?.jsonPrimitive?.boolean ?: m.storageKept,
+        )
+    }
+
     private fun scenario(o: JsonObject, video: Boolean): Scenario {
         val s = o["state"]?.jsonObject ?: JsonObject(emptyMap())
         fun <E : Enum<E>> enum(key: String, values: Array<E>): E? = s[key]?.jsonPrimitive?.content?.let { v -> values.first { it.name.equals(v, ignoreCase = true) } }
@@ -158,7 +174,7 @@ class Scenarios(text: String) {
             location = enum("location", LocationAccess.entries.toTypedArray()) ?: LocationAccess.GRANTED,
             imu = s["imu"]?.jsonPrimitive?.boolean ?: true,
             gps = s["gps"]?.jsonPrimitive?.boolean ?: true,
-            imuOnCameraClock = s["imuOnCameraClock"]?.jsonPrimitive?.boolean ?: true,
+            imuOnCameraClock = s["imuOnCameraClock"]?.jsonPrimitive?.boolean,
             recordingFor = s["recordingFor"]?.jsonPrimitive?.double,
             page = enum("page", PageId.entries.toTypedArray()),
             selected = s["selected"]?.jsonPrimitive?.int,
@@ -168,6 +184,7 @@ class Scenarios(text: String) {
             } ?: FrameRateSetting.Auto,
             frameRates = s["frameRates"]?.let { s.rates("frameRates") },
             mainsHz = s["mainsHz"]?.jsonPrimitive?.int,
+            profile = s["profile"]?.jsonPrimitive?.content?.also { require(it in profiles) { "scenarios.json: no profile $it" } },
         )
         val actions = o["actions"]?.jsonArray.orEmpty().map { a ->
             val ao = a.jsonObject
@@ -200,6 +217,45 @@ class Scenarios(text: String) {
         /** How long a still waits for everything to settle by default, in ms. */
         const val SETTLE = 2000.0
         const val DEFAULT_FEED = "bright"
+
+        /** A camera from [o], with what it leaves out from [base]. */
+        private fun camera(o: JsonObject, base: Measurements.Camera) = Measurements.Camera(
+            lens = o["lens"]?.jsonPrimitive?.content ?: base.lens,
+            height = o["height"]?.jsonPrimitive?.int ?: base.height,
+            fps = o["fps"]?.jsonPrimitive?.int ?: base.fps,
+            frameRates = if ("frameRates" in o) o.rates("frameRates") else base.frameRates,
+            manualExposure = o["manualExposure"]?.jsonPrimitive?.boolean ?: base.manualExposure,
+            focus = o.enum("focus", Measurements.Focus.entries) ?: base.focus,
+            focusM = if ("focusM" in o) o.nullableNum("focusM") else base.focusM,
+            stabilisation = o.enum("stabilisation", Measurements.Stabilisation.entries) ?: base.stabilisation,
+            frameTiming = o.timing("frameTiming") ?: base.frameTiming,
+            readoutMs = if ("readoutMs" in o) o.nullableNum("readoutMs") else base.readoutMs,
+        )
+
+        private fun imu(o: JsonObject, base: Measurements.Imu) = Measurements.Imu(
+            available = o["available"]?.jsonPrimitive?.boolean ?: base.available,
+            rateHz = o["rateHz"]?.jsonPrimitive?.int ?: base.rateHz,
+            onCameraClock = o["onCameraClock"]?.jsonPrimitive?.boolean ?: base.onCameraClock,
+            raw = o["raw"]?.jsonPrimitive?.boolean ?: base.raw,
+            rounded = o["rounded"]?.jsonPrimitive?.boolean ?: base.rounded,
+            sampleTiming = o.timing("sampleTiming") ?: base.sampleTiming,
+        )
+
+        private fun gps(o: JsonObject) = Measurements.Gps(o.nullableNum("accuracyM"), o.num("intervalS").toInt())
+
+        private fun <E : Enum<E>> JsonObject.enum(key: String, values: List<E>): E? =
+            this[key]?.jsonPrimitive?.content?.let { v -> values.firstOrNull { it.name.equals(v, ignoreCase = true) } ?: error("scenarios.json: $key can't be $v") }
+
+        /** "exposure" (frames) and "sample" (IMU) both mean the item's own timestamp. */
+        private fun JsonObject.timing(key: String): Measurements.Timing? = when (val v = this[key]?.jsonPrimitive?.content) {
+            null -> null
+            "exposure", "sample" -> Measurements.Timing.SAMPLE
+            "arrival" -> Measurements.Timing.ARRIVAL
+            else -> error("scenarios.json: $key can't be $v")
+        }
+
+        private fun JsonObject.nullableNum(key: String): Double? =
+            this[key]?.jsonPrimitive?.let { if (it is kotlinx.serialization.json.JsonNull) null else it.double }
 
         private fun JsonObject.obj(key: String) = getValue(key).jsonObject
         private fun JsonObject.num(key: String) = getValue(key).jsonPrimitive.double

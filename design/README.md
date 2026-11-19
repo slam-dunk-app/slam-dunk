@@ -157,10 +157,8 @@ card, `keepFix` is what the user can do about storage the browser may clear
 and iPad), and `notDownloaded` is how many of the newest sample recordings
 haven't been downloaded yet.
 
-The fixture's camera still has `focusLocked` and `stabilisationOff`, which
-`focus` and `stabilisation` have replaced: the Android app reads them until
-it's ported to the capability lines. Until then the Android app renders the
-new scenarios that need `profile` or `web` as its default phone.
+The Android app plays a scenario's `profile` but not `web`: it has no web
+version, so web scenarios play as the app on that device.
 Actions tap controls by name (`recordings`, `close`, `toggle:gps`,
 `fps:25`, `select:1`, …), go `back`, change `permissions`, change the rates
 the camera can do (`frameRates`), or fill the storage (`storageFull`). [`src/scenarios/index.ts`](src/scenarios/index.ts) has the

@@ -14,10 +14,9 @@
         "height": 720,
         "fps": 30,
         "frameRates": [10, 25, 30, 50, 60],
-        "focusLocked": true,
-        "stabilisationOff": true,
         "manualExposure": true,
         "focus": "locked",
+        "focusM": null,
         "stabilisation": "off",
         "frameTiming": "exposure",
         "readoutMs": 12.4

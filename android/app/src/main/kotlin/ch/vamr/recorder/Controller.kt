@@ -89,6 +89,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     @Volatile
     private var cameraClock = CameraClock.UNKNOWN
 
+    // Declared before [state], whose first measure() reads them.
+    /** The last readout time a frame reported: it stays while the camera restarts. */
+    private var readoutMs: Double? = null
+
+    /** The stabilisation the last results showed: it stays while the camera restarts. */
+    private var stabilisationSeen = Measurements.Stabilisation.UNKNOWN
+
     /**
      * The IMU's recent samples, for the rate it delivers and for the start of a recording. Guarded
      * by itself: the IMU thread adds a sample and passes it to the recorder in one step, so a
@@ -402,7 +409,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     "imu_rate" to if (measuredRate != null) "measured" else "nominal",
                     "exposure_cap_s" to ch.vamr.recorder.capture.Exposure.MAX_EXPOSURE_NS / 1e9,
                     "manual_exposure" to (c.hasManualSensor && ch.vamr.recorder.capture.Overrides.manualExposure),
-                    "stabilisation" to if (c.hasOis && !c.canDisableOis) "on" else "off",
+                    "stabilisation" to stabilisation().name.lowercase(),
                 ),
             ),
         )
@@ -550,8 +557,17 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
     private fun granted(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
+    /** Stabilisation as far as known: a lens that can't turn it off, else what the results show. */
+    private fun stabilisation(): Measurements.Stabilisation {
+        val c = choice ?: return Measurements.Stabilisation.UNKNOWN
+        if (c.hasOis && !c.canDisableOis) return Measurements.Stabilisation.ON
+        camera?.stabilisation?.takeIf { it != Measurements.Stabilisation.UNKNOWN }?.let { stabilisationSeen = it }
+        return stabilisationSeen
+    }
+
     private fun measure(settings: AppSettings = state.value.settings): Measurements {
         val c = choice
+        camera?.readoutMs?.let { readoutMs = it }
         val fix = gps.lastFix?.takeIf { (gps.lastFixAgeS() ?: 99.0) < 5 }
         return Measurements(
             camera = Measurements.Camera(
@@ -559,13 +575,27 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 height = c?.size?.height ?: 0,
                 fps = camera?.measuredFps()?.let { Math.round(it).toInt() } ?: rateNow(settings),
                 frameRates = availableRates(),
-                focusLocked = true,
-                stabilisationOff = c == null || !c.hasOis || c.canDisableOis,
+                // The capability lines (behaviour.md, "Capabilities"): what the app could set.
+                manualExposure = camera?.manualExposure ?: c?.manualFrameDuration ?: false,
+                focus = when {
+                    c == null -> Measurements.Focus.UNKNOWN
+                    c.fixedFocus -> Measurements.Focus.FIXED
+                    c.manualFocus -> Measurements.Focus.LOCKED
+                    else -> Measurements.Focus.AUTOMATIC
+                },
+                focusM = c?.focusDiopters?.takeIf { it > 0f }?.let { 1.0 / it },
+                stabilisation = stabilisation(),
+                // Android's frame timestamp is the start of exposure.
+                frameTiming = Measurements.Timing.SAMPLE,
+                readoutMs = readoutMs,
             ),
             imu = Measurements.Imu(
                 available = imu.available,
                 rateHz = (measuredImuRateHz() ?: imu.nominalRateHz)?.let { Math.round(it).toInt() } ?: 0,
                 onCameraClock = cameraClock != CameraClock.NOT_COMPARABLE,
+                raw = imu.allRaw,
+                // Every sensor event carries its own timestamp.
+                sampleTiming = Measurements.Timing.SAMPLE,
             ),
             gps = Measurements.Gps(fix?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble(), 1),
             freeBytes = (storage.availableBytes() - RESERVE_BYTES).coerceAtLeast(0),
