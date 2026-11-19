@@ -83,6 +83,17 @@ jobs:
       - name: Test, lint and build
         working-directory: android
         run: ./gradlew test lint assembleDebug --max-workers=4
+      # Tests whose tools are missing skip themselves. Here every tool is installed, so a skipped
+      # test means something is wrong with the setup.
+      - name: Check that no test was skipped
+        run: |
+          shopt -s nullglob
+          results=(android/*/build/test-results/*/*.xml)
+          echo "$(grep -ho '<testcase ' "${results[@]}" | wc -l) tests in ${#results[@]} classes"
+          if skipped=$(grep -l '<skipped' "${results[@]}"); then
+            echo "::error::Tests were skipped in: $skipped"
+            exit 1
+          fi
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -151,6 +162,12 @@ jobs:
           # Only what was checked: if more was pushed since, that push's run decides.
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --merge --match-head-commit "$HEAD"
+      # The repository deletes merged branches, but not after merges by this workflow's token.
+      - name: Delete the branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH"
       - name: Check main
         env:
           GH_TOKEN: ${{ github.token }}
