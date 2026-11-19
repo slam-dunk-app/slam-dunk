@@ -16,7 +16,7 @@ except ModuleNotFoundError:
     def _yaml_load(text: str) -> dict:
         return YAML(typ="safe").load(text)
 
-from vamr_openvins.config_gen import generate_openvins_configs
+from vamr_openvins.config_gen import fit_radtan4, generate_openvins_configs
 from vamr_openvins.transforms import (
     quat_to_rot,
     rot_to_quat,
@@ -68,22 +68,35 @@ def test_generate_without_imu_raises(tmp_path: Path) -> None:
         generate_openvins_configs(rec, image_width=640, image_height=480, out_dir=tmp_path)
 
 
-def test_radtan_5_coeffs_truncated_with_warning(tmp_path: Path) -> None:
+def test_radtan_5_coeffs_are_refit_to_4(tmp_path: Path) -> None:
     rec = {
         "format": "vamr-dataset",
         "format_version": 2,
         "camera": {
             "device": {
-                "intrinsics": [500.0, 500.0, 320.0, 240.0],
-                "distortion": {"model": "radtan", "values": [0.01, -0.02, 0.0, 0.0, 0.05]},
+                "intrinsics": [404.0, 404.0, 512.0, 383.0],
+                "distortion": {
+                    "model": "radtan",
+                    "values": [0.0137, -0.0239, 0.00003, 0.00067, 0.0107],
+                },
             }
         },
         "imu": {"rate_hz": 200},
     }
-    res = generate_openvins_configs(rec, 640, 480, tmp_path)
+    res = generate_openvins_configs(rec, 1024, 768, tmp_path)
     cam = _load_yaml_with_opencv_header(res.imucam_chain_path)
-    assert len(cam["cam0"]["distortion_coeffs"]) == 4
-    assert any("dropping non-zero k3" in w for w in res.warnings)
+    coeffs = cam["cam0"]["distortion_coeffs"]
+    assert len(coeffs) == 4
+    assert any("approximated the 5-coefficient" in w for w in res.warnings)
+
+    # The 4-coefficient model reproduces the 5-coefficient one far better than
+    # simply dropping k3 (which is off by tens of pixels in the corners).
+    _, mean_px, max_px = fit_radtan4(rec["camera"]["device"]["distortion"]["values"],
+                                     [404.0, 404.0, 512.0, 383.0], 1024, 768)
+    assert mean_px < 1.5
+    assert max_px < 10.0
+    _, _, max_dropped = fit_radtan4([0.0137, -0.0239, 0.00003, 0.00067, 0.0], [404.0, 404.0, 512.0, 383.0], 1024, 768)
+    assert max_dropped < 1e-6  # a model without k3 is reproduced exactly
 
 
 def test_transform_imu_pose_to_camera() -> None:

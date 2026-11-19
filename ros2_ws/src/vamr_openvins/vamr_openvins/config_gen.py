@@ -63,6 +63,86 @@ def _resolve_camera_field(cam: dict[str, Any], key: str) -> tuple[Any, str | Non
     return None, None
 
 
+# --- Distortion ---------------------------------------------------------------
+
+
+def _radtan_distort(xy: np.ndarray, coeffs: np.ndarray) -> np.ndarray:
+    """OpenCV radtan model [k1, k2, p1, p2(, k3)] on normalized coordinates."""
+    k1, k2, p1, p2 = coeffs[:4]
+    k3 = coeffs[4] if len(coeffs) > 4 else 0.0
+    x, y = xy[:, 0], xy[:, 1]
+    r2 = x * x + y * y
+    radial = 1.0 + k1 * r2 + k2 * r2 * r2 + k3 * r2 * r2 * r2
+    xd = x * radial + 2.0 * p1 * x * y + p2 * (r2 + 2.0 * x * x)
+    yd = y * radial + p1 * (r2 + 2.0 * y * y) + 2.0 * p2 * x * y
+    return np.stack([xd, yd], axis=1)
+
+
+def _radtan_undistort(xy_d: np.ndarray, coeffs: np.ndarray) -> np.ndarray:
+    """Invert the radtan model by fixed-point iteration, as cv::undistortPoints does.
+
+    Points where the model can't be inverted (it isn't monotonic out there) come
+    back as NaN.
+    """
+    k1, k2, p1, p2 = coeffs[:4]
+    k3 = coeffs[4] if len(coeffs) > 4 else 0.0
+    xy = xy_d.copy()
+    with np.errstate(all="ignore"):
+        for _ in range(200):
+            x, y = xy[:, 0], xy[:, 1]
+            r2 = x * x + y * y
+            radial = 1.0 + k1 * r2 + k2 * r2 * r2 + k3 * r2 * r2 * r2
+            dx = 2.0 * p1 * x * y + p2 * (r2 + 2.0 * x * x)
+            dy = p1 * (r2 + 2.0 * y * y) + 2.0 * p2 * x * y
+            xy = np.stack([(xy_d[:, 0] - dx) / radial, (xy_d[:, 1] - dy) / radial], axis=1)
+        err = np.max(np.abs(_radtan_distort(xy, coeffs) - xy_d), axis=1)
+    xy[~(err < 1e-9)] = np.nan
+    return xy
+
+
+def fit_radtan4(
+    coeffs5: list[float],
+    intrinsics: list[float],
+    width: int,
+    height: int,
+) -> tuple[list[float], float, float]:
+    """Approximate a 5-coefficient radtan model by OpenVINS's 4-coefficient one.
+
+    OpenVINS's radtan model has no k3. Dropping a non-zero k3 can move the image
+    corners of a wide-angle lens by tens of pixels, so instead we look for the
+    [k1, k2, p1, p2] that best reproduces the 5-coefficient model over the image:
+    sample a grid of pixels, undistort them with the full model, and fit the four
+    coefficients by linear least squares (the model is linear in them). Pixels
+    where the full model can't be inverted are left out.
+
+    Returns the coefficients and the mean and maximum pixel error of the fit.
+    """
+    fx, fy, cx, cy = (float(v) for v in intrinsics)
+    c5 = np.asarray(coeffs5, dtype=np.float64)
+    u, v = np.meshgrid(np.linspace(0, width - 1, 41), np.linspace(0, height - 1, 31))
+    pix = np.stack([u.ravel(), v.ravel()], axis=1)
+    xy_d = np.stack([(pix[:, 0] - cx) / fx, (pix[:, 1] - cy) / fy], axis=1)
+    xy = _radtan_undistort(xy_d, c5)
+    ok = np.all(np.isfinite(xy), axis=1)
+    if ok.sum() < 10:
+        raise ValueError("The 5-coefficient distortion model can't be inverted over the image.")
+    xy, xy_d = xy[ok], xy_d[ok]
+    x, y = xy[:, 0], xy[:, 1]
+    r2 = x * x + y * y
+    # Residual in pixels: distorted - undistorted, as a function of [k1, k2, p1, p2].
+    a = np.vstack(
+        [
+            np.stack([fx * x * r2, fx * x * r2 * r2, fx * 2 * x * y, fx * (r2 + 2 * x * x)], 1),
+            np.stack([fy * y * r2, fy * y * r2 * r2, fy * (r2 + 2 * y * y), fy * 2 * x * y], 1),
+        ]
+    )
+    b = np.concatenate([fx * (xy_d[:, 0] - x), fy * (xy_d[:, 1] - y)])
+    c4 = np.linalg.lstsq(a, b, rcond=None)[0]
+    d = _radtan_distort(xy, c4) - xy_d
+    err = np.hypot(fx * d[:, 0], fy * d[:, 1])
+    return [float(c) for c in c4], float(err.mean()), float(err.max())
+
+
 # --- OpenCV-compatible YAML ---------------------------------------------------
 
 
@@ -251,11 +331,17 @@ def generate_openvins_configs(
         dist_model = dist["model"]
         dist_coeffs = [float(v) for v in dist["values"]]
         if dist_model == "radtan" and len(dist_coeffs) == 5:
-            if abs(dist_coeffs[4]) > 1e-6:
-                warnings.append(
-                    "OpenVINS radtan uses 4 coeffs [k1, k2, p1, p2]; dropping non-zero k3."
+            if dist_coeffs[4] == 0.0:
+                dist_coeffs = dist_coeffs[:4]
+            else:
+                dist_coeffs, mean_px, max_px = fit_radtan4(
+                    dist_coeffs, intrinsics, image_width, image_height
                 )
-            dist_coeffs = dist_coeffs[:4]
+                warnings.append(
+                    "OpenVINS's radtan model has no k3; approximated the 5-coefficient "
+                    f"distortion by {[round(c, 6) for c in dist_coeffs]} "
+                    f"(error over the image: mean {mean_px:.2f} px, max {max_px:.2f} px)."
+                )
         if dist_src == "device":
             warnings.append("Using uncalibrated camera.device.distortion.")
 
@@ -322,7 +408,8 @@ def generate_openvins_configs(
     }
 
     estimator_config, comments = _estimator_config(
-        fx=intrinsics[0], extrinsics_calibrated=(t_src == "calibration")
+        fx=intrinsics[0],
+        extrinsics_calibrated=(t_src == "calibration"),
     )
 
     imu_path = out_path / "kalibr_imu_chain.yaml"
