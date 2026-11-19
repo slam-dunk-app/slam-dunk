@@ -227,3 +227,46 @@ def test_camera_pose_from_loop_topics() -> None:
     t_imu_camera = pose_matrix((0.1, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
     t_world_camera = camera_pose(t_world_imu, t_imu_camera)
     assert np.allclose(t_world_camera[:3, 3], (1.0, 0.1, 0.0))
+
+
+def test_poses_are_paired_with_their_own_extrinsic_in_any_order() -> None:
+    import itertools
+
+    from vamr_openvins.outputs import PosePairer
+
+    # Each topic arrives in order (one publisher, reliable); the two topics
+    # interleave in any way. Try every interleaving.
+    stamps = [10, 20, 30, 40, 50]
+    n = len(stamps)
+    orders = []
+    for pose_slots in itertools.combinations(range(2 * n), n):
+        poses, exts = iter(stamps), iter(stamps)
+        orders.append(
+            [("pose", next(poses)) if i in pose_slots else ("ext", next(exts)) for i in range(2 * n)]
+        )
+    for order in orders:
+        pairer = PosePairer(max_waiting=10)
+        released = []
+        for kind, s in order:
+            if kind == "pose":
+                released += pairer.add_pose(s, f"pose{s}")
+            else:
+                released += pairer.add_extrinsic(s, np.full((4, 4), s))
+        # Every pose comes out once, in stamp order, with its own extrinsic.
+        assert [r[0] for r in released] == stamps, order
+        assert all(r[1] == f"pose{r[0]}" and r[2][0, 0] == r[0] for r in released), order
+        assert pairer.substituted == 0
+
+
+def test_a_lost_extrinsic_is_replaced_after_a_bounded_wait() -> None:
+    from vamr_openvins.outputs import PosePairer
+
+    pairer = PosePairer(max_waiting=2)
+    released = pairer.add_extrinsic(5, np.full((4, 4), 5))
+    released += pairer.add_pose(10, "p10")  # its extrinsic never comes
+    for s in (20, 30):
+        released += pairer.add_pose(s, f"p{s}")
+        released += pairer.add_extrinsic(s, np.full((4, 4), s))
+    assert [r[0] for r in released] == [10, 20, 30]
+    assert pairer.substituted == 1
+    assert released[0][2][0, 0] == 20  # the latest extrinsic at that point

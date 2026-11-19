@@ -29,6 +29,7 @@ from vamr_openvins.config_gen import generate_openvins_configs
 from vamr_openvins.outputs import (
     LANDMARK_FIELDS,
     LANDMARK_POINT_STEP,
+    PosePairer,
     camera_pose,
     pack_landmarks,
     pose_matrix,
@@ -93,12 +94,9 @@ class OpenVinsWrapperNode(Node):
         self._t_imu_camera: np.ndarray | None = None
         self._ov_proc: subprocess.Popen[bytes] | None = None
         self._ov_exit_reported = False
-        # OpenVINS's IMU poses (loop_pose) and IMU-camera estimates
-        # (loop_extrinsic) per image stamp, until both have arrived: they come on
-        # separate topics, in no guaranteed order.
-        self._imu_poses: dict[int, Odometry] = {}
-        self._extrinsics: dict[int, np.ndarray] = {}
-        self._latest_extrinsic: np.ndarray | None = None
+        # Pairs OpenVINS's IMU pose (loop_pose) and IMU-camera estimate
+        # (loop_extrinsic) of each image.
+        self._pairer = PosePairer()
         self._last_pose_key = -1
         self._pose_count = 0
         self._path = NavPath()
@@ -237,7 +235,13 @@ class OpenVinsWrapperNode(Node):
         if now - self._input_end >= IDLE_S and now - self._last_output >= IDLE_S:
             if self._pose_count == 0:
                 raise Done(1, "OpenVINS never initialized, so there are no poses.")
-            raise Done(0, f"OpenVINS processed the whole recording ({self._pose_count} poses).")
+            message = f"OpenVINS processed the whole recording ({self._pose_count} poses)."
+            if self._pairer.substituted:
+                message += (
+                    f" For {self._pairer.substituted} of them OpenVINS's IMU-camera estimate "
+                    "was lost, so the previous one was used."
+                )
+            raise Done(0, message)
         if now - self._input_end >= MAX_DRAIN_S:
             raise Done(
                 1,
@@ -247,41 +251,20 @@ class OpenVinsWrapperNode(Node):
 
     def _on_loop_pose(self, msg: Odometry) -> None:
         self._last_output = time.monotonic()
-        self._imu_poses[_stamp_key(msg.header.stamp)] = msg
-        self._publish_poses()
+        self._publish_poses(self._pairer.add_pose(_stamp_key(msg.header.stamp), msg))
 
     def _on_loop_extrinsic(self, msg: Odometry) -> None:
         self._last_output = time.monotonic()
         p, q = msg.pose.pose.position, msg.pose.pose.orientation
         t_imu_camera = pose_matrix((p.x, p.y, p.z), (q.x, q.y, q.z, q.w))
-        key = _stamp_key(msg.header.stamp)
-        self._extrinsics[key] = t_imu_camera
-        self._latest_extrinsic = t_imu_camera
-        self._publish_poses()
+        self._publish_poses(self._pairer.add_extrinsic(_stamp_key(msg.header.stamp), t_imu_camera))
 
-    def _publish_poses(self) -> None:
-        """Publish each IMU pose as a camera pose once its extrinsic has arrived.
-
-        A pose whose extrinsic doesn't come (once a later pose or extrinsic has
-        arrived) uses the latest extrinsic, or the recording's T_imu_camera.
-        """
-        newest = max([*self._imu_poses, *self._extrinsics], default=-1)
-        for key in sorted(self._imu_poses):
-            t_imu_camera = self._extrinsics.get(key)
+    def _publish_poses(self, released: list[tuple[int, Any, np.ndarray | None]]) -> None:
+        for key, msg, t_imu_camera in released:
             if t_imu_camera is None:
-                if key == newest:
-                    break  # its extrinsic may still come
-                t_imu_camera = (
-                    self._latest_extrinsic
-                    if self._latest_extrinsic is not None
-                    else self._t_imu_camera
-                )
-            msg = self._imu_poses.pop(key)
+                t_imu_camera = self._t_imu_camera  # no estimate from OpenVINS yet
             if t_imu_camera is not None:
                 self._publish_pose(key, msg, t_imu_camera)
-        # Extrinsics whose pose has been published (or never comes) aren't needed.
-        for key in [k for k in self._extrinsics if k <= self._last_pose_key]:
-            del self._extrinsics[key]
 
     def _publish_pose(self, key: int, msg: Odometry, t_imu_camera: np.ndarray) -> None:
         if key <= self._last_pose_key:

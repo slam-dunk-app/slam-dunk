@@ -78,3 +78,56 @@ def split_loop_feats(
 def pack_landmarks(landmarks: Sequence[tuple[float, float, float, int]]) -> bytes:
     """Little-endian point data for a /slam/landmarks PointCloud2."""
     return b"".join(struct.pack("<fffI", *p) for p in landmarks)
+
+
+class PosePairer:
+    """Pairs each loop_pose with the loop_extrinsic of the same image.
+
+    OpenVINS publishes both for every image, but on separate topics, which ROS
+    delivers in no guaranteed order. A pose is released, in stamp order, once
+    its own extrinsic has arrived. If it hasn't after ``max_waiting`` newer
+    poses, it never will (the message was lost): the pose is released with the
+    latest extrinsic, and counted in ``substituted``.
+    """
+
+    def __init__(self, max_waiting: int = 10) -> None:
+        self.max_waiting = max_waiting
+        self._poses: dict[int, object] = {}
+        self._extrinsics: dict[int, np.ndarray] = {}
+        self._latest_extrinsic: np.ndarray | None = None
+        self._latest_extrinsic_stamp = -1
+        self._released = -1
+        self.substituted = 0
+
+    def add_pose(self, stamp: int, pose: object) -> list[tuple[int, object, np.ndarray | None]]:
+        if stamp > self._released:
+            self._poses[stamp] = pose
+        return self._release()
+
+    def add_extrinsic(self, stamp: int, t_imu_camera: np.ndarray) -> list[tuple[int, object, np.ndarray | None]]:
+        if stamp > self._released:
+            self._extrinsics[stamp] = t_imu_camera
+        if stamp >= self._latest_extrinsic_stamp:
+            self._latest_extrinsic, self._latest_extrinsic_stamp = t_imu_camera, stamp
+        return self._release()
+
+    def _release(self) -> list[tuple[int, object, np.ndarray | None]]:
+        """(stamp, pose, T_imu_camera) for the poses that can go, in stamp order.
+
+        T_imu_camera is None if no extrinsic has arrived at all yet.
+        """
+        out: list[tuple[int, object, np.ndarray | None]] = []
+        while self._poses:
+            stamp = min(self._poses)
+            t_imu_camera = self._extrinsics.pop(stamp, None)
+            if t_imu_camera is None:
+                if len(self._poses) <= self.max_waiting:
+                    break  # its extrinsic may still come
+                t_imu_camera = self._latest_extrinsic
+                self.substituted += 1
+            out.append((stamp, self._poses.pop(stamp), t_imu_camera))
+            self._released = stamp
+        # Extrinsics of poses that have been released (or never come).
+        for stamp in [s for s in self._extrinsics if s <= self._released]:
+            del self._extrinsics[stamp]
+        return out
