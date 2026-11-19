@@ -48,6 +48,7 @@ export function themeProperties(): Record<string, string> {
     "--size-segmented-height": px(s.segmented.height),
     "--size-segmented-inset": px(s.segmented.inset),
     "--size-segmented-outline": px(s.segmented.outline),
+    "--size-segmented-row": px(s.segmented.row),
     "--size-thumbnail": px(s.thumbnail),
     "--size-row-min-height": px(s.rowMinHeight),
     "--size-row-icon-column": px(s.rowIconColumn),

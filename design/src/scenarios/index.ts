@@ -17,6 +17,7 @@ import type {
   Thumbnail,
 } from "../core/state.ts";
 import type { Viewport } from "../core/layout.ts";
+import { cameraInUse, type Camera, type CameraSetting } from "../core/cameras.ts";
 import {
   isFrameRate,
   rateInUse,
@@ -40,9 +41,13 @@ export interface StateSpec {
   /** Index of the selected recording on the recordings page. */
   readonly selected?: number;
   readonly recordings?: "fixtures" | "none";
+  /** The phone's cameras: a set of `fixtures.cameraSets`. Default: the fixture's. */
+  readonly cameraSet?: string;
+  /** "auto" (the default) or a manual choice. */
+  readonly cameraChoice?: CameraSetting;
   /** "auto" (the default) or a manual choice. */
   readonly frameRate?: FrameRateSetting;
-  /** The rates the camera can do. Default: the fixture's. */
+  /** The rates the camera in use can do. Default: the fixture's. */
   readonly frameRates?: readonly FrameRate[];
   readonly mainsHz?: MainsHz;
 }
@@ -59,7 +64,8 @@ export type TapTarget =
   | "undo"
   | `fix:${"camera" | "imu" | "gps"}`
   | `open:${PageId}`
-  | `toggle:${"imu" | "gps" | "autoFrameRate"}`
+  | `toggle:${"autoCamera" | "autoFrameRate" | "imu" | "gps"}`
+  | `camera:${string}`
   | `fps:${FrameRate}`
   | `select:${number}`;
 
@@ -68,7 +74,9 @@ export type Action =
   | { readonly at: number; readonly event: "back" }
   | { readonly at: number; readonly event: "permissions"; readonly set: Partial<Permissions> }
   | { readonly at: number; readonly event: "storageFull" }
-  | { readonly at: number; readonly event: "frameRates"; readonly set: readonly FrameRate[] };
+  | { readonly at: number; readonly event: "frameRates"; readonly set: readonly FrameRate[] }
+  /** The phone's cameras become a set of `fixtures.cameraSets` (a backup from another phone). */
+  | { readonly at: number; readonly event: "cameras"; readonly set: string };
 
 export interface Still {
   readonly name: string;
@@ -104,6 +112,8 @@ export interface Scenarios {
   readonly now: string;
   readonly fixtures: {
     readonly measurements: Measurements;
+    /** Other phones' cameras, by name, for `cameraSet` and the "cameras" action. */
+    readonly cameraSets: Readonly<Record<string, readonly Camera[]>>;
     readonly recordings: readonly RecordingFixture[];
   };
   readonly stills: readonly Still[];
@@ -130,13 +140,21 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
   const wall = Date.parse(s.now);
   const fixture = s.fixtures.measurements;
   const frameRate = spec.frameRate ?? "auto";
-  const frameRates = spec.frameRates ?? fixture.camera.frameRates;
+  const cameraChoice = spec.cameraChoice ?? "auto";
+  const given = spec.cameraSet === undefined ? fixture.cameras : cameraSet(s, spec.cameraSet);
+  // `frameRates` are those of the camera in use.
+  const inUse = cameraInUse(cameraChoice, given);
+  const cameras = given.map((c) =>
+    c.id === inUse?.id && spec.frameRates ? { ...c, frameRates: spec.frameRates } : c,
+  );
+  const frameRates = cameraInUse(cameraChoice, cameras)?.frameRates ?? [];
   const mainsHz = spec.mainsHz ?? fixture.mainsHz;
   // The fixture's data rate is for its own frame rate; the camera records at the rate in use.
   const fps = rateInUse(frameRate, frameRates, mainsHz) ?? fixture.camera.fps;
   const m: Measurements = {
     ...fixture,
-    camera: { ...fixture.camera, fps, frameRates },
+    cameras,
+    camera: { ...fixture.camera, fps },
     imu: { ...fixture.imu, onCameraClock: spec.imuOnCameraClock ?? fixture.imu.onCameraClock },
     dataRate: Math.round((fixture.dataRate * fps) / fixture.camera.fps),
     mainsHz,
@@ -158,7 +176,7 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
       motion: spec.motion ?? "granted",
       location: spec.location ?? "granted",
     },
-    settings: { imu: spec.imu ?? true, gps: spec.gps ?? true, frameRate },
+    settings: { camera: cameraChoice, imu: spec.imu ?? true, gps: spec.gps ?? true, frameRate },
     measurements: m,
     recordings,
     recording:
@@ -175,6 +193,13 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
     deleted: null,
     nextId: 1,
   };
+}
+
+/** A set of `fixtures.cameraSets`, by name. */
+export function cameraSet(s: Scenarios, name: string): readonly Camera[] {
+  const set = s.fixtures.cameraSets[name];
+  if (!set) throw new Error(`scenarios.json: no camera set ${name}`);
+  return set;
 }
 
 const fail = (path: string, message: string): never => {
@@ -195,12 +220,18 @@ export function validateScenarios(s: Scenarios): Scenarios {
       if (a.at < last) fail(path, "actions must be in time order");
       if (a.at > end) fail(path, `action at ${a.at} ms is after the end (${end} ms)`);
       if (a.event === "tap" && !TARGET.test(a.target)) fail(path, `unknown target ${a.target}`);
+      if (a.event === "cameras" && !(a.set in s.fixtures.cameraSets)) {
+        fail(path, `no camera set ${a.set}`);
+      }
       last = a.at;
     }
   };
   if (Number.isNaN(Date.parse(s.now))) fail("now", "not a date");
   const rates = (path: string, spec: StateSpec) => {
     // JSON isn't checked against the types: a 24 in scenarios.json would get this far.
+    if (spec.cameraSet !== undefined && !(spec.cameraSet in s.fixtures.cameraSets)) {
+      fail(path, `no camera set ${spec.cameraSet}`);
+    }
     const given: unknown[] = [spec.frameRate, ...(spec.frameRates ?? [])];
     for (const r of given) {
       if (r !== undefined && r !== "auto" && !(typeof r === "number" && isFrameRate(r))) {
@@ -208,7 +239,8 @@ export function validateScenarios(s: Scenarios): Scenarios {
       }
     }
   };
-  rates("fixtures", { frameRates: s.fixtures.measurements.camera.frameRates });
+  const sets = [s.fixtures.measurements.cameras, ...Object.values(s.fixtures.cameraSets)];
+  for (const c of sets.flat()) rates(`fixtures camera ${c.id}`, { frameRates: c.frameRates });
   for (const still of s.stills) {
     unique("still", still.name);
     rates(`still ${still.name}`, still.state);
@@ -223,4 +255,4 @@ export function validateScenarios(s: Scenarios): Scenarios {
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|delete|folder|undo|fix:(camera|imu|gps)|open:settings|toggle:(imu|gps|autoFrameRate)|fps:(10|25|30|50|60)|select:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|delete|folder|undo|fix:(camera|imu|gps)|open:settings|toggle:(autoCamera|autoFrameRate|imu|gps)|camera:[\w/.-]+|fps:(10|25|30|50|60)|select:\d+)$/;

@@ -3,8 +3,18 @@
  * matches behaviour.md, "Text".
  */
 
+import { cameraNames, kind, orderCameras, phrase, unavailableCamera, usable } from "./cameras.ts";
 import { rateInUse, unavailableChoice } from "./frame-rate.ts";
-import type { AppState, Level, Measurements, PageId, Recording, Sensor } from "./state.ts";
+import {
+  camera,
+  cameraRates,
+  type AppState,
+  type Level,
+  type Measurements,
+  type PageId,
+  type Recording,
+  type Sensor,
+} from "./state.ts";
 
 export type IconName =
   | "alert"
@@ -56,6 +66,8 @@ export interface FeedMessage {
 export function issues(s: AppState): Issue[] {
   const list: Issue[] = [];
   const { permissions: p, settings: on, measurements: m } = s;
+  const used = camera(s);
+  const rates = cameraRates(s);
   if (p.camera === "denied") {
     list.push({
       id: "camera",
@@ -74,7 +86,16 @@ export function issues(s: AppState): Issue[] {
       action: "Retry",
       card: null,
     });
-  } else if (m.camera.frameRates.length === 0) {
+  } else if (!used) {
+    list.push({
+      id: "camera",
+      level: "error",
+      title: "No camera",
+      detail: "This device has none the app can use.",
+      action: null,
+      card: "No camera – can't record",
+    });
+  } else if (rates.length === 0) {
     list.push({
       id: "camera",
       level: "error",
@@ -84,7 +105,20 @@ export function issues(s: AppState): Issue[] {
       card: "Camera not supported – can't record",
     });
   }
-  if (!m.camera.stabilisationOff) {
+  const missing = unavailableCamera(on.camera, m.cameras);
+  if (missing && used && usable(used)) {
+    const instead = phrase(cameraName(s) ?? "");
+    list.push({
+      id: "camera",
+      level: "warning",
+      title: `${missing.name} not available`,
+      detail: `Recording with ${instead}.`,
+      action: "Change",
+      opens: "settings",
+      card: `${missing.name} not available – recording with ${instead}`,
+    });
+  }
+  if (used && !used.stabilisationOff) {
     list.push({
       id: "camera",
       level: "warning",
@@ -94,17 +128,17 @@ export function issues(s: AppState): Issue[] {
       card: "Stabilisation stays on – images may wobble",
     });
   }
-  const chosen = unavailableChoice(on.frameRate, m.camera.frameRates);
-  const used = rateInUse(on.frameRate, m.camera.frameRates, m.mainsHz);
-  if (chosen !== null && used !== null) {
+  const chosen = unavailableChoice(on.frameRate, rates);
+  const rate = rateInUse(on.frameRate, rates, m.mainsHz);
+  if (chosen !== null && rate !== null) {
     list.push({
       id: "camera",
       level: "warning",
       title: `${chosen} fps not available`,
-      detail: `This camera records at ${used} fps.`,
+      detail: `This camera records at ${rate} fps.`,
       action: "Change",
       opens: "settings",
-      card: `${chosen} fps not available – recording at ${used} fps`,
+      card: `${chosen} fps not available – recording at ${rate} fps`,
     });
   }
   if (on.imu && !m.imu.available) {
@@ -192,35 +226,45 @@ export function overall(s: AppState): "ok" | Level {
 
 export function rows(s: AppState): Row[] {
   const { permissions: p, settings: on, measurements: m } = s;
-  const camera: Row =
-    p.camera === "granted" && m.camera.frameRates.length === 0
+  const used = camera(s);
+  const cameraRow: Row =
+    p.camera === "granted" && !used
       ? {
           id: "camera",
           icon: "camera",
           name: "Camera",
           state: "error",
-          word: "Unsupported",
-          detail: "None of the frame rates",
+          word: "Missing",
+          detail: "None on this device",
         }
-      : p.camera === "granted"
+      : p.camera === "granted" && (!used || !usable(used))
         ? {
             id: "camera",
             icon: "camera",
             name: "Camera",
-            ...(m.camera.stabilisationOff
-              ? { state: "healthy" as const, word: "Healthy" }
-              : { state: "warning" as const, word: "Stabilised" }),
-            // Focus is locked by design; only a free focus is worth a word.
-            detail: `${m.camera.lens} · ${m.camera.height}p · ${m.camera.fps} fps${m.camera.focusLocked ? "" : " · focus free"}`,
-          }
-        : {
-            id: "camera",
-            icon: "camera",
-            name: "Camera",
             state: "error",
-            word: p.camera === "busy" ? "In use" : "No access",
-            detail: "Can't record without it",
-          };
+            word: "Unsupported",
+            detail: "None of the frame rates",
+          }
+        : p.camera === "granted"
+          ? {
+              id: "camera",
+              icon: "camera",
+              name: "Camera",
+              ...(used?.stabilisationOff
+                ? { state: "healthy" as const, word: "Healthy" }
+                : { state: "warning" as const, word: "Stabilised" }),
+              // Focus is locked by design; only a free focus is worth a word.
+              detail: `${cameraName(s) ?? ""} · ${m.camera.height}p · ${m.camera.fps} fps${m.camera.focusLocked ? "" : " · focus free"}`,
+            }
+          : {
+              id: "camera",
+              icon: "camera",
+              name: "Camera",
+              state: "error",
+              word: p.camera === "busy" ? "In use" : "No access",
+              detail: "Can't record without it",
+            };
 
   const imu: Row = !on.imu
     ? off("imu", "imu", "IMU")
@@ -308,7 +352,7 @@ export function rows(s: AppState): Row[] {
     detail: `${formatSize(m.freeBytes)} free`,
   };
 
-  return [camera, imu, gps, storage];
+  return [cameraRow, imu, gps, storage];
 }
 
 const off = (id: Sensor, icon: IconName, name: string): Row => ({
@@ -339,6 +383,10 @@ export function feedMessage(s: AppState): FeedMessage | null {
 }
 
 export const SETTINGS = {
+  autoCamera: {
+    name: "Automatic camera",
+    detail: "The widest back camera",
+  },
   imu: { name: "IMU", detail: "Gyroscope and accelerometer" },
   gps: { name: "GPS", detail: "Position, about once a second" },
   autoFrameRate: {
@@ -347,13 +395,99 @@ export const SETTINGS = {
   },
 } as const;
 
+/** The name of the camera in use: "Ultra-wide", "Front". Null without one. */
+export function cameraName(s: AppState): string | null {
+  const used = camera(s);
+  return used ? (cameraNames(s.measurements.cameras).get(used.id) ?? null) : null;
+}
+
+/** A row of the camera list. */
+export interface CameraOption {
+  readonly id: string;
+  readonly name: string;
+  /** "108° · up to 60 fps", or why it can't be used. */
+  readonly detail: string;
+  /** It records now. */
+  readonly inUse: boolean;
+  /** It can record, so it takes taps (while Automatic is off). */
+  readonly available: boolean;
+  /** Chosen by hand, but it can't record: outlined. */
+  readonly chosenButUnavailable: boolean;
+}
+
+/**
+ * The camera list: every camera of the phone, back before front, wide to narrow; then a chosen
+ * camera that isn't on this phone, so the choice stays visible.
+ */
+export function cameraOptions(s: AppState): CameraOption[] {
+  const all = s.measurements.cameras;
+  const names = cameraNames(all);
+  const used = camera(s);
+  const missing = unavailableCamera(s.settings.camera, all);
+  const options: CameraOption[] = orderCameras(all).map((c) => {
+    const fov = `${Math.round(c.fovDeg)}°`;
+    const detail = !usable(c)
+      ? "None of the frame rates"
+      : kind(c, all) === "telephoto"
+        ? `${fov} · narrow view`
+        : `${fov} · up to ${Math.max(...c.frameRates)} fps`;
+    return {
+      id: c.id,
+      name: names.get(c.id) ?? c.id,
+      detail,
+      inUse: c.id === used?.id,
+      available: usable(c),
+      chosenButUnavailable: missing?.id === c.id,
+    };
+  });
+  if (missing && !all.some((c) => c.id === missing.id)) {
+    options.push({
+      id: missing.id,
+      name: missing.name,
+      detail: "Not on this phone",
+      inUse: false,
+      available: false,
+      chosenButUnavailable: true,
+    });
+  }
+  return options;
+}
+
+/** The note under the camera list, else null: why the choice isn't used, or a caveat. */
+export function cameraNote(s: AppState): { text: string; level: "warning" | "info" } | null {
+  const all = s.measurements.cameras;
+  const used = camera(s);
+  const missing = unavailableCamera(s.settings.camera, all);
+  if (missing && used && usable(used)) {
+    const why = all.some((c) => c.id === missing.id)
+      ? "can't record at any of the frame rates"
+      : "isn't on this phone";
+    const name = phrase(missing.name).replace(/^the/, "The");
+    return {
+      text: `${name} ${why}. Recording with ${phrase(cameraName(s) ?? "")}.`,
+      level: "warning",
+    };
+  }
+  if (used && kind(used, all) === "telephoto") {
+    return { text: "A narrow view gives tracking little to hold on to.", level: "info" };
+  }
+  if (used?.facing === "front") {
+    return { text: "The preview isn't mirrored: it shows what is recorded.", level: "info" };
+  }
+  return null;
+}
+
+/** What a screen reader says for a camera of the camera list. */
+export const cameraLabel = (o: CameraOption): string =>
+  `${o.name}, ${o.detail}${o.chosenButUnavailable ? ", chosen, not available" : ""}`;
+
 /** "About 1.4 GB per minute": what a minute takes at the rate in use. */
 export const perMinute = (m: Measurements): string =>
   `About ${formatSize(m.dataRate * 60)} per minute`;
 
 /** The note while a manual choice can't be used on this camera, else null. */
 export function frameRateNote(s: AppState): string | null {
-  const { frameRates } = s.measurements.camera;
+  const frameRates = cameraRates(s);
   const chosen = unavailableChoice(s.settings.frameRate, frameRates);
   const used = rateInUse(s.settings.frameRate, frameRates, s.measurements.mainsHz);
   if (chosen === null || used === null) return null;
@@ -368,6 +502,7 @@ export function frameRateLabel(rate: number, chosenButUnavailable: boolean): str
 export const TEXT = {
   pageTitle: { status: "Status", settings: "Settings", recordings: "Recordings" },
   frameRateGroup: "Frame rate",
+  cameraGroup: "Camera",
   showFolder: "Show folder",
   share: "Share",
   folder: "Folder",

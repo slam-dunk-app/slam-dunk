@@ -7,7 +7,8 @@
 import type { Insets, Viewport } from "../core/layout.ts";
 import type { Access, AppState, CameraAccess, LocationAccess } from "../core/state.ts";
 import { isFrameRate } from "../core/frame-rate.ts";
-import { initialState } from "../scenarios/index.ts";
+import { cameraRates } from "../core/state.ts";
+import { cameraSet, initialState } from "../scenarios/index.ts";
 import { App } from "../render/app.ts";
 import { DisplayClock } from "../render/clock.ts";
 import { loadFeeds } from "../render/feed.ts";
@@ -36,6 +37,17 @@ const DEVICES: readonly Device[] = [
   { label: "360 × 780", width: 360, height: 780, safe: { top: 32, right: 0, bottom: 24, left: 0 } },
   { label: "430 × 932", width: 430, height: 932, safe: { top: 59, right: 0, bottom: 34, left: 0 } },
 ];
+
+/** The phones' cameras the demo offers: the fixture's, then the other sets. */
+const CAMERA_SETS = {
+  phone: scenarios.fixtures.measurements.cameras,
+  flagship: cameraSet(scenarios, "flagship"),
+  single: cameraSet(scenarios, "single"),
+  laptop: cameraSet(scenarios, "laptop"),
+};
+
+/** The set last picked; the rates control changes the cameras without changing the set. */
+let shownSet: keyof typeof CAMERA_SETS = "phone";
 
 const clock = new DisplayClock();
 const fullscreen = matchMedia("(max-width: 520px)");
@@ -105,7 +117,8 @@ const sync = (s: AppState) => {
   press("motion", s.permissions.motion);
   press("location", s.permissions.location);
   press("mains", String(s.measurements.mainsHz));
-  press("rates", s.measurements.camera.frameRates.join(","));
+  press("rates", cameraRates(s).join(","));
+  press("cameras", shownSet);
   storage.disabled = !s.recording;
 };
 
@@ -189,6 +202,20 @@ const panel = h(
       ],
       (v) => {
         app.dispatch({ type: "mainsChanged", mainsHz: v === "60" ? 60 : 50 });
+      },
+    ),
+    segmented(
+      "cameras",
+      "Cameras",
+      [
+        ["phone", "Phone"],
+        ["flagship", "Flagship"],
+        ["single", "One back"],
+        ["laptop", "Laptop"],
+      ],
+      (v) => {
+        shownSet = v as keyof typeof CAMERA_SETS;
+        app.dispatch({ type: "camerasChanged", cameras: CAMERA_SETS[shownSet] });
       },
     ),
     segmented(

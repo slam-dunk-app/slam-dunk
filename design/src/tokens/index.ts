@@ -142,6 +142,7 @@ export const T = {
       height: px("size.segmented.height"),
       inset: px("size.segmented.inset"),
       outline: px("size.segmented.outline"),
+      row: px("size.segmented.row"),
     },
     thumbnail: px("size.thumbnail"),
     rowMinHeight: px("size.row.minHeight"),

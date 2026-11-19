@@ -9,19 +9,118 @@
   "now": "2026-11-12T15:00:00+01:00",
   "fixtures": {
     "measurements": {
-      "camera": {
-        "lens": "Ultra-wide",
-        "height": 720,
-        "fps": 30,
-        "frameRates": [10, 25, 30, 50, 60],
-        "focusLocked": true,
-        "stabilisationOff": true
-      },
+      "cameras": [
+        {
+          "id": "0/3",
+          "facing": "back",
+          "fovDeg": 108,
+          "main": false,
+          "frameRates": [10, 25, 30, 50, 60],
+          "stabilisationOff": true
+        },
+        {
+          "id": "0",
+          "facing": "back",
+          "fovDeg": 72,
+          "main": true,
+          "frameRates": [10, 25, 30, 50, 60],
+          "stabilisationOff": true
+        },
+        {
+          "id": "1",
+          "facing": "front",
+          "fovDeg": 74,
+          "main": true,
+          "frameRates": [10, 25, 30],
+          "stabilisationOff": true
+        }
+      ],
+      "camera": { "height": 720, "fps": 30, "focusLocked": true },
       "imu": { "available": true, "rateHz": 200, "onCameraClock": true },
       "gps": { "accuracyM": 4, "intervalS": 1 },
       "freeBytes": 23000000000,
       "dataRate": 14000000,
       "mainsHz": 50
+    },
+    "cameraSets": {
+      "flagship": [
+        {
+          "id": "0/4",
+          "facing": "back",
+          "fovDeg": 112,
+          "main": false,
+          "frameRates": [10, 25, 30, 50, 60],
+          "stabilisationOff": true
+        },
+        {
+          "id": "0",
+          "facing": "back",
+          "fovDeg": 72,
+          "main": true,
+          "frameRates": [10, 25, 30, 50, 60],
+          "stabilisationOff": true
+        },
+        {
+          "id": "0/5",
+          "facing": "back",
+          "fovDeg": 27.2,
+          "main": false,
+          "frameRates": [10, 25, 30, 50, 60],
+          "stabilisationOff": false
+        },
+        {
+          "id": "0/6",
+          "facing": "back",
+          "fovDeg": 16.5,
+          "main": false,
+          "frameRates": [10, 25, 30],
+          "stabilisationOff": false
+        },
+        {
+          "id": "1",
+          "facing": "front",
+          "fovDeg": 72,
+          "main": true,
+          "frameRates": [10, 25, 30],
+          "stabilisationOff": true
+        },
+        {
+          "id": "2",
+          "facing": "front",
+          "fovDeg": 96,
+          "main": false,
+          "frameRates": [10, 25, 30],
+          "stabilisationOff": true
+        }
+      ],
+      "single": [
+        {
+          "id": "0",
+          "facing": "back",
+          "fovDeg": 70,
+          "main": true,
+          "frameRates": [10, 25, 30],
+          "stabilisationOff": true
+        },
+        {
+          "id": "1",
+          "facing": "front",
+          "fovDeg": 72,
+          "main": true,
+          "frameRates": [10, 25, 30],
+          "stabilisationOff": true
+        }
+      ],
+      "laptop": [
+        {
+          "id": "user",
+          "facing": "front",
+          "fovDeg": 64,
+          "main": true,
+          "frameRates": [10, 25, 30],
+          "stabilisationOff": true
+        }
+      ]
     },
     "recordings": [
       {
@@ -57,6 +156,11 @@
       "name": "idle-dark",
       "description": "Main screen over a dark scene.",
       "state": { "feed": "dark" }
+    },
+    {
+      "name": "idle-telephoto",
+      "description": "Main screen with the 3× telephoto: the feed shows its narrow view.",
+      "state": { "cameraSet": "flagship", "cameraChoice": { "id": "0/5", "name": "Telephoto 3×" } }
     },
     { "name": "recording", "description": "Recording, 01:24 in.", "state": { "recordingFor": 82 } },
     {
@@ -109,6 +213,11 @@
       "state": { "page": "status", "frameRate": 60, "frameRates": [10, 25, 30, 50] }
     },
     {
+      "name": "status-camera-unavailable",
+      "description": "Status page when the chosen camera isn't on this phone: pinned, with Change.",
+      "state": { "page": "status", "cameraChoice": { "id": "0/5", "name": "Telephoto 3×" } }
+    },
+    {
       "name": "status-gps-off",
       "description": "Status page with GPS turned off.",
       "state": { "page": "status", "gps": false }
@@ -128,6 +237,35 @@
       "name": "settings-auto-fallback",
       "description": "Automatic on a camera that can only do 30 (and 10 by dropping frames): it picks 30.",
       "state": { "page": "settings", "frameRates": [10, 30] }
+    },
+    {
+      "name": "settings-camera-manual",
+      "description": "Automatic camera off and the main camera chosen.",
+      "state": { "page": "settings", "cameraChoice": { "id": "0", "name": "Main" } }
+    },
+    {
+      "name": "settings-camera-front",
+      "description": "The front camera chosen: Automatic frame rate falls back to 25 fps, and a note says the preview isn't mirrored.",
+      "state": { "page": "settings", "cameraChoice": { "id": "1", "name": "Front" } }
+    },
+    {
+      "name": "settings-camera-flagship",
+      "description": "A phone with three back and two front cameras, the 3× telephoto chosen: named by zoom, with a caveat.",
+      "state": {
+        "page": "settings",
+        "cameraSet": "flagship",
+        "cameraChoice": { "id": "0/5", "name": "Telephoto 3×" }
+      }
+    },
+    {
+      "name": "settings-camera-unavailable",
+      "description": "A chosen telephoto this phone doesn't have: kept and outlined, and it records with the ultra-wide.",
+      "state": { "page": "settings", "cameraChoice": { "id": "0/5", "name": "Telephoto 3×" } }
+    },
+    {
+      "name": "settings-camera-laptop",
+      "description": "A laptop with one front camera: Automatic picks it.",
+      "state": { "page": "settings", "cameraSet": "laptop" }
     },
     {
       "name": "settings-gps-off",
@@ -218,6 +356,29 @@
       "actions": [
         { "at": 800, "event": "tap", "target": "open:settings" },
         { "at": 2400, "event": "tap", "target": "fps:50" },
+        { "at": 3600, "event": "tap", "target": "close" }
+      ],
+      "duration": 4800
+    },
+    {
+      "name": "camera",
+      "description": "Automatic camera off, the main and then the front camera picked (the frame rate follows), then Automatic on again.",
+      "state": { "page": "settings" },
+      "actions": [
+        { "at": 600, "event": "tap", "target": "toggle:autoCamera" },
+        { "at": 1600, "event": "tap", "target": "camera:0" },
+        { "at": 2800, "event": "tap", "target": "camera:1" },
+        { "at": 4200, "event": "tap", "target": "toggle:autoCamera" }
+      ],
+      "duration": 5400
+    },
+    {
+      "name": "fix-camera",
+      "description": "Change on the camera warning leads to settings, where another camera is picked.",
+      "state": { "page": "status", "cameraChoice": { "id": "0/5", "name": "Telephoto 3×" } },
+      "actions": [
+        { "at": 800, "event": "tap", "target": "open:settings" },
+        { "at": 2400, "event": "tap", "target": "camera:0" },
         { "at": 3600, "event": "tap", "target": "close" }
       ],
       "duration": 4800

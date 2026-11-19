@@ -8,6 +8,7 @@
 import { layout, type Viewport } from "../core/layout.ts";
 import { Stage } from "../core/stage.ts";
 import {
+  camera,
   handlesBack,
   pageOpen,
   update,
@@ -18,6 +19,7 @@ import {
   type PageId,
   type Toggle,
 } from "../core/state.ts";
+import { viewZoom } from "../core/cameras.ts";
 import { isFrameRate } from "../core/frame-rate.ts";
 import type { TapTarget } from "../scenarios/index.ts";
 import { T } from "../tokens/index.ts";
@@ -252,6 +254,9 @@ export class App {
       case "toggle":
         this.dispatch({ type: "toggleSetting", setting: arg as Toggle });
         break;
+      case "camera":
+        this.dispatch({ type: "pickCamera", id: arg });
+        break;
       case "fps": {
         const rate = Number(arg);
         if (isFrameRate(rate)) this.dispatch({ type: "pickFrameRate", rate });
@@ -355,7 +360,9 @@ export class App {
     const feed = this.#o.feeds.get(this.#feed);
     if (!feed) return;
     const cameraOn = this.#state.permissions.camera === "granted";
-    const rect = feedRect(feed, this.#viewport, now, this.#o.reducedMotion());
+    const used = camera(this.#state);
+    const zoom = used ? viewZoom(used, this.#state.measurements.cameras) : 1;
+    const rect = feedRect(feed, this.#viewport, now, this.#o.reducedMotion(), zoom);
     if (!this.#glass) {
       this.#screen.fallbackFrame(cameraOn ? { url: feed.url, rect } : null, this.#stage.backdrop);
       return;

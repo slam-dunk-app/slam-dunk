@@ -139,19 +139,22 @@ below it.
 ## Scenarios
 
 [`scenarios.json`](scenarios.json) defines the device (size and safe area), a
-fixed time and time zone, sample data (`fixtures`), and the scenarios:
+fixed time and time zone, sample data (`fixtures`: the measurements, other
+phones' cameras in `cameraSets`, the recordings), and the scenarios:
 
 - **Stills** set up a state, optionally run actions, and take a picture after
   `at` ms (default 2000, when everything has settled).
 - **Videos** set up a state and run timed actions for `duration` ms.
 
 A state names only what differs from the defaults (camera, motion and location
-allowed; IMU and GPS on, the IMU on the camera's clock; automatic frame rate,
-a camera that can do every rate, a 50 Hz grid; not recording; no page open;
+allowed; IMU and GPS on, the IMU on the camera's clock; a phone with an
+ultra-wide, a main and a front camera; automatic camera and frame rate, the
+ultra-wide able to do every rate, a 50 Hz grid; not recording; no page open;
 the sample recordings).
 Actions tap controls by name (`recordings`, `close`, `toggle:gps`,
-`fps:25`, `select:1`, …), go `back`, change `permissions`, change the rates
-the camera can do (`frameRates`), or fill the storage (`storageFull`). [`src/scenarios/index.ts`](src/scenarios/index.ts) has the
+`camera:0`, `fps:25`, `select:1`, …), go `back`, change `permissions`, change
+the rates the camera in use can do (`frameRates`), swap the phone's cameras
+for a set of `cameraSets` (`cameras`), or fill the storage (`storageFull`). [`src/scenarios/index.ts`](src/scenarios/index.ts) has the
 full list.
 
 ## Sources

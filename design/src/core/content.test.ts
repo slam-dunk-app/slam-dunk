@@ -65,7 +65,9 @@ describe("platform limits", () => {
   };
 
   it("warn when the lens keeps its stabilisation on", () => {
-    const s = measured({ camera: { ...state().measurements.camera, stabilisationOff: false } });
+    const s = measured({
+      cameras: state().measurements.cameras.map((c) => ({ ...c, stabilisationOff: false })),
+    });
     expect(rows(s)[0]).toMatchObject({ state: "warning", word: "Stabilised" });
     expect(issues(s)[0]).toMatchObject({ id: "camera", level: "warning", action: null });
   });
