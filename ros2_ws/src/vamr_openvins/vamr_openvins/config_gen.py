@@ -357,7 +357,16 @@ def generate_openvins_configs(
     # 4. Time offset (t_imu = t_camera + offset, as Kalibr's timeshift_cam_imu)
     time_offset_s, offset_src = _resolve_camera_field(cam, "time_offset_s")
     if time_offset_s is None:
-        time_offset_s = 0.0
+        # OpenVINS treats an image as taken at one instant. With a rolling shutter
+        # the rows are read over rolling_shutter_readout_s, so if the timestamp marks
+        # the start of the exposure of the first row, the middle row (the best single
+        # time for the whole image) is half a readout later. The rest of the offset
+        # (half the exposure time, clock offsets) is left to online calibration.
+        readout_s = cam.get("rolling_shutter_readout_s")
+        if cam.get("timestamp_refers_to") == "start_of_exposure" and readout_s:
+            time_offset_s = 0.5 * float(readout_s)
+        else:
+            time_offset_s = 0.0
     elif offset_src == "device":
         warnings.append("Using uncalibrated camera.device.time_offset_s.")
 
