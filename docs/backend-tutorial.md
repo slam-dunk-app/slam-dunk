@@ -58,7 +58,7 @@ lost at the start. To run several stacks on one host, give each a different
 
 saves the run in `<output-dir>/<dataset>_<date>/` (default `./runs/`):
 
-- `bag/`: the output topics (`/slam/pose`, `/slam/landmarks`, `/slam/path`)
+- `bag/`: the output topics (`/slam/pose`, `/slam/features`, `/slam/landmarks`)
   and `/recording/info` as an MCAP bag. Open it in Lichtblick or Foxglove, or
   read it with `rosbags` or `rosbag2_py` to compare trajectories.
 - `result.json`: whether OpenVINS processed the whole recording, e.g.

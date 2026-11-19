@@ -15,8 +15,9 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
 # Topics saved with record:=<dir>: the backend's output, plus the recording's
-# metadata so that a saved run says which recording it came from.
-RECORDED_TOPICS = ["/slam/pose", "/slam/landmarks", "/slam/path", "/recording/info"]
+# metadata so that a saved run says which recording it came from. (/slam/path
+# would only repeat /slam/pose, in ever larger messages.)
+RECORDED_TOPICS = ["/slam/pose", "/slam/features", "/slam/landmarks", "/recording/info"]
 
 
 
@@ -25,6 +26,7 @@ def generate_launch_description() -> LaunchDescription:
     rate = LaunchConfiguration("rate")
     loop = LaunchConfiguration("loop")
     foxglove_port = LaunchConfiguration("foxglove_port")
+    bridge = LaunchConfiguration("bridge")
     record = LaunchConfiguration("record")
     exit_at_end = LaunchConfiguration("exit_at_end")
 
@@ -81,6 +83,11 @@ def generate_launch_description() -> LaunchDescription:
                 description="WebSocket port for Foxglove/Lichtblick browser visualization.",
             ),
             DeclareLaunchArgument(
+                "bridge",
+                default_value="true",
+                description="Whether to serve the topics to Lichtblick/Foxglove (foxglove_bridge).",
+            ),
+            DeclareLaunchArgument(
                 "record",
                 default_value="",
                 description=(
@@ -102,6 +109,7 @@ def generate_launch_description() -> LaunchDescription:
                 name="foxglove_bridge",
                 output="screen",
                 parameters=[{"port": ParameterValue(foxglove_port, value_type=int)}],
+                condition=IfCondition(bridge),
             ),
             ExecuteProcess(
                 cmd=["ros2", "bag", "record", "-s", "mcap", "-o", [record, "/bag"], *RECORDED_TOPICS],

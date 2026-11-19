@@ -203,3 +203,27 @@ def test_configs_are_readable_by_opencv(tmp_path: Path) -> None:
     imu = imu_fs.getNode("imu0")
     assert imu.getNode("gyroscope_noise_density").real() == pytest.approx(0.002)
     assert imu.getNode("rostopic").string() == "/imu/data_raw"
+
+
+def test_loop_feats_become_features_and_landmarks() -> None:
+    from vamr_openvins.outputs import pack_landmarks, split_loop_feats
+
+    points = [(1.0, 2.0, 3.0), (4.0, 5.0, 6.0)]
+    # [0, 0, u, v, id]; the second feature has no measurement in this image.
+    channels = [[0, 0, 100.5, 200.25, 7], [0, 0, 0.0, 0.0, 8]]
+    ids, us, vs, landmarks = split_loop_feats(points, channels)
+    assert (ids, us, vs) == ([7], [100.5], [200.25])
+    assert landmarks == [(1.0, 2.0, 3.0, 7), (4.0, 5.0, 6.0, 8)]
+    data = pack_landmarks(landmarks)
+    assert len(data) == 32
+    assert np.frombuffer(data[12:16], "<u4")[0] == 7
+
+
+def test_camera_pose_from_loop_topics() -> None:
+    from vamr_openvins.outputs import camera_pose, pose_matrix
+
+    # IMU 1 m along x, turned 90 degrees about z; camera 0.1 m along the IMU's x.
+    t_world_imu = pose_matrix((1.0, 0.0, 0.0), (0.0, 0.0, np.sqrt(0.5), np.sqrt(0.5)))
+    t_imu_camera = pose_matrix((0.1, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+    t_world_camera = camera_pose(t_world_imu, t_imu_camera)
+    assert np.allclose(t_world_camera[:3, 3], (1.0, 0.1, 0.0))
