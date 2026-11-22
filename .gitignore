@@ -7,3 +7,9 @@ __pycache__/
 # Nix / direnv
 .direnv/
 result
+
+# Downloaded or converted sample datasets
+datasets/
+
+# macOS Finder metadata
+.DS_Store

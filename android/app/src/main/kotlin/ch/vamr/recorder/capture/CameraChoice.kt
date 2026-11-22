@@ -90,6 +90,7 @@ data class CameraChoice(
                     (k[3] - crop.top) * s - 0.5,
                 ).map(::round4)
             }
+            ?: pinholeIntrinsicsFallback(c, array)
         val distortion = c.get(CameraCharacteristics.LENS_DISTORTION)
             ?.takeIf { it.size == 5 && it.any { v -> v != 0f } }
             ?.let { d ->
@@ -100,6 +101,34 @@ data class CameraChoice(
                 )
             }
         return RecordingInfo.CameraParameters(intrinsics, distortion, imuCameraTransform())
+    }
+
+    /**
+     * Approximate pinhole intrinsics from focal length and physical sensor dimensions when the
+     * device omits [CameraCharacteristics.LENS_INTRINSIC_CALIBRATION] (common on non-Pixel phones).
+     */
+    private fun pinholeIntrinsicsFallback(
+        c: CameraCharacteristics,
+        array: Rect?,
+    ): List<Double>? {
+        val focalMm = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()
+            ?.takeIf { it > 0f } ?: return null
+        val physical = c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+            ?.takeIf { it.width > 0f && it.height > 0f } ?: return null
+        val pixels = c.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+            ?.takeIf { it.width > 0 && it.height > 0 }
+        val active = c.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: array
+        val crop = active?.let { centredCrop(it, size) }
+        val widthFraction = if (crop != null && pixels != null) crop.width().toDouble() / pixels.width else 1.0
+        val widthMm = physical.width * widthFraction
+        if (widthMm <= 0.0) return null
+        val fPx = size.width.toDouble() * focalMm / widthMm
+        return listOf(
+            fPx,
+            fPx,
+            (size.width - 1) / 2.0,
+            (size.height - 1) / 2.0,
+        ).map(::round4)
     }
 
     /**
