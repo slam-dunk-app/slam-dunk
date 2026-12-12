@@ -1,11 +1,14 @@
-// The library page: the runs the hub has, and adding a recording.
+// The library page: the recordings the hub has, with their runs, and adding
+// a recording.
 //
-// Adding a recording uploads its files (the folder, or the zip the recording
-// app shares) to the hub, which checks it, plays it through the backend and
-// prepares the file the viewer opens. A run added in this tab opens in the
-// viewer when it is ready.
+// Recordings come from a paired phone (see phone.ts) or are uploaded here (the
+// folder, or the zip the recording app shares). The hub checks each one.
+// Processing a recording plays it through the backend and prepares the file
+// the viewer opens: a run. A run started in this tab opens in the viewer when
+// it is ready.
 
-import { api, type RunInfo } from "./api";
+import { api, type RecordingInfo, type RunInfo } from "./api";
+import { startPhones } from "./phone";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -14,11 +17,12 @@ interface Upload {
   total: number;
 }
 
-/** Uploads in progress in this tab, by run id. */
+/** Uploads in progress in this tab, by recording id. */
 const uploads = new Map<string, Upload>();
-/** Runs added in this tab: open them once they're ready. */
-const added = new Set<string>();
-let runs: RunInfo[] = [];
+/** Runs started in this tab: open them once they're ready. */
+const started = new Set<string>();
+let recordings: RecordingInfo[] = [];
+let refreshSoon = () => {};
 
 export function startLibrary(openRun: (id: string) => void): void {
   $("start").hidden = false;
@@ -68,6 +72,7 @@ export function startLibrary(openRun: (id: string) => void): void {
     }
   });
 
+  startPhones(() => refreshSoon());
   refresh(openRun);
 }
 
@@ -88,12 +93,11 @@ async function add(name: string, files: UploadFile[]): Promise<void> {
   }
   let id: string | undefined;
   try {
-    const run = await api.create(name);
-    id = run.id;
+    const rec = await api.create(name);
+    id = rec.id;
     const upload: Upload = { sent: 0, total: files.reduce((n, f) => n + f.file.size, 0) };
     uploads.set(id, upload);
-    added.add(id);
-    runs = [run, ...runs];
+    recordings = [{ ...rec, runs: [] }, ...recordings];
     render();
     for (const f of files) {
       const before = upload.sent;
@@ -104,16 +108,17 @@ async function add(name: string, files: UploadFile[]): Promise<void> {
       upload.sent = before + f.file.size;
     }
     uploads.delete(id);
-    await api.start(id);
+    render();
+    await api.finish(id);
   } catch (err) {
     if (id) {
       uploads.delete(id);
-      await api.remove(id).catch(() => undefined);
-      runs = runs.filter((r) => r.id !== id);
+      await api.removeRecording(id).catch(() => undefined);
+      recordings = recordings.filter((r) => r.id !== id);
     }
     showError(`The upload failed. ${err instanceof Error ? err.message : ""}`);
   }
-  render();
+  refreshSoon();
 }
 
 /** All files under a dropped file or folder, with their paths. */
@@ -141,22 +146,35 @@ function showError(message: string): void {
 
 // ---------------------------------------------------------------- list
 
+let timer: ReturnType<typeof setTimeout> | undefined;
+const UNREACHABLE = "Can't reach the hub. Is it still running?";
+
 async function refresh(openRun: (id: string) => void): Promise<void> {
+  clearTimeout(timer);
+  refreshSoon = () => refresh(openRun);
   try {
-    runs = await api.list();
-    const ready = runs.find((r) => added.has(r.id) && r.status === "done");
+    recordings = await api.recordings();
+    const runs = recordings.flatMap((r) => r.runs);
+    const ready = runs.find((r) => started.has(r.id) && r.status === "done");
     if (ready) {
-      added.delete(ready.id);
+      started.delete(ready.id);
       openRun(ready.id);
       return;
     }
-    for (const r of runs) if (r.status === "failed") added.delete(r.id);
+    for (const r of runs) if (r.status === "failed") started.delete(r.id);
+    if ($("error").textContent === UNREACHABLE) $("error").hidden = true;
     render();
   } catch {
-    showError("Can't reach the hub. Is it still running?");
+    showError(UNREACHABLE);
   }
-  const busy = uploads.size > 0 || runs.some((r) => ["checking", "queued", "processing"].includes(r.status));
-  setTimeout(() => refresh(openRun), busy ? 1000 : 5000);
+  const busy =
+    uploads.size > 0 ||
+    recordings.some(
+      (r) =>
+        ["uploading", "receiving", "checking"].includes(r.status) ||
+        r.runs.some((run) => ["queued", "processing"].includes(run.status)),
+    );
+  timer = setTimeout(() => refresh(openRun), busy ? 1000 : 4000);
 }
 
 const PHASES: Record<string, string> = {
@@ -166,84 +184,144 @@ const PHASES: Record<string, string> = {
 };
 
 function render(): void {
-  const list = $("run-list");
-  $("empty").hidden = runs.length > 0;
-  list.replaceChildren(...runs.map(card));
+  $("empty").hidden = recordings.length > 0;
+  $("recording-list").replaceChildren(...recordings.map(recordingCard));
 }
 
-function card(run: RunInfo): HTMLElement {
+function recordingCard(rec: RecordingInfo): HTMLElement {
   const li = document.createElement("li");
-  li.className = `run run-${run.status}`;
-  const main = document.createElement(run.status === "done" ? "a" : "div");
-  main.className = "run-main";
-  if (main instanceof HTMLAnchorElement) main.href = `?run=${encodeURIComponent(run.id)}`;
+  li.className = `rec rec-${rec.status}`;
 
+  const head = document.createElement("div");
+  head.className = "rec-head";
+  const main = document.createElement("div");
+  main.className = "rec-main";
   const name = document.createElement("span");
-  name.className = "run-rec";
-  name.textContent = run.name;
+  name.className = "rec-name";
+  name.textContent = rec.name;
   const detail = document.createElement("span");
-  detail.className = "run-path";
+  detail.className = "rec-detail";
   detail.textContent = [
-    run.recording.device,
-    run.recording.duration_s ? `${Math.round(run.recording.duration_s)} s` : undefined,
-    new Date(run.created * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }),
+    rec.info.device ?? (rec.source.kind === "phone" ? rec.source.phone_name : undefined),
+    rec.info.duration_s ? `${Math.round(rec.info.duration_s)} s` : undefined,
+    new Date(rec.created * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }),
   ]
     .filter(Boolean)
     .join(" · ");
   main.append(name, detail);
 
   const state = document.createElement("div");
-  state.className = "run-state";
-  const upload = uploads.get(run.id);
-  if (run.status === "uploading" && upload) {
+  state.className = "rec-state";
+  const upload = uploads.get(rec.id);
+  if (rec.status === "uploading" && upload) {
     state.append(bar(upload.total ? upload.sent / upload.total : 0), text(`Uploading ${mb(upload.sent)} of ${mb(upload.total)}`));
-  } else if (run.status === "uploading" || run.status === "checking") {
+  } else if (rec.status === "receiving") {
+    const p = rec.progress ?? 0;
+    const from = rec.source.kind === "phone" ? rec.source.phone_name : "the phone";
+    state.append(bar(p), text(`Fetching from ${from} · ${Math.round(p * 100)}%`));
+  } else if (rec.status === "uploading" || rec.status === "checking") {
     state.append(text("Checking…"));
-  } else if (run.status === "queued") {
-    state.append(text("Waiting for the run before it"));
+  } else if (rec.status === "failed") {
+    state.append(error(rec.message ?? "Failed."));
+  }
+  if (state.childElementCount) main.append(state);
+
+  const actions = document.createElement("div");
+  actions.className = "rec-actions";
+  if (rec.status === "ready") {
+    const process = document.createElement("button");
+    process.className = "pill";
+    process.textContent = rec.runs.length ? "Process again" : "Process";
+    process.onclick = async () => {
+      process.disabled = true;
+      try {
+        const run = await api.process(rec.id);
+        started.add(run.id);
+      } catch (err) {
+        showError(`Couldn't start it. ${err instanceof Error ? err.message : ""}`);
+      }
+      refreshSoon();
+    };
+    actions.append(process);
+  }
+  actions.append(
+    deleteButton("Delete", async () => {
+      if (!confirm(`Delete “${rec.name}”? This removes the recording and its runs from this laptop.`)) return;
+      uploads.delete(rec.id);
+      recordings = recordings.filter((r) => r.id !== rec.id);
+      render();
+      await api.removeRecording(rec.id).catch(() => showError("Couldn't delete it."));
+    }),
+  );
+  head.append(main, actions);
+  li.append(head);
+
+  if (rec.runs.length) {
+    const runs = document.createElement("ul");
+    runs.className = "run-list";
+    runs.append(...rec.runs.map(runRow));
+    li.append(runs);
+  }
+  return li;
+}
+
+function runRow(run: RunInfo): HTMLElement {
+  const li = document.createElement("li");
+  li.className = `run run-${run.status}`;
+  const main = document.createElement(run.status === "done" ? "a" : "div");
+  main.className = "run-main";
+  if (main instanceof HTMLAnchorElement) main.href = `?run=${encodeURIComponent(run.id)}`;
+
+  const when = new Date(run.created * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
+  const label = document.createElement("span");
+  label.className = "run-label";
+  label.textContent = `Run · ${when}`;
+  main.append(label);
+
+  if (run.status === "queued") {
+    main.append(text("Waiting for the run before it"));
   } else if (run.status === "processing") {
     const p = run.progress;
-    state.append(bar(p ?? undefined), text(`${PHASES[run.phase ?? ""] ?? "Processing"}${p != null ? ` · ${Math.round(p * 100)}%` : "…"}`));
+    main.append(text(`${PHASES[run.phase ?? ""] ?? "Processing"}${p != null ? ` · ${Math.round(p * 100)}%` : "…"}`), bar(p ?? undefined));
   } else if (run.status === "done") {
     const s = run.stats;
-    state.append(
+    main.append(
       text(
-        [s.path_m != null ? `${s.path_m.toFixed(1)} m` : undefined, s.poses != null ? `${s.poses} poses` : undefined]
+        ["View", s.path_m != null ? `${s.path_m.toFixed(1)} m` : undefined, s.poses != null ? `${s.poses} poses` : undefined]
           .filter(Boolean)
           .join(" · "),
       ),
     );
   } else if (run.status === "failed") {
-    const msg = text(run.message ?? "Failed.");
-    msg.classList.add("run-error");
-    state.append(msg);
+    main.append(error(run.message ?? "Failed."));
   }
   if (run.status === "failed" && run.has_log) {
     const log = document.createElement("a");
-    log.href = `api/runs/${encodeURIComponent(run.id)}/log`;
+    log.href = api.logUrl(run.id);
     log.target = "_blank";
     log.textContent = "Log";
     log.className = "run-log";
-    state.append(log);
+    main.append(log);
   }
-  main.append(state);
 
-  const del = document.createElement("button");
-  del.className = "icon-button run-delete";
-  del.title = run.status === "processing" ? "Stop and delete" : "Delete";
-  del.setAttribute("aria-label", del.title);
-  del.innerHTML = `<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>`;
-  del.onclick = async () => {
-    if (!confirm(`Delete “${run.name}”? This removes the uploaded recording and the run.`)) return;
-    uploads.delete(run.id);
-    added.delete(run.id);
-    runs = runs.filter((r) => r.id !== run.id);
-    render();
-    await api.remove(run.id).catch(() => showError("Couldn't delete it."));
-  };
-
+  const del = deleteButton(run.status === "processing" ? "Stop and delete" : "Delete run", async () => {
+    if (!confirm("Delete this run? The recording stays.")) return;
+    started.delete(run.id);
+    await api.removeRun(run.id).catch(() => showError("Couldn't delete it."));
+    refreshSoon();
+  });
   li.append(main, del);
   return li;
+}
+
+function deleteButton(title: string, onclick: () => void): HTMLElement {
+  const del = document.createElement("button");
+  del.className = "icon-button delete";
+  del.title = title;
+  del.setAttribute("aria-label", title);
+  del.innerHTML = `<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>`;
+  del.onclick = onclick;
+  return del;
 }
 
 function bar(fraction?: number): HTMLElement {
@@ -258,8 +336,14 @@ function bar(fraction?: number): HTMLElement {
 
 function text(s: string): HTMLElement {
   const el = document.createElement("span");
-  el.className = "run-status";
+  el.className = "status-text";
   el.textContent = s;
+  return el;
+}
+
+function error(s: string): HTMLElement {
+  const el = text(s);
+  el.classList.add("error-text");
   return el;
 }
 

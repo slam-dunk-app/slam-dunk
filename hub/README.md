@@ -1,6 +1,7 @@
 # Hub
 
-A web app to process recordings with a SLAM backend and look at the results.
+A web app to collect recordings from the phone, process them with a SLAM
+backend and look at the results.
 
 ```sh
 ./scripts/hub.sh
@@ -9,23 +10,31 @@ A web app to process recordings with a SLAM backend and look at the results.
 builds the backend's Docker image (the first time takes a while), starts the
 hub and opens <http://localhost:8080>. Ctrl-C stops it.
 
-1. **Add a recording.** Drop the recording's folder (`recording.yaml` and
-   `bag/`) or the `.zip` the recording app shares onto the page, or choose
-   one. It is uploaded and checked at once; a file that isn't a recording is
-   refused with the reason.
-2. **It is processed.** The hub plays the recording through OpenVINS, as
+1. **Pair your phone** (once). Turn on the phone's hotspot and connect the
+   laptop to it, then scan the code on the page with the recording app
+   (Settings, *Pair with a laptop*).
+2. **Recordings come over by themselves.** Whenever the laptop is on the
+   paired phone's hotspot and the app is open, the hub fetches new
+   recordings and checks them. Older recordings, from before pairing, are
+   listed with a *Fetch* button. How it works:
+   [docs/phone-transfer.md](../docs/phone-transfer.md).
+
+   You can also drop a recording's folder (`recording.yaml` and `bag/`) or the
+   `.zip` the app shares onto the page.
+3. **Process a recording.** The hub plays it through OpenVINS, as
    `scripts/run_demo.sh --record` does, then makes the file the viewer opens.
-   Runs are processed one at a time, in real time: a 1 minute recording takes
-   a little over a minute.
-3. **It opens in the viewer** when it's ready, if you added it in that tab.
-   All runs stay in the list, where you can open them again or delete them.
+   That's a run: a recording can have several. Runs are processed one at a
+   time, in real time: a 1 minute recording takes a little over a minute.
+4. **View the run.** It opens in the viewer when it's ready, if you started it
+   in that tab. Recordings and runs stay in the list until you delete them.
 
 ## Settings
 
 | Variable | Default | |
 |---|---|---|
 | `VAMR_HUB_PORT` | `8080` | port on `localhost` |
-| `VAMR_HUB_LIBRARY` | `./library` | where runs are kept |
+| `VAMR_HUB_LIBRARY` | `./library` | where recordings and runs are kept |
+| `VAMR_HUB_NAME` | the computer's name | the name phones show for this laptop |
 | `VAMR_HUB_RATE` | `1.0` | playback speed for the backend; lower it if the computer can't keep up (the run then fails with a message saying so) |
 
 ## The viewer
@@ -61,7 +70,7 @@ For anything else, open the run's `output/bag/` in
 ## How it works
 
 ```
-browser ──upload──► hub (Python, in the backend's image)
+phone ──recordings──► hub (Python, in the backend's image) ◄──upload── browser
                      ├─ ros2 launch vamr_openvins demo.launch.py record:=… exit_at_end:=true
                      │     dataset player ─► OpenVINS wrapper ─► recorder
                      └─ viewer_file.py: recording + output ─► viewer/*.mcap
@@ -69,26 +78,33 @@ browser ◄─viewer.mcap── hub
 ```
 
 - `vamr_hub/` is the server, standard library only: `server.py` (HTTP and
-  the JSON API), `library.py` (runs on disk, uploads, the processing queue),
+  the JSON API), `library.py` (recordings and runs on disk, uploads, the
+  processing queue), `phones.py` (pairing, fetching from phones),
   `viewer_file.py` (the viewer's file).
 - `app/` is the web app: Vite, TypeScript and three.js, no UI framework.
-  `src/library.ts` is the list of runs and the upload; the rest is the
-  viewer. The viewer only reads the [backend interface](../docs/backend-interface.md)'s
+  `src/library.ts` is the list of recordings and runs and the upload,
+  `src/phone.ts` the phone card; the rest is the viewer. The viewer only reads the [backend interface](../docs/backend-interface.md)'s
   topics plus `/camera/image_raw/compressed`, from an MCAP file decoded in the
   browser with the official libraries (`@mcap/core`,
   `@foxglove/rosmsg2-serialization`). So it works with any backend that
   implements the interface.
 
-Each run is a directory in the library:
+The library:
 
 ```
-<id>/
-  run.json     status, recording summary, statistics
-  recording/   the uploaded recording
-  output/      the backend's output: bag/ (MCAP) and result.json
-  viewer/      the viewer's file: the output plus the images as JPEG
-  log.txt      the backend's log
+hub.json              the hub's id and the paired phones with their keys (owner-only)
+recordings/<id>/
+  recording.json      status, where it came from, the check's summary
+  data/               the recording (recording.yaml, bag/)
+runs/<id>/
+  run.json            status, statistics
+  output/             the backend's output: bag/ (MCAP) and result.json
+  viewer/             the viewer's file: the output plus the images as JPEG
+  log.txt             the backend's log
 ```
+
+Libraries from before recordings and runs were separate are converted when
+the hub starts.
 
 ### Working on the web app
 

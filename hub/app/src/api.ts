@@ -3,15 +3,14 @@
 
 export interface RunInfo {
   id: string;
-  name: string;
+  recording_id: string;
   created: number;
-  status: "uploading" | "checking" | "queued" | "processing" | "done" | "failed";
+  status: "queued" | "processing" | "done" | "failed";
   phase: "playing" | "finishing" | "preparing" | null;
   progress: number | null;
   message: string | null;
   /** Whether the backend's log exists (once processing has started). */
   has_log: boolean;
-  recording: { device?: string | null; duration_s?: number; images?: number; imu?: boolean; warnings?: string[] };
   stats: {
     images?: number;
     poses?: number;
@@ -19,6 +18,54 @@ export interface RunInfo {
     first_pose_s?: number | null;
     path_m?: number | null;
     start_end_m?: number | null;
+  };
+}
+
+export interface RecordingInfo {
+  id: string;
+  name: string;
+  created: number;
+  status: "uploading" | "receiving" | "checking" | "ready" | "failed";
+  progress: number | null;
+  message: string | null;
+  source: { kind: "upload" } | { kind: "phone"; phone_id: string; phone_name: string; phone_recording: string };
+  info: { device?: string | null; duration_s?: number; images?: number; imu?: boolean; warnings?: string[] };
+  /** Newest first. */
+  runs: RunInfo[];
+}
+
+export interface PhoneInfo {
+  id: string;
+  name: string;
+  paired: number;
+  last_seen: number | null;
+}
+
+/** What the hub knows about phones: see Phones in hub/vamr_hub/phones.py. */
+export interface PhonesInfo {
+  hub: { id: string; name: string };
+  /** The pairing code the QR code shows. */
+  code: string;
+  phones: PhoneInfo[];
+  status: {
+    state:
+      | "starting"
+      | "no-network-info"
+      | "offline"
+      | "searching"
+      | "incompatible"
+      | "not-paired"
+      | "connected"
+      | "interrupted"
+      | "error";
+    gateway?: string;
+    phone?: { id: string; name: string };
+    vpn?: boolean;
+    hotspot?: boolean;
+    message?: string;
+    transfer?: { recording_id: string; name: string; done: number; total: number };
+    /** The phone's recordings from before pairing, fetched only when asked. */
+    older?: { id: string; name: string | null; created: number | null; size: number | null }[];
   };
 }
 
@@ -33,21 +80,33 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
+const rec = (id: string) => `recordings/${encodeURIComponent(id)}`;
 const run = (id: string) => `runs/${encodeURIComponent(id)}`;
+const phone = (id: string) => `phones/${encodeURIComponent(id)}`;
 
 export const api = {
-  list: () => call<RunInfo[]>("GET", "runs"),
-  get: (id: string) => call<RunInfo>("GET", run(id)),
-  create: (name: string) => call<RunInfo>("POST", "runs", { name }),
-  start: (id: string) => call<RunInfo>("POST", `${run(id)}/start`),
-  remove: (id: string) => call<unknown>("DELETE", run(id)),
+  recordings: () => call<RecordingInfo[]>("GET", "recordings"),
+  recording: (id: string) => call<RecordingInfo>("GET", rec(id)),
+  create: (name: string) => call<RecordingInfo>("POST", "recordings", { name }),
+  finish: (id: string) => call<RecordingInfo>("POST", `${rec(id)}/finish`),
+  process: (id: string) => call<RunInfo>("POST", `${rec(id)}/runs`),
+  removeRecording: (id: string) => call<unknown>("DELETE", rec(id)),
+  run: (id: string) => call<RunInfo>("GET", run(id)),
+  removeRun: (id: string) => call<unknown>("DELETE", run(id)),
   viewerUrl: (id: string) => `api/${run(id)}/viewer.mcap`,
+  logUrl: (id: string) => `api/${run(id)}/log`,
+
+  phones: () => call<PhonesInfo>("GET", "phones"),
+  newCode: () => call<PhonesInfo>("POST", "phones/code"),
+  forget: (id: string) => call<PhonesInfo>("DELETE", phone(id)),
+  fetchOlder: (phoneId: string, recording: string) =>
+    call<PhonesInfo>("POST", `${phone(phoneId)}/fetch/${encodeURIComponent(recording)}`),
 
   /** Upload one file of a recording; XHR rather than fetch, for the progress. */
   upload(id: string, path: string, file: File, onProgress: (sent: number) => void): Promise<void> {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      const url = `api/${run(id)}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
+      const url = `api/${rec(id)}/files/${path.split("/").map(encodeURIComponent).join("/")}`;
       xhr.open("PUT", url);
       xhr.upload.onprogress = (e) => onProgress(e.loaded);
       xhr.onload = () => {

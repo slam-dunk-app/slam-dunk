@@ -1,5 +1,6 @@
-"""Tests for the hub's library: uploads, finding the recording, deleting."""
+"""Tests for the hub's library: uploads, finding the recording, runs, deleting."""
 
+import json
 import zipfile
 from pathlib import Path
 
@@ -21,9 +22,9 @@ BAG_METADATA = """rosbag2_bagfile_information:
 """
 
 
-def _upload(lib: Library, run_id: str, files: dict[str, bytes]) -> None:
+def _upload(lib: Library, rec_id: str, files: dict[str, bytes]) -> None:
     for name, data in files.items():
-        lib.upload_path(run_id, name).write_bytes(data)
+        lib.upload_path(rec_id, name).write_bytes(data)
 
 
 def _recording(prefix: str = "") -> dict[str, bytes]:
@@ -43,14 +44,14 @@ def lib(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Library:
 
 
 def test_folder_upload_is_found_one_level_down(lib: Library) -> None:
-    run = lib.create("my walk")
-    _upload(lib, run.id, _recording("2026-11-13_walk/"))
-    run = lib.start(run.id)
-    assert run.status == "queued", run.message
-    assert run.recording["duration_s"] == 2.5
-    assert run.recording["images"] == 50
-    assert (lib.dir(run.id) / "recording" / "recording.yaml").is_file()
-    assert not (lib.dir(run.id) / "upload").exists()
+    rec = lib.create("my walk")
+    _upload(lib, rec.id, _recording("2026-11-13_walk/"))
+    rec = lib.finish(rec.id)
+    assert rec.status == "ready", rec.message
+    assert rec.info["duration_s"] == 2.5
+    assert rec.info["images"] == 50
+    assert (lib.recording_dir(rec.id) / "data" / "recording.yaml").is_file()
+    assert not (lib.recording_dir(rec.id) / "upload").exists()
 
 
 def test_zip_upload_is_extracted(lib: Library, tmp_path: Path) -> None:
@@ -58,77 +59,160 @@ def test_zip_upload_is_extracted(lib: Library, tmp_path: Path) -> None:
     with zipfile.ZipFile(z, "w") as f:
         for name, data in _recording("walk/").items():
             f.writestr(name, data)
-    run = lib.create("walk")
-    lib.upload_path(run.id, "walk.zip").write_bytes(z.read_bytes())
-    run = lib.start(run.id)
-    assert run.status == "queued", run.message
+    rec = lib.create("walk")
+    lib.upload_path(rec.id, "walk.zip").write_bytes(z.read_bytes())
+    rec = lib.finish(rec.id)
+    assert rec.status == "ready", rec.message
 
 
 def test_something_else_is_refused_with_a_reason(lib: Library) -> None:
-    run = lib.create("photos")
-    _upload(lib, run.id, {"holiday/photo.jpg": b"..."})
-    run = lib.start(run.id)
-    assert run.status == "failed"
-    assert "recording.yaml" in (run.message or "")
+    rec = lib.create("photos")
+    _upload(lib, rec.id, {"holiday/photo.jpg": b"..."})
+    rec = lib.finish(rec.id)
+    assert rec.status == "failed"
+    assert "recording.yaml" in (rec.message or "")
 
 
 def test_recording_without_camera_images_is_refused(lib: Library) -> None:
-    run = lib.create("imu only")
+    rec = lib.create("imu only")
     files = _recording()
     files["bag/metadata.yaml"] = BAG_METADATA.replace("/camera/image_raw", "/other").encode()
-    _upload(lib, run.id, files)
-    run = lib.start(run.id)
-    assert run.status == "failed"
-    assert "camera images" in (run.message or "")
+    _upload(lib, rec.id, files)
+    rec = lib.finish(rec.id)
+    assert rec.status == "failed"
+    assert "camera images" in (rec.message or "")
 
 
-def test_upload_paths_cannot_leave_the_run(lib: Library) -> None:
-    run = lib.create("x")
+def test_upload_paths_cannot_leave_the_recording(lib: Library) -> None:
+    rec = lib.create("x")
     for bad in ["../escape", "a/../../escape", "", "/"]:
         with pytest.raises(ValueError):
-            lib.upload_path(run.id, bad)
-    assert lib.upload_path(run.id, "/a/./b").relative_to(lib.dir(run.id) / "upload") == Path("a/b")
+            lib.upload_path(rec.id, bad)
+    assert lib.upload_path(rec.id, "/a/./b").relative_to(lib.recording_dir(rec.id) / "upload") == Path("a/b")
 
 
 def test_zip_with_bad_names_is_refused(lib: Library, tmp_path: Path) -> None:
     z = tmp_path / "evil.zip"
     with zipfile.ZipFile(z, "w") as f:
         f.writestr("../evil.txt", b"x")
-    run = lib.create("evil")
-    lib.upload_path(run.id, "evil.zip").write_bytes(z.read_bytes())
-    run = lib.start(run.id)
-    assert run.status == "failed"
+    rec = lib.create("evil")
+    lib.upload_path(rec.id, "evil.zip").write_bytes(z.read_bytes())
+    rec = lib.finish(rec.id)
+    assert rec.status == "failed"
     assert not (tmp_path / "library" / "evil.txt").exists()
 
 
-def test_delete_removes_the_run(lib: Library) -> None:
-    run = lib.create("x")
-    lib.delete(run.id)
-    assert lib.list() == []
+def test_a_recording_is_checked_only_once(lib: Library) -> None:
+    rec = lib.create("x")
+    _upload(lib, rec.id, _recording())
+    assert lib.finish(rec.id).status == "ready"
+    with pytest.raises(PermissionError):
+        lib.finish(rec.id)
+    with pytest.raises(PermissionError):
+        lib.upload_path(rec.id, "late.txt")
+
+
+def test_only_ready_recordings_are_processed(lib: Library) -> None:
+    rec = lib.create("x")
+    with pytest.raises(PermissionError):
+        lib.process(rec.id)
+    _upload(lib, rec.id, _recording())
+    lib.finish(rec.id)
+    first = lib.process(rec.id)
+    second = lib.process(rec.id)
+    assert first.status == second.status == "queued"
+    [entry] = lib.overview()
+    assert {r["id"] for r in entry["runs"]} == {first.id, second.id}
+
+
+def test_deleting_a_recording_deletes_its_runs(lib: Library) -> None:
+    rec = lib.create("x")
+    _upload(lib, rec.id, _recording())
+    lib.finish(rec.id)
+    run = lib.process(rec.id)
+    lib.delete_recording(rec.id)
+    assert lib.overview() == []
     with pytest.raises(KeyError):
-        lib.get(run.id)
+        lib.run(run.id)
     with pytest.raises(KeyError):
-        lib.delete(run.id)
+        lib.delete_recording(rec.id)
+
+
+def test_deleting_a_run_keeps_the_recording(lib: Library) -> None:
+    rec = lib.create("x")
+    _upload(lib, rec.id, _recording())
+    lib.finish(rec.id)
+    lib.delete_run(lib.process(rec.id).id)
+    [entry] = lib.overview()
+    assert entry["status"] == "ready" and entry["runs"] == []
 
 
 def test_ids_are_checked(lib: Library) -> None:
     with pytest.raises(KeyError):
-        lib.dir("../../etc")
+        lib.recording_dir("../../etc")
+    with pytest.raises(KeyError):
+        lib.run_dir("../../etc")
 
 
-def test_interrupted_runs_are_marked_failed_on_restart(tmp_path: Path) -> None:
+def test_interrupted_work_is_marked_failed_on_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     lib = Library(tmp_path / "library")
-    run = lib.create("x")
-    lib._update(run.id, status="processing")
+    monkeypatch.setattr(lib._queue, "put", lambda run_id: None)
+    uploading = lib.create("x")
+    receiving = lib.create("y", {"kind": "phone", "phone_id": "p", "phone_recording": "r"})
+    ready = lib.create("z")
+    _upload(lib, ready.id, _recording())
+    lib.finish(ready.id)
+    run = lib.process(ready.id)
+    lib._update_run(run.id, status="processing")
     again = Library(tmp_path / "library")
-    assert again.get(run.id).status == "failed"
+    assert again.recording(uploading.id).status == "failed"
+    # A phone's recording continues when the phone is back.
+    assert again.recording(receiving.id).status == "receiving"
+    assert again.run(run.id).status == "failed"
 
 
-def test_a_run_starts_only_once(lib: Library) -> None:
-    run = lib.create("x")
-    _upload(lib, run.id, _recording())
-    assert lib.start(run.id).status == "queued"
-    with pytest.raises(PermissionError):
-        lib.start(run.id)
-    with pytest.raises(PermissionError):
-        lib.upload_path(run.id, "late.txt")
+def test_old_libraries_are_migrated(tmp_path: Path) -> None:
+    root = tmp_path / "library"
+    old = root / "20261120-101010-abcd"
+    (old / "recording" / "bag").mkdir(parents=True)
+    (old / "recording" / "recording.yaml").write_text(EXAMPLE)
+    (old / "viewer").mkdir()
+    (old / "viewer" / "x.mcap").write_bytes(b"v")
+    (old / "log.txt").write_text("log")
+    (old / "run.json").write_text(json.dumps({
+        "id": old.name, "name": "walk", "created": 1.0, "status": "done",
+        "recording": {"duration_s": 3.0}, "stats": {"poses": 5},
+    }))
+    failed = root / "20261120-101011-abcd"
+    failed.mkdir()
+    (failed / "run.json").write_text(json.dumps({
+        "id": failed.name, "name": "junk", "created": 2.0, "status": "failed", "message": "not a recording",
+    }))
+    lib = Library(root)
+    rec = lib.recording(old.name)
+    assert rec.status == "ready" and rec.info == {"duration_s": 3.0}
+    assert (lib.recording_dir(old.name) / "data" / "recording.yaml").is_file()
+    run = lib.run(old.name)
+    assert run.status == "done" and run.stats == {"poses": 5} and run.has_log
+    assert lib.viewer_file(old.name).read_bytes() == b"v"
+    assert lib.recording(failed.name).status == "failed"
+    assert lib.recording(failed.name).message == "not a recording"
+    assert not old.exists() and not failed.exists()
+
+
+def test_an_interrupted_migration_finishes_on_the_next_start(tmp_path: Path) -> None:
+    root = tmp_path / "library"
+    old = root / "20261120-101010-abcd"
+    (old / "recording").mkdir(parents=True)
+    (old / "recording" / "recording.yaml").write_text(EXAMPLE)
+    (old / "viewer").mkdir()
+    (old / "log.txt").write_text("log")
+    (old / "run.json").write_text(json.dumps({"id": old.name, "name": "walk", "created": 1.0, "status": "done"}))
+    # Stopped after moving the recording, before the run.
+    (root / "recordings" / old.name).mkdir(parents=True)
+    (old / "recording").rename(root / "recordings" / old.name / "data")
+    lib = Library(root)
+    assert lib.recording(old.name).status == "ready"
+    assert lib.run(old.name).status == "done" and lib.run(old.name).has_log
+    assert (lib.run_dir(old.name) / "viewer").is_dir()
+    assert not old.exists()

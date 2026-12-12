@@ -10,10 +10,40 @@
   <body>
     <div id="start" class="start">
       <div class="start-card">
-        <h1>Runs</h1>
-        <p class="lead">Add a recording from the recording app. The hub plays it through OpenVINS and opens the result here.</p>
+        <h1>Recordings</h1>
+        <p class="lead">Recordings from your phone come here. Process one to play it through OpenVINS and see the result.</p>
+
+        <section class="phone" id="phone">
+          <div class="phone-status">
+            <span class="dot" id="phone-dot"></span>
+            <div>
+              <div class="phone-title" id="phone-title">Looking for the phone…</div>
+              <div class="phone-hint" id="phone-hint" hidden></div>
+            </div>
+          </div>
+          <div class="phone-transfer" id="phone-transfer" hidden>
+            <div class="progress"><div id="phone-transfer-bar"></div></div>
+            <span id="phone-transfer-text"></span>
+          </div>
+          <div class="phone-pair" id="phone-pair" hidden>
+            <div class="phone-qr" id="phone-qr" role="img" aria-label="Pairing code"></div>
+            <ol class="phone-steps">
+              <li>Install VAMR Recorder on your Android phone.</li>
+              <li>Turn on the phone's hotspot and connect this laptop to it.</li>
+              <li>In the app, open Settings, tap <b>Pair with a laptop</b> and scan this code.</li>
+            </ol>
+            <button type="button" class="text-button" id="phone-pair-cancel" hidden>Cancel</button>
+          </div>
+          <ul class="phone-list" id="phone-list" hidden></ul>
+          <button type="button" class="text-button" id="phone-add" hidden>Pair another phone</button>
+          <div class="phone-older" id="phone-older" hidden>
+            <div class="phone-older-title" id="phone-older-title"></div>
+            <ul class="phone-list" id="phone-older-list"></ul>
+          </div>
+        </section>
+
         <label class="drop" id="drop">
-          <span class="drop-title">Drop a recording here</span>
+          <span class="drop-title">Or drop a recording here</span>
           <span class="drop-hint">the recording's folder, or the <code>.zip</code> the app shares</span>
           <span class="drop-choose">
             <button type="button" id="choose-zip">Choose a zip</button>
@@ -23,8 +53,8 @@
           <input type="file" id="file-folder" webkitdirectory hidden />
         </label>
         <p id="error" class="error" hidden></p>
-        <ul id="run-list" class="run-list"></ul>
-        <p id="empty" class="empty" hidden>No runs yet.</p>
+        <ul id="recording-list" class="recording-list"></ul>
+        <p id="empty" class="empty" hidden>No recordings yet.</p>
         <div id="loading" class="loading" hidden>
           <div class="progress"><div id="progress-bar"></div></div>
           <span id="loading-text"></span>

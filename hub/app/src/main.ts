@@ -47,9 +47,10 @@ async function openRun(id: string): Promise<void> {
   }
   $("start").hidden = false;
   $("drop").hidden = true;
-  $("run-list").hidden = true;
+  $("recording-list").hidden = true;
+  $("phone").hidden = true;
   try {
-    const info = await api.get(id);
+    const info = await api.recording((await api.run(id)).recording_id);
     document.title = `${info.name} · VAMR Hub`;
     document.querySelector(".start h1")!.textContent = info.name;
     document.querySelector<HTMLElement>(".start .lead")!.hidden = true;
