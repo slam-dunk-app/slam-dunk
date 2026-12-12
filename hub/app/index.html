@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VAMR Hub</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="start" class="start">
+      <div class="start-card">
+        <h1>Runs</h1>
+        <p class="lead">Add a recording from the recording app. The hub plays it through OpenVINS and opens the result here.</p>
+        <label class="drop" id="drop">
+          <span class="drop-title">Drop a recording here</span>
+          <span class="drop-hint">the recording's folder, or the <code>.zip</code> the app shares</span>
+          <span class="drop-choose">
+            <button type="button" id="choose-zip">Choose a zip</button>
+            <button type="button" id="choose-folder">Choose a folder</button>
+          </span>
+          <input type="file" id="file-zip" accept=".zip,application/zip" hidden />
+          <input type="file" id="file-folder" webkitdirectory hidden />
+        </label>
+        <p id="error" class="error" hidden></p>
+        <ul id="run-list" class="run-list"></ul>
+        <p id="empty" class="empty" hidden>No runs yet.</p>
+        <div id="loading" class="loading" hidden>
+          <div class="progress"><div id="progress-bar"></div></div>
+          <span id="loading-text"></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="app" class="app" hidden>
+      <header class="bar">
+        <button class="icon-button" id="back" title="All runs" aria-label="All runs">
+          <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
+        <div class="title">
+          <div id="run-name" class="run-name"></div>
+          <div id="run-detail" class="run-detail"></div>
+        </div>
+        <div class="segmented" id="layouts" role="tablist" aria-label="Layout">
+          <button data-layout="map" title="Map first (1)">Map</button>
+          <button data-layout="split" title="Side by side (2)">Split</button>
+          <button data-layout="camera" title="Camera first (3)">Camera</button>
+        </div>
+      </header>
+
+      <main class="stage" id="stage">
+        <section class="slot main" id="slot-main"></section>
+        <section class="slot pip" id="slot-pip"></section>
+
+        <div class="hud status-card" id="status">
+          <div class="status-line"><span class="dot"></span><span class="status-word"></span></div>
+          <div class="status-hint"></div>
+        </div>
+        <div class="hud stats" id="stats">
+          <div><span class="label">Travelled</span><span class="value" id="s-dist"></span></div>
+          <div><span class="label">Speed</span><span class="value" id="s-speed"></span></div>
+          <div><span class="label">Features</span><span class="value" id="s-feat"></span></div>
+          <div><span class="label">Map points</span><span class="value" id="s-map"></span></div>
+        </div>
+      </main>
+
+      <footer class="transport">
+        <button class="icon-button play" id="play" aria-label="Play">
+          <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+          <svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
+        </button>
+        <div class="time" id="time"></div>
+        <div class="timeline" id="timeline"></div>
+        <div class="segmented small" id="speeds" aria-label="Playback speed">
+          <button data-speed="0.25">¼×</button>
+          <button data-speed="0.5">½×</button>
+          <button data-speed="1">1×</button>
+          <button data-speed="2">2×</button>
+        </div>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

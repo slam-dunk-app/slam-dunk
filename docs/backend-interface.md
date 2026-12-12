@@ -1,6 +1,7 @@
 # Backend interface
 
-Draft. Nothing implements this yet.
+Draft. Implemented by the dataset player (`ros2_ws/src/vamr_player`) and the
+OpenVINS wrapper (`ros2_ws/src/vamr_openvins`); the hub's viewer reads it.
 
 A backend is a SLAM or VIO system (OpenVINS, for example) wrapped so that it
 fits into our system. This document defines what a backend receives and what it

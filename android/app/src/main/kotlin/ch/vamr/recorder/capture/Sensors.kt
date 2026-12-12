@@ -38,6 +38,10 @@ class Imu(private val manager: SensorManager, private val onSample: (ImuSample) 
     val raw: Boolean
         get() = gyro?.type == Sensor.TYPE_GYROSCOPE_UNCALIBRATED
 
+    /** True if both the gyroscope and the accelerometer come without bias correction. */
+    val allRaw: Boolean
+        get() = raw && accel?.type == Sensor.TYPE_ACCELEROMETER_UNCALIBRATED
+
     /** Nominal rate of the paired samples (the gyroscope's), in Hz. */
     val nominalRateHz: Double?
         get() = gyro?.minDelay?.takeIf { it > 0 }?.let { 1e6 / it }

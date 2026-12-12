@@ -34,6 +34,39 @@ committed, except the launcher icon's PNGs in `app/src/main/res/mipmap-*`
 | `src/render/gl/*.glsl` | the glass shaders, used unchanged | task `:app:copyShaders` (assets) |
 | `scenes/*.jpg`, `scenarios.json` | the scenario mode (debug builds) | task `:app:copyScenes` (assets) |
 
+## Releases
+
+Pushing a version tag builds a signed release and publishes it on GitHub as
+`vamr-recorder.apk` ([workflow](../.github/workflows/release-android.yml)):
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The tag sets the version: `versionName` 0.2.0, `versionCode` 200 (1.2.3 →
+10203), so each release installs as an update of the one before. Local builds
+are `0.0.0-dev`, and recordings name the version that made them. To install a
+release, download the APK on the phone and open it (allow installing from the
+browser when asked).
+
+Releases are signed with the project's release key; local builds with your
+own debug key. Android only updates an app with one signed by the same key, so
+switching between a release and a local build means uninstalling first. The
+recordings stay in `Documents/VAMR Recorder/`, but the reinstalled app no
+longer lists them (see [Known limits](#known-limits)).
+
+The workflow reads the key from two repository secrets:
+
+| Secret | Value |
+|---|---|
+| `VAMR_KEYSTORE_BASE64` | the PKCS12 keystore, base64-encoded (`base64 -w0 release.p12`) |
+| `VAMR_KEYSTORE_PASSWORD` | its password, also the password of its key `vamr-recorder` |
+
+To build a signed release locally, set `VAMR_KEYSTORE_FILE` and
+`VAMR_KEYSTORE_PASSWORD` and run `./gradlew assembleRelease
+-Pvamr.versionName=0.2.0`. Without them the release build is unsigned. If the
+key is lost, a new one works, but every phone has to uninstall once.
+
 ## Modules
 
 | Module | What | Mirrors in `design/` |
@@ -111,8 +144,8 @@ uv run check-dataset 2026-11-13_14-32-05
 
 ## Known limits
 
-- The ultra-wide is used only where the phone lets apps use it; otherwise the
-  main camera, named on the status page.
+- A lens hidden behind a logical camera is offered only where the phone lets
+  apps use it on its own.
 - Recordings from before a reinstall are still on the phone, but Android
   doesn't let the reinstalled app list them (they belong to the old install).
   The file manager still sees them.

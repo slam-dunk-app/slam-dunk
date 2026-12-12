@@ -220,6 +220,17 @@
   font: var(--font-feed-message-action);
 }
 
+/* A browser the app doesn't run in: only its message, nothing of the app around it. */
+.unsupported {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: linear-gradient(
+    var(--color-feed-unavailable-top),
+    var(--color-feed-unavailable-bottom)
+  );
+}
+
 /* ---------- Card: solid, never glass ---------- */
 
 .card {
@@ -242,6 +253,10 @@
 .card-text {
   flex: 1;
   min-width: 0;
+}
+
+.card .action {
+  flex-shrink: 0;
 }
 
 .screen .card-dismiss {
@@ -345,6 +360,44 @@
 
 .row-text b {
   font: var(--font-row-title);
+}
+
+/* Capability lines under a status row, in its text column. */
+.capabilities {
+  padding: 0 0 var(--space-page-capabilities-bottom)
+    calc(var(--size-row-icon-column) + var(--space-page-row-gap));
+}
+
+.capability {
+  display: flex;
+  align-items: center;
+  gap: var(--space-page-capability-gap);
+  min-height: var(--size-capability-height);
+  font: var(--font-detail);
+  color: var(--color-text-tertiary);
+}
+
+.capability-symbol {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.capability-yes .capability-symbol {
+  color: var(--color-healthy);
+}
+
+.capability-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.capability-yes .capability-name {
+  color: var(--color-text-secondary);
+}
+
+.capability-value {
+  white-space: nowrap;
 }
 
 .mark {
@@ -452,10 +505,126 @@
   );
 }
 
-.footnote {
-  margin: var(--space-page-footnote-top) 0 0;
+/* ---------- Camera and frame rate: the Automatic switch, the control, the lines below ---------- */
+
+.setting-group {
+  padding-bottom: var(--space-segmented-end);
+}
+
+.frame-rates {
+  --thumb: 0;
+  --thumb-visible: 1;
+  --enabled: 1;
+  position: relative;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  height: var(--size-segmented-height);
+  margin-top: var(--space-segmented-above);
+  padding: var(--size-segmented-inset);
+  border-radius: var(--radius-full);
+  background: var(--color-segmented-track);
+  /* Greyed out while Automatic is on: still shows the rate in use, takes no taps. */
+  opacity: calc(var(--opacity-disabled-row) + (1 - var(--opacity-disabled-row)) * var(--enabled));
+}
+
+.frame-rates-thumb {
+  position: absolute;
+  top: var(--size-segmented-inset);
+  bottom: var(--size-segmented-inset);
+  left: var(--size-segmented-inset);
+  width: calc((100% - 2 * var(--size-segmented-inset)) / 5);
+  border-radius: var(--radius-full);
+  background: var(--color-segmented-thumb);
+  opacity: var(--thumb-visible);
+  transform: translateX(calc(var(--thumb) * 100%));
+}
+
+.screen .frame-rate {
+  position: relative;
+  border-radius: var(--radius-full);
+  font: var(--font-segment);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+
+/* The camera list: the same control on its side, one camera per row, its pill ends round. */
+.cameras {
+  --thumb: 0;
+  --thumb-visible: 1;
+  --enabled: 1;
+  position: relative;
+  display: grid;
+  grid-auto-rows: var(--size-segmented-row);
+  margin-top: var(--space-segmented-above);
+  padding: var(--size-segmented-inset);
+  border-radius: calc(var(--size-segmented-row) / 2 + var(--size-segmented-inset));
+  background: var(--color-segmented-track);
+  opacity: calc(var(--opacity-disabled-row) + (1 - var(--opacity-disabled-row)) * var(--enabled));
+}
+
+.cameras-thumb {
+  position: absolute;
+  top: var(--size-segmented-inset);
+  left: var(--size-segmented-inset);
+  right: var(--size-segmented-inset);
+  height: var(--size-segmented-row);
+  border-radius: var(--radius-full);
+  background: var(--color-segmented-thumb);
+  opacity: var(--thumb-visible);
+  transform: translateY(calc(var(--thumb) * 100%));
+}
+
+.screen .camera-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-page-row-gap);
+  padding: 0 var(--space-button-padding-horizontal);
+  border-radius: var(--radius-full);
+  text-align: left;
+  color: var(--color-text);
+}
+
+.camera-option b {
+  font: var(--font-segment);
+}
+
+.camera-option small {
+  font: var(--font-detail);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.screen .option-in-use,
+.screen .option-in-use small {
+  color: var(--color-segmented-thumb-text);
+  text-shadow: none;
+}
+
+.screen .option-unavailable {
+  opacity: var(--opacity-unavailable-segment);
+}
+
+/* A chosen option that can't be used: outlined, at the unavailable dimness. */
+.screen .option-chosen {
+  box-shadow: inset 0 0 0 var(--size-segmented-outline) var(--color-segmented-outline);
+}
+
+.setting-note {
+  margin: var(--space-segmented-below) 0 0;
   font: var(--font-detail);
   color: var(--color-text-tertiary);
+}
+
+.setting-note-warning {
+  color: var(--color-warning);
+}
+
+.setting-note-warning + .setting-note {
+  margin-top: 0;
 }
 
 .list-header {
@@ -648,7 +817,7 @@
 }
 
 .page-actions {
-  margin-top: var(--space-page-footnote-top);
+  margin-top: var(--space-page-actions-top);
 }
 
 .steps {

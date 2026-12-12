@@ -8,6 +8,15 @@
  */
 
 import { issues, storageFull, TEXT } from "./content.ts";
+import {
+  cameraInUse,
+  cameraName,
+  usable,
+  type Camera,
+  type CameraCapabilities,
+  type CameraSetting,
+} from "./cameras.ts";
+import { rateInUse, type FrameRate, type FrameRateSetting, type MainsHz } from "./frame-rate.ts";
 
 /** "calibration" opens from the settings page, not from a drop of its own. */
 export type PageId = "status" | "recordings" | "settings" | "calibration";
@@ -27,19 +36,30 @@ export interface Permissions {
 }
 
 /**
- * What the user turned on. The camera is always recorded. `calibration` is the saved calibration
- * recordings carry, or null for the phone's own values. `boardSquareMm` is the board's square as
- * measured on the print, for calibrating the camera and the IMU.
+ * What the user turned on and chose. The camera is always recorded. `calibration` is the saved
+ * calibration recordings carry, or null for the phone's own values. `boardSquareMm` is the board's
+ * square as measured on the print, for calibrating the camera and the IMU.
  */
 export interface Settings {
+  /** What the user asked for; the camera in use may differ (see cameras.ts). */
+  readonly camera: CameraSetting;
   readonly imu: boolean;
   readonly gps: boolean;
+  /** What the user asked for; the rate in use may differ (see frame-rate.ts). */
+  readonly frameRate: FrameRateSetting;
   readonly calibration: string | null;
   readonly boardSquareMm: number;
 }
 
 /** The settings that are switches. */
-export type Setting = "imu" | "gps";
+export type Toggle = "autoCamera" | "autoFrameRate" | "imu" | "gps";
+
+export const toggleOn = (on: Settings, t: Toggle): boolean =>
+  t === "autoCamera"
+    ? on.camera === "auto"
+    : t === "autoFrameRate"
+      ? on.frameRate === "auto"
+      : on[t];
 
 /** A frame of a recording, used as its thumbnail: a crop of a feed image. */
 export interface Thumbnail {
@@ -53,6 +73,8 @@ export interface Thumbnail {
 
 export interface Recording {
   readonly id: string;
+  /** On the web: the zip has been downloaded at least once. Undefined in the native apps. */
+  readonly downloaded?: boolean;
   /** Wall-clock start, ms since the epoch. */
   readonly startedAt: number;
   readonly durationMs: number;
@@ -62,14 +84,16 @@ export interface Recording {
 
 /** What the sensors deliver, as measured. The status page shows these. */
 export interface Measurements {
-  readonly camera: {
-    /** Which lens records: "Ultra-wide" where the phone lets apps use it, else "Main". */
-    readonly lens: string;
+  /** Every camera of the device, as reported and checked (see cameras.ts). */
+  readonly cameras: readonly Camera[];
+  /**
+   * The camera in use, as measured; its capabilities are those of every camera unless a camera
+   * says otherwise (see `cameraCapabilities`).
+   */
+  readonly camera: CameraCapabilities & {
     readonly height: number;
+    /** Frames per second as measured. */
     readonly fps: number;
-    readonly focusLocked: boolean;
-    /** False if the phone can't turn the lens's optical stabilisation off. */
-    readonly stabilisationOff: boolean;
     /** What the phone itself reports about this lens. */
     readonly own: OwnValues;
   };
@@ -82,12 +106,25 @@ export interface Measurements {
     readonly available: boolean;
     readonly rateHz: number;
     readonly onCameraClock: boolean;
+    /** Uncalibrated (raw) sensors, not the platform's bias-corrected ones. */
+    readonly raw: boolean;
+    /** The values come rounded (browsers round them to 0.1). */
+    readonly rounded: boolean;
+    /** Each sample carries its own timestamp, or only when it arrived. */
+    readonly sampleTiming: "sample" | "arrival";
   };
   /** `accuracyM` is null until the first fix. */
   readonly gps: { readonly accuracyM: number | null; readonly intervalS: number };
   readonly freeBytes: number;
-  /** Bytes written per second of recording. */
+  /**
+   * The browser keeps the stored recordings until they're deleted (persistent storage). Always
+   * true in the native apps.
+   */
+  readonly storageKept: boolean;
+  /** Bytes written per second of recording, at the rate in use. */
   readonly dataRate: number;
+  /** The local power grid, guessed from the country. Never shown. */
+  readonly mainsHz: MainsHz;
 }
 
 /** What the phone itself reports about the lens that records; each part null if it reports none. */
@@ -194,6 +231,26 @@ export interface Card {
   readonly shownAt: number;
   /** Errors stay until dismissed; warnings go after a while. */
   readonly sticky: boolean;
+  /**
+   * A card with a button in place of the cross: "intro" is the web's first-time card (Got it),
+   * "download" offers the recording that just stopped (Download).
+   */
+  readonly kind?: "intro" | "download";
+  /** The recording a "download" card offers. */
+  readonly recordingId?: string;
+}
+
+/** What only the web version has. Null in the native apps. */
+export interface Web {
+  /** The first-time card was dismissed with Got it, in this browser. Remembered. */
+  readonly introDismissed: boolean;
+  /**
+   * What the user can do to get persistent storage: allow it when the browser asks (Firefox),
+   * install the page as an app (Chrome), or nothing.
+   */
+  readonly keepFix: "allow" | "install" | null;
+  /** Safari on a computer, or any browser on iPhone and iPad (all WebKit): not supported yet. */
+  readonly unsupported: "safari" | "webkit" | null;
 }
 
 export interface Page {
@@ -214,6 +271,8 @@ export interface ActiveRecording {
   readonly startedWall: number;
   /** Free storage when the recording started. It can never grow past this. */
   readonly startFree: number;
+  /** The camera it records with, kept until it stops whatever the settings or cameras do. */
+  readonly cameraId: string | null;
 }
 
 /** A recording deleted a moment ago, which can still be brought back. */
@@ -240,17 +299,28 @@ export interface AppState {
    */
   readonly deleted: Deleted | null;
   readonly nextId: number;
+  readonly web: Web | null;
 }
 
 export type AppEvent =
   /** Tap on a drop on the main screen, or on the close button it became. */
   | { readonly type: "tapDrop"; readonly drop: PageId }
   | { readonly type: "tapShutter" }
+  /** A fix that leads to another page: the open page gives way to it. */
+  | { readonly type: "openPage"; readonly page: PageId }
   /** The platform's back: Android back gesture or button, browser back, Escape. */
   | { readonly type: "back" }
   /** The fix on a pinned problem or on the camera message: Allow, Grant access, Retry. */
   | { readonly type: "requestAccess"; readonly sensor: Sensor }
-  | { readonly type: "toggleSetting"; readonly setting: Setting }
+  /** The fix for storage the browser may clear: Allow (its prompt) or Install. */
+  | { readonly type: "keepStorage" }
+  /** Download on a recording, or on the card after a recording stops (web). */
+  | { readonly type: "downloadRecording"; readonly id: string }
+  | { readonly type: "toggleSetting"; readonly setting: Toggle }
+  /** Tap on a camera of the camera list: a manual choice. */
+  | { readonly type: "pickCamera"; readonly id: string }
+  /** Tap on a rate of the frame rate control: a manual choice. */
+  | { readonly type: "pickFrameRate"; readonly rate: FrameRate }
   | { readonly type: "selectRecording"; readonly id: string }
   | { readonly type: "deleteRecording"; readonly id: string }
   /** Bring back the recording deleted last, while its undo card is up. */
@@ -279,6 +349,12 @@ export type AppEvent =
   | { readonly type: "dismissCard" }
   /** Something outside the app changed: permissions in system settings, the camera got busy. */
   | { readonly type: "permissionsChanged"; readonly permissions: Partial<Permissions> }
+  /** The camera's rates changed: a rate failed its check, the settings came from a backup. */
+  | { readonly type: "frameRatesChanged"; readonly frameRates: readonly FrameRate[] }
+  /** The device's cameras changed: the settings came from a backup made on another phone. */
+  | { readonly type: "camerasChanged"; readonly cameras: readonly Camera[] }
+  /** The app started in a country on another power grid. */
+  | { readonly type: "mainsChanged"; readonly mainsHz: MainsHz }
   | { readonly type: "storageFull" }
   /** The user left the app (home, another app, screen off): a recording stops. */
   | { readonly type: "appClosed" }
@@ -306,7 +382,34 @@ export interface Timing {
 export const pageOpen = (s: AppState): boolean => s.page?.phase === "open";
 
 export const canRecord = (s: AppState): boolean =>
-  s.permissions.camera === "granted" && (s.recording !== null || !storageFull(s.measurements));
+  !s.web?.unsupported &&
+  s.permissions.camera === "granted" &&
+  (s.recording !== null || (!storageFull(s.measurements) && cameraUsable(s)));
+
+/** The camera can do at least one of the frame rates. */
+export const cameraUsable = (s: AppState): boolean => {
+  const c = camera(s);
+  return c !== null && usable(c);
+};
+
+/**
+ * The camera that records now (see cameras.ts): during a recording the one it started with, else
+ * the one the setting and the cameras give. Null on a device without one.
+ */
+export function camera(s: AppState): Camera | null {
+  const id = s.recording?.cameraId;
+  const kept = id === undefined ? undefined : s.measurements.cameras.find((c) => c.id === id);
+  return kept ?? cameraInUse(s.settings.camera, s.measurements.cameras);
+}
+
+/** The capabilities of the camera in use: what all cameras have, with its own differences. */
+export const cameraCapabilities = (s: AppState): CameraCapabilities => ({
+  ...s.measurements.camera,
+  ...camera(s)?.capabilities,
+});
+
+/** The rates the camera in use can do. */
+export const cameraRates = (s: AppState): readonly FrameRate[] => camera(s)?.frameRates ?? [];
 
 /** The record button does something: it records, or ends a calibration. */
 export const shutterEnabled = (s: AppState): boolean => s.calibrating !== null || canRecord(s);
@@ -346,7 +449,30 @@ export const pageDrop = (id: PageId): Exclude<DropId, "shutter"> =>
 
 export function update(s: AppState, e: AppEvent, ctx: Context): AppState {
   const next = apply(s, e, ctx);
-  return next === s ? s : announce(s, next, ctx);
+  return next === s ? s : announce(s, retime(next), ctx);
+}
+
+/** The rate the camera records at now. */
+export const frameRate = (s: AppState): FrameRate | null =>
+  rateInUse(s.settings.frameRate, cameraRates(s), s.measurements.mainsHz);
+
+/**
+ * A new rate in use: the camera restarts with it and delivers that many frames, and the data
+ * written per second scales with them. Never during a recording, which keeps the rate it started
+ * with; a change found meanwhile takes effect when it stops.
+ */
+function retime(s: AppState): AppState {
+  const to = frameRate(s);
+  const m = s.measurements;
+  if (s.recording || to === null || to === m.camera.fps) return s;
+  return {
+    ...s,
+    measurements: {
+      ...m,
+      camera: { ...m.camera, fps: to },
+      dataRate: Math.round((m.dataRate * to) / m.camera.fps),
+    },
+  };
 }
 
 /**
@@ -355,13 +481,14 @@ export function update(s: AppState, e: AppEvent, ctx: Context): AppState {
  */
 function announce(before: AppState, after: AppState, ctx: Context): AppState {
   if (after.page || after.card?.sticky) return after;
-  // A problem that got worse (storage: low, then full) counts as new.
-  const key = (i: { id: string; level: Level }) => `${i.id}:${i.level}`;
+  // A problem that got worse (storage: low, then full) counts as new, and so does another
+  // problem of the same sensor (the camera: a manual rate, then a chosen camera that's gone).
+  const key = (i: { id: string; level: Level; title: string }) => `${i.id}:${i.level}:${i.title}`;
   const known = new Set(issues(before).map(key));
   const fresh = issues(after).find((i) => !known.has(key(i)) && i.card);
   // Errors stay until dismissed; warnings go on their own.
   return fresh?.card
-    ? withCard(after, fresh.level, fresh.card, ctx, fresh.level === "error")
+    ? withCard(after, fresh.level, fresh.card, ctx.now, fresh.level === "error")
     : after;
 }
 
@@ -379,6 +506,16 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
     case "back":
       return pageOpen(s) ? close(s, ctx) : stopCalibrating(s, ctx);
 
+    case "openPage":
+      // From one page straight to another: no stack, so closing it leads to the main screen.
+      if (s.recording || s.calibrating || s.page?.id === e.page) return s;
+      return {
+        ...forget(s),
+        calibrationResult: null,
+        card: null,
+        page: { id: e.page, phase: "open", since: ctx.now, selected: null },
+      };
+
     case "tapShutter":
       if (pageOpen(s)) return s;
       if (s.calibrating) return nextStage(s, s.calibrating, ctx);
@@ -392,8 +529,24 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
               startedAt: ctx.now,
               startedWall: ctx.wall,
               startFree: s.measurements.freeBytes,
+              cameraId: camera(s)?.id ?? null,
             },
           };
+
+    case "keepStorage":
+      // The mock is granted at once. The browser may say no, and then nothing changes.
+      return s.measurements.storageKept
+        ? s
+        : { ...s, measurements: { ...s.measurements, storageKept: true } };
+
+    case "downloadRecording": {
+      if (!s.recordings.some((r) => r.id === e.id)) return s;
+      return {
+        ...s,
+        recordings: s.recordings.map((r) => (r.id === e.id ? { ...r, downloaded: true } : r)),
+        card: s.card?.kind === "download" && s.card.recordingId === e.id ? null : s.card,
+      };
+    }
 
     case "requestAccess": {
       // The mock grants at once. The apps ask the system and report back with permissionsChanged.
@@ -401,8 +554,58 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       return { ...s, permissions: { ...s.permissions, [key]: "granted" } };
     }
 
-    case "toggleSetting":
-      return { ...s, settings: { ...s.settings, [e.setting]: !s.settings[e.setting] } };
+    case "toggleSetting": {
+      if (e.setting === "autoCamera") {
+        // Off keeps the camera in use, now as a manual choice, like the frame rate.
+        const used = camera(s);
+        const choice: CameraSetting =
+          s.settings.camera === "auto" && used
+            ? { id: used.id, name: cameraName(used, s.measurements.cameras) }
+            : "auto";
+        return { ...s, settings: { ...s.settings, camera: choice } };
+      }
+      if (e.setting !== "autoFrameRate") {
+        return { ...s, settings: { ...s.settings, [e.setting]: !s.settings[e.setting] } };
+      }
+      // Off keeps the rate in use, now as a manual choice, so nothing changes until one is picked.
+      const choice: FrameRateSetting =
+        s.settings.frameRate === "auto" ? (frameRate(s) ?? "auto") : "auto";
+      return { ...s, settings: { ...s.settings, frameRate: choice } };
+    }
+
+    case "pickCamera": {
+      // Only cameras that can record take taps, and only while automatic is off.
+      const all = s.measurements.cameras;
+      const picked = all.find((c) => c.id === e.id);
+      if (s.settings.camera === "auto" || !picked || !usable(picked)) return s;
+      const choice = { id: picked.id, name: cameraName(picked, all) };
+      if (s.settings.camera.id === choice.id && s.settings.camera.name === choice.name) return s;
+      return { ...s, settings: { ...s.settings, camera: choice } };
+    }
+
+    case "pickFrameRate":
+      // Only rates the camera can do take taps, and only while automatic is off.
+      if (s.settings.frameRate === "auto" || !cameraRates(s).includes(e.rate)) {
+        return s;
+      }
+      return s.settings.frameRate === e.rate
+        ? s
+        : { ...s, settings: { ...s.settings, frameRate: e.rate } };
+
+    case "frameRatesChanged": {
+      const used = camera(s);
+      if (!used) return s;
+      const cameras = s.measurements.cameras.map((c) =>
+        c.id === used.id ? { ...c, frameRates: e.frameRates } : c,
+      );
+      return { ...s, measurements: { ...s.measurements, cameras } };
+    }
+
+    case "camerasChanged":
+      return { ...s, measurements: { ...s.measurements, cameras: e.cameras } };
+
+    case "mainsChanged":
+      return { ...s, measurements: { ...s.measurements, mainsHz: e.mainsHz } };
 
     case "selectRecording": {
       if (s.page?.id !== "recordings") return s;
@@ -507,7 +710,13 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
     case "calibrationComputed":
       if (!s.calibrating?.computing) return s;
       if (!e.result) {
-        return withCard({ ...s, calibrating: null }, "warning", TEXT.calibrationFailed, ctx, false);
+        return withCard(
+          { ...s, calibrating: null },
+          "warning",
+          TEXT.calibrationFailed,
+          ctx.now,
+          false,
+        );
       }
       return {
         ...s,
@@ -536,10 +745,14 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
 
     case "importFailed":
       // A card is only seen on the main screen, so the page gives way to it.
-      return withCard(close(s, ctx), "warning", TEXT.importFailed, ctx, false);
+      return withCard(close(s, ctx), "warning", TEXT.importFailed, ctx.now, false);
 
     case "dismissCard":
-      return s.card ? { ...s, card: null } : s;
+      if (!s.card) return s;
+      // Got it on the first-time card is remembered; opening a page only puts it away for now.
+      return s.card.kind === "intro" && s.web
+        ? { ...s, card: null, web: { ...s.web, introDismissed: true } }
+        : { ...s, card: null };
 
     case "permissionsChanged": {
       const next: AppState = { ...s, permissions: { ...s.permissions, ...e.permissions } };
@@ -701,25 +914,43 @@ function stopRecording(
   const next: AppState = {
     ...s,
     recording: null,
-    recordings: [recording, ...s.recordings],
+    recordings: [s.web ? { ...recording, downloaded: false } : recording, ...s.recordings],
     measurements: { ...m, freeBytes: filledByOthers ? 0 : r.startFree - sizeBytes },
     nextId: s.nextId + 1,
   };
-  if (!reason) return next;
+  if (!reason) {
+    // The browser may clear it: offer the download at once (behaviour.md, "On the web").
+    return s.web && !m.storageKept
+      ? withCard(next, "warning", TEXT.downloadCard, ctx.now, false, {
+          kind: "download",
+          recordingId: recording.id,
+        })
+      : next;
+  }
   const saved = `${reason} ${Math.round(durationMs / 1000)} s saved.`;
-  return withCard(next, "error", saved, ctx, true);
+  return withCard(next, "error", saved, ctx.now, true);
+}
+
+/**
+ * The state the app starts in on the web: the first-time card until it was dismissed once. The
+ * native apps start without a card.
+ */
+export function started(s: AppState, now: number): AppState {
+  if (!s.web || s.web.introDismissed || s.web.unsupported) return s;
+  return withCard(s, "warning", TEXT.introCard, now, true, { kind: "intro" });
 }
 
 function withCard(
   s: AppState,
   level: Level,
   text: string,
-  ctx: Context,
+  now: number,
   sticky: boolean,
+  extra: Pick<Card, "kind" | "recordingId"> = {},
 ): AppState {
   return {
     ...s,
-    card: { id: s.nextId, level, text, shownAt: ctx.now, sticky },
+    card: { id: s.nextId, level, text, shownAt: now, sticky, ...extra },
     nextId: s.nextId + 1,
   };
 }

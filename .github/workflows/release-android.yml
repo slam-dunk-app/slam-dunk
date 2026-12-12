@@ -1,0 +1,79 @@
+# Builds the Android app when a version tag (v1.2.3) is pushed and publishes it as a GitHub
+# release, as vamr-recorder.apk. The README links to the latest one.
+#
+# Needs two repository secrets (see android/README.md, "Releases"):
+#   VAMR_KEYSTORE_BASE64    the release keystore (PKCS12), base64-encoded
+#   VAMR_KEYSTORE_PASSWORD  its password (also the key's)
+name: Release Android app
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # to create the release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      # Actions are pinned to commits: this job holds the release key.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # Minor and patch below 100, so versionCode (1.2.3 → 10203) always increases.
+          if ! [[ "$version" =~ ^[0-9]{1,3}\.[0-9]{1,2}\.[0-9]{1,2}$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not of the form v1.2.3 (minor and patch 0-99)"
+            exit 1
+          fi
+          echo "name=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Install the Android SDK packages
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" > /dev/null
+
+      - name: Write the keystore
+        env:
+          VAMR_KEYSTORE_BASE64: ${{ secrets.VAMR_KEYSTORE_BASE64 }}
+          VAMR_KEYSTORE_PASSWORD: ${{ secrets.VAMR_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$VAMR_KEYSTORE_BASE64" ] || [ -z "$VAMR_KEYSTORE_PASSWORD" ]; then
+            echo "::error::The signing secrets aren't set (see android/README.md, \"Releases\")"
+            exit 1
+          fi
+          echo "$VAMR_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.p12"
+
+      - name: Build
+        working-directory: android
+        env:
+          VAMR_KEYSTORE_FILE: ${{ runner.temp }}/release.p12
+          VAMR_KEYSTORE_PASSWORD: ${{ secrets.VAMR_KEYSTORE_PASSWORD }}
+        run: ./gradlew :app:assembleRelease -Pvamr.versionName=${{ steps.version.outputs.name }}
+
+      # Signed with the project's key, so it installs as an update of earlier releases.
+      - name: Check the signature
+        env:
+          CERTIFICATE_SHA256: 7a94e64a1451cf6d1f0dd19cd77b0ced5e0fb849cf37c2d4c5ac69ef9b3c204a
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk vamr-recorder.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs vamr-recorder.apk | tee signers.txt
+          if ! grep -q "certificate SHA-256 digest: $CERTIFICATE_SHA256" signers.txt; then
+            echo "::error::Not signed with the release key (certificate SHA-256 $CERTIFICATE_SHA256)"
+            exit 1
+          fi
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" vamr-recorder.apk --title "VAMR Recorder ${{ steps.version.outputs.name }}" --generate-notes

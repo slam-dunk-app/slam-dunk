@@ -118,7 +118,7 @@ private fun Facts(lines: List<String>, modifier: Modifier = Modifier) {
 private fun Pills(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     val page = Tokens.space.page
     Row(
-        Modifier.fillMaxWidth().padding(top = page.footnoteTop.dp, bottom = page.rowGap.dp),
+        Modifier.fillMaxWidth().padding(top = page.actionsTop.dp, bottom = page.rowGap.dp),
         horizontalArrangement = Arrangement.spacedBy(page.actionsGap.dp),
         content = content,
     )

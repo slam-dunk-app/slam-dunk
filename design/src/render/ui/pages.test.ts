@@ -35,22 +35,204 @@ describe("status page", () => {
   });
 });
 
+describe("status page, capabilities", () => {
+  it("lists them under their sensor row, with a symbol each", () => {
+    const el = render("status", { web: {}, profile: "chrome-android" });
+    const under = (row: string) =>
+      [...el.querySelectorAll(`[data-key="row-${row}"] + .capabilities .capability`)].map((c) => [
+        c.classList[1],
+        c.querySelector(".capability-name")?.textContent,
+      ]);
+    expect(under("camera")).toHaveLength(5);
+    expect(under("camera")[2]).toEqual(["capability-unknown", "Stabilisation off"]);
+    expect(under("imu")).toEqual([
+      ["capability-no", "Raw sensors"],
+      ["capability-yes", "Sample timing"],
+    ]);
+    expect(under("storage")).toEqual([["capability-yes", "Kept until downloaded"]]);
+    expect(under("gps")).toEqual([]);
+  });
+
+  it("offers the fix for storage the browser may clear", () => {
+    const el = render("status", { web: { keepFix: "install" }, profile: "firefox-android" });
+    expect(actions(el)).toEqual(["fix:persistence"]);
+    expect(el.querySelector('[data-action="fix:persistence"]')?.textContent).toBe("Install");
+  });
+});
+
+describe("recordings page, web", () => {
+  it("offers Download and Delete, and no folder", () => {
+    const el = render("recordings", { web: { notDownloaded: 1 }, selected: 0 });
+    expect(actions(el).filter((a) => !a?.startsWith("select:"))).toEqual([
+      "download:f0",
+      "delete:f0",
+    ]);
+    expect(el.querySelector(".recording small")?.textContent).toMatch(/· Not downloaded$/);
+  });
+});
+
+describe("status page, frame rate", () => {
+  it("offers settings as the fix for a manual rate the camera can't do", () => {
+    const el = render("status", { frameRate: 60, frameRates: [10, 25, 30, 50] });
+    expect(actions(el)).toEqual(["open:settings"]);
+    expect(el.querySelector('[data-action="open:settings"]')?.textContent).toBe("Change");
+  });
+});
+
 describe("settings page", () => {
   it("has one labelled switch per setting", () => {
     const el = render("settings", { gps: false });
     const switches = [...el.querySelectorAll<HTMLElement>('[role="switch"]')];
-    expect(switches.map((s) => s.getAttribute("aria-checked"))).toEqual(["true", "false"]);
-    for (const s of switches) {
-      const label = el.querySelector(`#${s.getAttribute("aria-labelledby") ?? ""}`);
-      expect(label?.textContent).toMatch(/^(IMU|GPS)/);
-    }
+    expect(switches.map((s) => s.getAttribute("aria-checked"))).toEqual([
+      "true",
+      "true",
+      "true",
+      "false",
+    ]);
+    const labels = switches.map(
+      (s) => el.querySelector(`#${s.getAttribute("aria-labelledby") ?? ""} b`)?.textContent,
+    );
+    // The camera first: the frame rates depend on it.
+    expect(labels).toEqual(["Automatic camera", "Automatic frame rate", "IMU", "GPS"]);
+  });
+
+  const group = (el: HTMLElement, key: "camera" | "frameRate") =>
+    el.querySelector<HTMLElement>(`[data-segmented="${key}"]`);
+  /** The rates as [figure, checked, tappable], and the lines below them. */
+  const rates = (el: HTMLElement) =>
+    [...(group(el, "frameRate")?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].map(
+      (b) => [b.textContent, b.getAttribute("aria-checked"), !b.disabled],
+    );
+  const lines = (el: HTMLElement) =>
+    [...(group(el, "frameRate")?.parentElement?.querySelectorAll(".setting-note") ?? [])].map(
+      (p) => p.textContent,
+    );
+
+  it("shows the rate automatic picked, greyed out", () => {
+    const el = render("settings");
+    expect(group(el, "frameRate")?.getAttribute("aria-disabled")).toBe("true");
+    expect(rates(el)).toEqual([
+      ["10", "false", false],
+      ["25", "false", false],
+      ["30", "false", false],
+      ["50", "true", false],
+      ["60", "false", false],
+    ]);
+    expect(lines(el)).toEqual(["About 1.4 GB per minute"]);
+  });
+
+  it("takes taps on the rates the camera can do once automatic is off", () => {
+    const el = render("settings", { frameRate: 25, frameRates: [10, 25, 30] });
+    expect(rates(el)).toEqual([
+      ["10", "false", true],
+      ["25", "true", true],
+      ["30", "false", true],
+      ["50", "false", false],
+      ["60", "false", false],
+    ]);
+    const tappable = [...el.querySelectorAll<HTMLButtonElement>('[data-action^="fps:"]')]
+      .filter((b) => !b.disabled)
+      .map((b) => b.dataset.action);
+    expect(tappable).toEqual(["fps:10", "fps:25", "fps:30"]);
+  });
+
+  it("outlines a chosen rate the camera can't do and says what it records at", () => {
+    const el = render("settings", { frameRate: 60, frameRates: [10, 25, 30, 50] });
+    const chosen = group(el, "frameRate")?.querySelector(".option-chosen");
+    expect(chosen?.textContent).toBe("60");
+    expect(chosen?.getAttribute("aria-label")).toBe(
+      "60 frames per second, chosen, not available on this camera",
+    );
+    expect(group(el, "frameRate")?.querySelector(".option-in-use")?.textContent).toBe("50");
+    expect(lines(el)).toEqual([
+      "60 fps isn't available on this camera. Recording at 50 fps.",
+      "About 1.4 GB per minute",
+    ]);
+  });
+});
+
+describe("settings page, camera", () => {
+  const group = (el: HTMLElement) => el.querySelector<HTMLElement>('[data-segmented="camera"]');
+  /** The cameras as [name, detail, checked, tappable]. */
+  const cameras = (el: HTMLElement) =>
+    [...(group(el)?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].map((b) => [
+      b.querySelector("b")?.textContent,
+      b.querySelector("small")?.textContent,
+      b.getAttribute("aria-checked"),
+      !b.disabled,
+    ]);
+  const note = (el: HTMLElement) =>
+    group(el)?.parentElement?.querySelector(".setting-note")?.textContent ?? null;
+
+  it("lists every camera, back before front, and greys them out while automatic is on", () => {
+    const el = render("settings");
+    expect(group(el)?.getAttribute("aria-disabled")).toBe("true");
+    expect(cameras(el)).toEqual([
+      ["Ultra-wide", "108° · up to 60 fps", "true", false],
+      ["Main", "72° · up to 60 fps", "false", false],
+      ["Front", "74° · up to 30 fps", "false", false],
+    ]);
+    expect(note(el)).toBeNull();
+  });
+
+  it("names a flagship's cameras by kind and zoom, and calls a telephoto narrow", () => {
+    const el = render("settings", { cameraSet: "flagship" });
+    expect(cameras(el).map(([name, detail]) => `${name}: ${detail}`)).toEqual([
+      "Ultra-wide: 112° · up to 60 fps",
+      "Main: 72° · up to 60 fps",
+      "Telephoto 3×: 27° · narrow view",
+      "Telephoto 5×: 17° · narrow view",
+      "Front ultra-wide: 96° · up to 30 fps",
+      "Front main: 72° · up to 30 fps",
+    ]);
+  });
+
+  it("takes taps on the cameras that can record once automatic is off", () => {
+    const el = render("settings", { cameraChoice: { id: "0", name: "Main" } });
+    expect(cameras(el).map(([name, , checked, tappable]) => [name, checked, tappable])).toEqual([
+      ["Ultra-wide", "false", true],
+      ["Main", "true", true],
+      ["Front", "false", true],
+    ]);
+  });
+
+  it("keeps a chosen camera that isn't on this device, outlined, and says what it records with", () => {
+    const el = render("settings", { cameraChoice: { id: "0/5", name: "Telephoto 3×" } });
+    const chosen = group(el)?.querySelector(".option-chosen");
+    expect(chosen?.querySelector("b")?.textContent).toBe("Telephoto 3×");
+    expect(chosen?.getAttribute("aria-label")).toBe(
+      "Telephoto 3×, Not on this device, chosen, not available",
+    );
+    expect(group(el)?.querySelector(".option-in-use b")?.textContent).toBe("Ultra-wide");
+    expect(note(el)).toBe("The telephoto 3× isn't on this device. Recording with the ultra-wide.");
+  });
+
+  it("shows a front camera without a note", () => {
+    const el = render("settings", { cameraChoice: { id: "1", name: "Front" } });
+    expect(note(el)).toBeNull();
+  });
+
+  it("shows the only camera as a row, with nothing to choose", () => {
+    const el = render("settings", { web: {}, profile: "laptop" });
+    expect(group(el)).toBeNull();
+    expect(el.querySelector('[data-switch="autoCamera"]')).toBeNull();
+    expect(el.querySelector(".rows > .row small")?.textContent).toBe("Front camera · the only one");
+  });
+
+  it("says where the cameras are without camera access", () => {
+    const el = render("settings", { camera: "denied" });
+    expect(group(el)).toBeNull();
+    expect(el.querySelector('[data-switch="autoCamera"]')).not.toBeNull();
+    expect(el.querySelector(".setting-note")?.textContent).toBe(
+      "The cameras show here once the app may use the camera.",
+    );
   });
 });
 
 describe("calibration", () => {
   it("is chosen on the settings page, with a trash on each saved one and the ways to more", () => {
     const el = render("settings");
-    const choices = [...el.querySelectorAll('[role="radio"]')];
+    const choices = [...el.querySelectorAll('.choice-button[role="radio"]')];
     expect(choices.map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
     expect(actions(el).filter((a) => a?.startsWith("ask-delete:"))).toEqual([
       "ask-delete:c0",

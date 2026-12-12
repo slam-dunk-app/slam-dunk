@@ -304,6 +304,12 @@ class GlassRenderer(private val assets: AssetManager, private val density: Float
         if (cameraFrames == 0) return
         st.updateTexImage()
         st.getTransformMatrix(transform)
+        // Mirrored by the system (a front camera before Android 13): flip it back, so the preview
+        // shows what is recorded. Flipping the output's x before the transform mirrors the image.
+        if (cameraMirrored) {
+            android.opengl.Matrix.multiplyMM(unmirrored, 0, transform, 0, FLIP_X, 0)
+            unmirrored.copyInto(transform)
+        }
         // The transform includes the sensor's rotation; a quarter turn swaps width and height.
         val (bw, bh) = cameraSize
         if (bw == 0) return
@@ -330,10 +336,18 @@ class GlassRenderer(private val assets: AssetManager, private val density: Float
         feedReady = true
     }
 
-    /** The camera's buffer size (as configured, before rotation). */
-    fun setCameraSize(width: Int, height: Int) {
+    /**
+     * The camera's buffer size (as configured, before rotation), and whether the system mirrors its
+     * preview, which the renderer then undoes.
+     */
+    fun setCameraSize(width: Int, height: Int, mirrored: Boolean = false) {
         cameraSize = width to height
+        cameraMirrored = mirrored
     }
+
+    @Volatile
+    private var cameraMirrored = false
+    private val unmirrored = FloatArray(16)
 
     /** Where the feed lies on screen, scaled to cover it, or with [wholeFeed] to fit it: x, y, width, height in dp. */
     private fun coverRect(w: Float, h: Float): FloatArray {
@@ -466,6 +480,9 @@ class GlassRenderer(private val assets: AssetManager, private val density: Float
 
     private companion object {
         const val TAG = "GlassRenderer"
+
+        /** x → 1 − x on the coordinates the camera transform takes (column-major). */
+        val FLIP_X = floatArrayOf(-1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 1f, 0f, 0f, 1f)
         const val MAX_DROPS = 8
 
         /** The frost blur runs at a quarter, the backdrop blur at an eighth of the screen resolution. */
