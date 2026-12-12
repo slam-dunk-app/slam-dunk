@@ -45,7 +45,18 @@ class Scenarios(text: String) {
          * version, `web`, play as this app on that device.)
          */
         val profile: String? = null,
+        /** Paired laptops, oldest pairing first. */
+        val laptops: List<LaptopSpec> = emptyList(),
+        val localNetwork: Access = Access.GRANTED,
+        /** A fixture recording (by index) being sent to a laptop (by index). */
+        val sending: SendingSpec? = null,
+        /** For each fixture recording (by index), the laptops (by index) that have it. */
+        val onLaptops: List<List<Int>> = emptyList(),
     )
+
+    data class LaptopSpec(val name: String, val connected: Boolean = false, val lastSeenMinutesAgo: Double? = null)
+
+    data class SendingSpec(val recording: Int, val laptop: Int, val fraction: Double)
 
     sealed interface Action {
         val at: Double
@@ -62,6 +73,12 @@ class Scenarios(text: String) {
 
         /** The device's cameras become a set of `fixtures.cameraSets` (a backup from another phone). */
         data class Cameras(override val at: Double, val cameras: List<DeviceCamera>) : Action
+
+        /** The feed shows a laptop's pairing code (see [codeLaptop]). */
+        data class Code(override val at: Double, val laptop: String) : Action
+
+        /** A laptop (by name) reaches the phone: it is connected. */
+        data class Connect(override val at: Double, val laptop: String) : Action
     }
 
     data class Scenario(
@@ -147,12 +164,19 @@ class Scenarios(text: String) {
                 Recording(
                     "f$index", started, Math.round(durationS * 1000), Math.round(durationS * m.dataRate),
                     "scene:${t.str("feed")}:${t.num("x")}:${t.num("y")}:${t.num("zoom")}",
+                    spec.onLaptops.getOrNull(index).orEmpty().map(::laptopId),
                 )
             }
         }
         val selected = spec.selected?.let { recordings.getOrNull(it)?.id }
+        val laptops = spec.laptops.mapIndexed { i, l ->
+            Laptop(laptopId(i), l.name, l.connected, l.lastSeenMinutesAgo?.let { nowMs - Math.round(it * 60_000) })
+        }
+        val sending = spec.sending?.let { sp ->
+            recordings.getOrNull(sp.recording)?.let { Sending(it.id, laptopId(sp.laptop), sp.fraction) }
+        }
         return AppState(
-            permissions = Permissions(spec.camera, spec.motion, spec.location),
+            permissions = Permissions(spec.camera, spec.motion, spec.location, spec.localNetwork),
             settings = Settings(spec.imu, spec.gps, spec.frameRate, spec.cameraChoice),
             measurements = m,
             recordings = recordings,
@@ -165,8 +189,14 @@ class Scenarios(text: String) {
                 )
             },
             page = spec.page?.let { Page(it, Page.Phase.OPEN, now - SETTLE, selected) },
+            laptops = laptops,
+            sending = sending,
         )
     }
+
+    /** The laptop a "code" action shows: a paired one by name keeps its id. */
+    fun codeLaptop(state: AppState, name: String): LaptopCode =
+        state.laptops.firstOrNull { it.name == name }?.let { LaptopCode(it.id, it.name) } ?: LaptopCode("code-$name", name)
 
     /** The fixture's measurements with a profile's differences. */
     private fun withProfile(name: String?): Measurements {
@@ -209,6 +239,13 @@ class Scenarios(text: String) {
             frameRates = s["frameRates"]?.let { s.rates("frameRates") },
             mainsHz = s["mainsHz"]?.jsonPrimitive?.int,
             profile = s["profile"]?.jsonPrimitive?.content?.also { require(it in profiles) { "scenarios.json: no profile $it" } },
+            laptops = s["laptops"]?.jsonArray.orEmpty().map { l ->
+                val lo = l.jsonObject
+                LaptopSpec(lo.str("name"), lo["connected"]?.jsonPrimitive?.boolean ?: false, lo.nullableNum("lastSeenMinutesAgo"))
+            },
+            localNetwork = enum("localNetwork", Access.entries.toTypedArray()) ?: Access.GRANTED,
+            sending = s["sending"]?.jsonObject?.let { SendingSpec(it.num("recording").toInt(), it.num("laptop").toInt(), it.num("fraction")) },
+            onLaptops = s["onLaptops"]?.jsonArray.orEmpty().map { list -> list.jsonArray.map { it.jsonPrimitive.int } },
         )
         val actions = o["actions"]?.jsonArray.orEmpty().map { a ->
             val ao = a.jsonObject
@@ -219,6 +256,8 @@ class Scenarios(text: String) {
                 "storageFull" -> Action.StorageFull(at)
                 "frameRates" -> Action.FrameRates(at, ao.rates("set"))
                 "cameras" -> Action.Cameras(at, cameraSet(ao.str("set"), o.str("name")))
+                "code" -> Action.Code(at, ao.str("laptop"))
+                "connect" -> Action.Connect(at, ao.str("laptop"))
                 "permissions" -> {
                     val set = ao.obj("set")
                     fun <E : Enum<E>> e(key: String, values: Array<E>): E? = set[key]?.jsonPrimitive?.content?.let { v -> values.first { it.name.equals(v, ignoreCase = true) } }
@@ -239,6 +278,9 @@ class Scenarios(text: String) {
     }
 
     companion object {
+        /** The id of a scenario's laptop: its pairing code's hub id would be random. */
+        fun laptopId(index: Int) = "laptop$index"
+
         /** How long a still waits for everything to settle by default, in ms. */
         const val SETTLE = 2000.0
         const val DEFAULT_FEED = "bright"

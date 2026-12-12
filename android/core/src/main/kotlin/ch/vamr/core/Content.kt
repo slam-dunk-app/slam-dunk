@@ -249,6 +249,22 @@ object Text {
     const val CLOSE = "Close"
     const val START_RECORDING = "Start recording"
     const val STOP_RECORDING = "Stop recording"
+    const val PAIR = "Pair"
+    const val ALLOW = "Allow"
+    const val REMOVE = "Remove"
+    const val LAPTOPS_GROUP = "Laptops"
+    const val LOCAL_NETWORK_CARD = "Local network not allowed – laptops can't fetch recordings"
+    val localNetworkPin = SettingText("Local network not allowed", "Laptops can't fetch recordings.")
+    val noLaptop = SettingText("No laptop yet", "Point the camera at the code on the hub's page.")
+
+    /** The pairing card's text. */
+    fun pairText(laptop: String) = "Pair with $laptop?"
+    fun pairedText(laptop: String) = "Paired with $laptop"
+    fun waitingText(laptop: String) = "Waiting for $laptop…"
+    fun hotspotText(laptop: String) = "Connect $laptop to this phone's hotspot"
+
+    /** The notification while a laptop fetches a recording in the background. */
+    fun sendingNotification(laptop: String, fraction: Double) = "Sending to $laptop · ${jsRound(fraction * 100)} %"
     val status = mapOf(
         Overall.OK to "Status: all fine",
         Overall.WARNING to "Status: recording degraded",
@@ -408,4 +424,36 @@ fun formatWhen(whenMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefault())
     if (days == 1L) return "Yesterday, $time"
     val year = if (d.year == now.year) "" else " ${d.year}"
     return "${d.dayOfMonth} ${MONTHS[d.monthValue - 1]}$year, $time"
+}
+
+/** A paired laptop's row in settings: "Connected", "Last seen 14:32", … */
+fun laptopDetail(s: AppState, l: Laptop, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    if (s.sending?.laptopId == l.id) return "Sending"
+    if (l.connected) return "Connected"
+    val seen = l.lastSeen ?: return "Not connected yet"
+    val d = ZonedDateTime.ofInstant(Instant.ofEpochMilli(seen), zone)
+    val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zone) == d.toLocalDate()
+    return if (today) {
+        "Last seen ${pad(d.hour.toLong())}:${pad(d.minute.toLong())}"
+    } else {
+        "Last seen ${d.dayOfMonth} ${MONTHS[d.monthValue - 1]}"
+    }
+}
+
+/**
+ * Where a recording is, at the end of its detail: "Sending to charge · 45 %" while a laptop
+ * fetches it, "On charge" or "On 2 laptops" once fetched; null otherwise.
+ */
+fun recordingPlace(s: AppState, r: Recording): String? {
+    fun name(id: String) = s.laptops.firstOrNull { it.id == id }?.name
+    val sending = s.sending
+    if (sending?.recordingId == r.id) {
+        name(sending.laptopId)?.let { return "Sending to $it · ${jsRound(sending.fraction * 100)} %" }
+    }
+    val on = r.onLaptops.mapNotNull(::name)
+    return when (on.size) {
+        0 -> null
+        1 -> "On ${on[0]}"
+        else -> "On ${on.size} laptops"
+    }
 }

@@ -541,4 +541,142 @@ class StateTest {
         assertEquals("0", s.camera()?.id)
         assertEquals(Overall.WARNING, overall(s))
     }
+
+    // Laptops (behaviour.md, "Laptops")
+
+    private val reoffer = Tokens.motion.pairing.reofferAfter
+    private val charge = LaptopCode("hub1", "charge")
+    private val seen = Event.CodeSeen(charge)
+
+    @Test
+    fun `a pairing code in the feed offers to pair, without turning the status dot`() {
+        val s = run(state(), 0 to seen)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+        assertEquals("Pair with charge?", s.card?.text)
+        assertEquals(charge, s.card?.laptop)
+        assertEquals(Overall.OK, overall(s))
+    }
+
+    @Test
+    fun `a pairing code isn't offered while recording or with a page open`() {
+        assertNull(run(state(Scenarios.StateSpec(recordingFor = 5.0)), 0 to seen).card)
+        assertNull(run(state(Scenarios.StateSpec(page = PageId.SETTINGS)), 0 to seen).card)
+    }
+
+    @Test
+    fun `the card stays while its code is in view, and goes once it isn't`() {
+        val auto = Tokens.motion.card.autoDismiss
+        var s = run(state(), *Array(12) { (it * 500) to seen })
+        assertTrue(5500 > auto)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+        s = run(s, (5500 + auto) to Event.Tick)
+        assertNull(s.card)
+    }
+
+    @Test
+    fun `a code that stays in view is offered once, again after it was gone a while`() {
+        var s = run(state(), 0 to seen, 100 to Event.DismissCard)
+        s = run(s, 300 to seen, 600 to seen)
+        assertNull(s.card)
+        s = run(s, 600 + reoffer to seen)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+    }
+
+    private fun reaches(at: Number) = at to Event.LaptopsChanged(listOf(Laptop("hub1", "charge", connected = true, lastSeen = 1)))
+
+    @Test
+    fun `Pair waits for the laptop, paired once it reaches the phone`() {
+        var s = run(state(), 0 to seen, 500 to Event.Pair)
+        assertEquals(listOf(Laptop("hub1", "charge")), s.laptops)
+        assertEquals(Card.Kind.WAITING, s.card?.kind)
+        assertEquals("Waiting for charge…", s.card?.text)
+        // The code still in view isn't offered again, and the card doesn't go by itself.
+        s = run(s, 1000 to seen, (500 + Tokens.motion.card.autoDismiss + 100) to seen)
+        assertEquals(Card.Kind.WAITING, s.card?.kind)
+        s = run(s, reaches(6000))
+        assertEquals(Card.Kind.PAIRED, s.card?.kind)
+        assertEquals("Paired with charge", s.card?.text)
+        assertEquals(Overall.OK, overall(s))
+    }
+
+    @Test
+    fun `a laptop that doesn't reach the phone - connect it to the hotspot, paired when it does`() {
+        val within = Tokens.motion.pairing.confirmWithin
+        var s = run(state(), 0 to seen, 500 to Event.Pair, (500 + within) to Event.Tick)
+        assertEquals(Card.Kind.HOTSPOT, s.card?.kind)
+        assertEquals("Connect charge to this phone's hotspot", s.card?.text)
+        assertTrue(s.card?.sticky == true)
+        s = run(s, (600 + 3 * within) to Event.Tick)
+        assertEquals(Card.Kind.HOTSPOT, s.card?.kind)
+        s = run(s, reaches(700 + 3 * within))
+        assertEquals(Card.Kind.PAIRED, s.card?.kind)
+    }
+
+    @Test
+    fun `a connected laptop's code isn't offered again`() {
+        var s = run(state(), 0 to seen, 500 to Event.Pair, reaches(600))
+        s = run(s, 600 + 2 * reoffer to Event.DismissCard, 700 + 3 * reoffer to seen)
+        assertNull(s.card)
+    }
+
+    @Test
+    fun `a paired laptop that isn't connected can be paired again`() {
+        val s = run(
+            state(Scenarios.StateSpec(laptops = listOf(Scenarios.LaptopSpec("charge")))),
+            0 to Event.CodeSeen(LaptopCode("laptop0", "charge")),
+            500 to Event.Pair,
+        )
+        assertEquals(1, s.laptops.size)
+        // A new key: not seen with it yet.
+        assertNull(s.laptops[0].lastSeen)
+        assertEquals(Card.Kind.WAITING, s.card?.kind)
+    }
+
+    @Test
+    fun `without local network access, pairing asks for it, then waits for the laptop`() {
+        var s = run(state(Scenarios.StateSpec(localNetwork = Access.DENIED)), 0 to seen, 500 to Event.Pair)
+        assertEquals(1, s.laptops.size)
+        assertEquals(Card.Kind.LOCAL_NETWORK, s.card?.kind)
+        assertEquals(Overall.OK, overall(s))
+        s = run(s, 800 to Event.AllowLocalNetwork)
+        assertEquals(Access.GRANTED, s.permissions.localNetwork)
+        assertEquals(Card.Kind.WAITING, s.card?.kind)
+        assertEquals(charge, s.card?.laptop)
+    }
+
+    @Test
+    fun `the app reports access allowed - the pairing goes on the same way`() {
+        var s = run(state(Scenarios.StateSpec(localNetwork = Access.DENIED)), 0 to seen, 500 to Event.Pair)
+        s = run(s, 800 to Event.PermissionsChanged(localNetwork = Access.GRANTED))
+        assertEquals(Card.Kind.WAITING, s.card?.kind)
+    }
+
+    @Test
+    fun `a recording a laptop fetched is marked, and removing the laptop removes the mark`() {
+        var s = state(Scenarios.StateSpec(laptops = listOf(Scenarios.LaptopSpec("charge"))))
+        val id = s.recordings[0].id
+        s = run(s, 0 to Event.SendingChanged(Sending(id, "laptop0", 0.5)))
+        assertEquals(0.5, s.sending?.fraction)
+        s = run(s, 100 to Event.RecordingFetched(id, "laptop0"))
+        assertEquals(listOf("laptop0"), s.recordings[0].onLaptops)
+        assertNull(s.sending)
+        s = run(s, 200 to Event.RemoveLaptop("laptop0"))
+        assertEquals(emptyList(), s.laptops)
+        assertEquals(emptyList(), s.recordings[0].onLaptops)
+    }
+
+    @Test
+    fun `recording pauses sending, and nothing is sent while it runs`() {
+        var s = state(
+            Scenarios.StateSpec(
+                laptops = listOf(Scenarios.LaptopSpec("charge")),
+                sending = Scenarios.SendingSpec(0, 0, 0.3),
+            ),
+        )
+        s = run(s, 0 to Event.TapShutter)
+        assertNull(s.sending)
+        val id = s.recordings[0].id
+        s = run(s, 100 to Event.SendingChanged(Sending(id, "laptop0", 0.4)))
+        assertNull(s.sending)
+    }
 }

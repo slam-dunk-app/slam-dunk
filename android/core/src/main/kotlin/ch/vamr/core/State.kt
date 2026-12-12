@@ -36,6 +36,8 @@ data class Permissions(
     /** Motion sensors (IMU). Android has no permission for them; kept for the design's sake. */
     val motion: Access = Access.GRANTED,
     val location: LocationAccess = LocationAccess.GRANTED,
+    /** Local network access, which laptops need to fetch recordings (Android 17 and later). */
+    val localNetwork: Access = Access.GRANTED,
 )
 
 /** What the user turned on and chose. The camera is always recorded. */
@@ -65,7 +67,29 @@ data class Recording(
     val sizeBytes: Long,
     /** Where the thumbnail comes from (a file, or a scene crop in scenario mode). */
     val thumbnail: String?,
+    /** The paired laptops (their ids) that have fetched and checked it. */
+    val onLaptops: List<String> = emptyList(),
 )
+
+/** A laptop running the hub, paired by its code (behaviour.md, "Laptops"). */
+data class Laptop(
+    /** The hub's id, from its pairing code. */
+    val id: String,
+    val name: String,
+    /** Talking to the app now: it fetched something in the last few seconds. */
+    val connected: Boolean = false,
+    /** Wall-clock time of the last contact, ms since the epoch; null if there was none yet. */
+    val lastSeen: Long? = null,
+)
+
+/** A recording a laptop is fetching now. [fraction] is 0–1. */
+data class Sending(val recordingId: String, val laptopId: String, val fraction: Double)
+
+/** The pairing code seen last in the feed, so it isn't offered on every frame. */
+data class CodeSeen(val laptopId: String, val at: Double)
+
+/** What a laptop's pairing code says the user sees: its id and name. */
+data class LaptopCode(val id: String, val name: String)
 
 /** What the sensors deliver, as measured. The status page shows these. */
 data class Measurements(
@@ -135,7 +159,20 @@ data class Card(
     val shownAt: Double,
     /** Errors stay until dismissed; warnings go after a while. */
     val sticky: Boolean,
-)
+    /**
+     * A card that offers something in place of the cross, or isn't a problem: PAIR offers a
+     * laptop's code, LOCAL_NETWORK asks for access; WAITING for the laptop to reach the phone,
+     * HOTSPOT when it hasn't, PAIRED once it has.
+     */
+    val kind: Kind? = null,
+    /** The laptop a pairing card is about. */
+    val laptop: LaptopCode? = null,
+) {
+    enum class Kind { PAIR, WAITING, HOTSPOT, PAIRED, LOCAL_NETWORK }
+
+    /** Between Pair and the laptop reaching the phone. */
+    val pairing: Boolean get() = kind == Kind.WAITING || kind == Kind.HOTSPOT
+}
 
 data class Page(
     val id: PageId,
@@ -177,6 +214,10 @@ data class AppState(
      */
     val deleted: Deleted? = null,
     val nextId: Int = 1,
+    /** Paired laptops, oldest pairing first. */
+    val laptops: List<Laptop> = emptyList(),
+    val sending: Sending? = null,
+    val codeSeen: CodeSeen? = null,
 )
 
 sealed interface Event {
@@ -225,6 +266,7 @@ sealed interface Event {
         val camera: CameraAccess? = null,
         val motion: Access? = null,
         val location: LocationAccess? = null,
+        val localNetwork: Access? = null,
     ) : Event
 
     data object StorageFull : Event
@@ -241,11 +283,40 @@ sealed interface Event {
     /** The recordings on disk, newest first. */
     data class RecordingsChanged(val recordings: List<Recording>) : Event
 
+    /** The feed shows a laptop's pairing code (the app looks a few times a second). */
+    data class CodeSeen(val laptop: LaptopCode) : Event
+
+    /** Pair on the pairing card. The app asks for local network access first. */
+    data object Pair : Event
+
+    /** Allow on the local network card or pinned card. */
+    data object AllowLocalNetwork : Event
+
+    /** Remove on a laptop in settings. */
+    data class RemoveLaptop(val id: String) : Event
+
+    /** The app's report: which laptops are connected, when each was last seen. */
+    data class LaptopsChanged(val laptops: List<Laptop>) : Event
+
+    /** The app's report: what is being sent now, or nothing. */
+    data class SendingChanged(val sending: Sending?) : Event
+
+    /** A laptop has fetched and checked a recording. */
+    data class RecordingFetched(val recordingId: String, val laptopId: String) : Event
+
     /** Time passed. */
     data object Tick : Event
 }
 
-data class Timing(val closeDuration: Double, val cardAutoDismiss: Double, val undoWindow: Double)
+data class Timing(
+    val closeDuration: Double,
+    val cardAutoDismiss: Double,
+    val undoWindow: Double,
+    /** A pairing code is offered again after this long out of view. */
+    val reofferAfter: Double,
+    /** After Pair, the laptop is waited for this long before the hotspot card. */
+    val confirmWithin: Double,
+)
 
 data class Context(
     /** Monotonic time in ms. */
@@ -342,6 +413,8 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         s.recording != null -> stopRecording(s, ctx, null)
         else -> s.copy(
             card = null,
+            // Sending pauses while recording (behaviour.md, "Laptops").
+            sending = null,
             recording = ActiveRecording(ctx.newRecordingId, ctx.now, ctx.wall, s.measurements.freeBytes, s.camera()?.id),
         )
     }
@@ -458,12 +531,19 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
     is Event.PermissionsChanged -> {
         val p = s.permissions
         val next = s.copy(
-            permissions = Permissions(e.camera ?: p.camera, e.motion ?: p.motion, e.location ?: p.location),
+            permissions = Permissions(
+                e.camera ?: p.camera,
+                e.motion ?: p.motion,
+                e.location ?: p.location,
+                e.localNetwork ?: p.localNetwork,
+            ),
         )
         if (next == s) {
             s
         } else if (next.recording != null && !next.canRecord()) {
             stopRecording(next, ctx, "Recording stopped: camera lost.")
+        } else if (next.card?.kind == Card.Kind.LOCAL_NETWORK && next.permissions.localNetwork == Access.GRANTED) {
+            localNetworkAllowed(next, ctx)
         } else {
             next
         }
@@ -491,6 +571,92 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         if (recordings == s.recordings) s else s.copy(recordings = recordings, page = page?.copy(selected = selected))
     }
 
+    is Event.CodeSeen -> {
+        // A code in view the whole time is offered once; again only after it was gone a while.
+        val seen = s.codeSeen
+        val again = seen?.laptopId == e.laptop.id && ctx.now - seen.at < ctx.timing.reofferAfter
+        val next = s.copy(codeSeen = CodeSeen(e.laptop.id, ctx.now))
+        val card = s.card
+        // The card offering this code stays while the code is in view.
+        if (card?.kind == Card.Kind.PAIR && card.laptop?.id == e.laptop.id) {
+            return next.copy(card = card.copy(shownAt = ctx.now))
+        }
+        // Pair was tapped: the code stays on the hub until the laptop has reached the phone.
+        if (card?.pairing == true && card.laptop?.id == e.laptop.id) return next
+        val paired = s.laptops.firstOrNull { it.id == e.laptop.id }
+        if (again || s.recording != null || s.page != null || s.card?.sticky == true || paired?.connected == true) {
+            next
+        } else {
+            withCard(next, Level.WARNING, Text.pairText(e.laptop.name), ctx, false, Card.Kind.PAIR, e.laptop)
+        }
+    }
+
+    Event.Pair -> {
+        val laptop = s.card?.takeIf { it.kind == Card.Kind.PAIR }?.laptop
+        if (laptop == null) {
+            s
+        } else {
+            // A new key: paired once the laptop has reached the phone with it.
+            val fresh = Laptop(laptop.id, laptop.name)
+            val known = s.laptops.any { it.id == laptop.id }
+            val laptops = if (known) s.laptops.map { if (it.id == laptop.id) fresh else it } else s.laptops + fresh
+            val next = s.copy(laptops = laptops)
+            if (s.permissions.localNetwork == Access.GRANTED) {
+                waitFor(next, laptop, ctx)
+            } else {
+                withCard(next, Level.WARNING, Text.LOCAL_NETWORK_CARD, ctx, false, Card.Kind.LOCAL_NETWORK, laptop)
+            }
+        }
+    }
+
+    // The mock is granted at once; the app asks the system and reports with PermissionsChanged.
+    Event.AllowLocalNetwork -> localNetworkAllowed(s.copy(permissions = s.permissions.copy(localNetwork = Access.GRANTED)), ctx)
+
+    is Event.RemoveLaptop -> if (s.laptops.none { it.id == e.id }) {
+        s
+    } else {
+        s.copy(
+            laptops = s.laptops.filter { it.id != e.id },
+            recordings = s.recordings.map { r ->
+                if (e.id in r.onLaptops) r.copy(onLaptops = r.onLaptops - e.id) else r
+            },
+            sending = s.sending?.takeUnless { it.laptopId == e.id },
+        )
+    }
+
+    is Event.LaptopsChanged -> {
+        val report = e.laptops.associateBy { it.id }
+        val laptops = s.laptops.map { l ->
+            report[l.id]?.let { l.copy(connected = it.connected, lastSeen = it.lastSeen) } ?: l
+        }
+        val card = s.card
+        val laptop = card?.laptop
+        if (card?.pairing == true && laptop != null && laptops.any { it.id == laptop.id && it.connected }) {
+            // The laptop waited for has reached the phone: paired.
+            withCard(s.copy(laptops = laptops), Level.WARNING, Text.pairedText(laptop.name), ctx, false, Card.Kind.PAIRED, laptop)
+        } else if (laptops == s.laptops) {
+            s
+        } else {
+            s.copy(laptops = laptops)
+        }
+    }
+
+    is Event.SendingChanged -> {
+        val to = e.sending
+        if (to != null && (s.recording != null || s.laptops.none { it.id == to.laptopId })) s else s.copy(sending = to)
+    }
+
+    is Event.RecordingFetched -> if (s.laptops.none { it.id == e.laptopId }) {
+        s
+    } else {
+        s.copy(
+            recordings = s.recordings.map { r ->
+                if (r.id == e.recordingId && e.laptopId !in r.onLaptops) r.copy(onLaptops = r.onLaptops + e.laptopId) else r
+            },
+            sending = s.sending?.takeUnless { it.recordingId == e.recordingId },
+        )
+    }
+
     Event.Tick -> {
         var next = if (s.recording != null && ctx.simulateStorage) recordingTick(s, ctx) else s
         val page = s.page
@@ -498,13 +664,30 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
             next = next.copy(page = null)
         }
         val card = s.card
-        if (card != null && !card.sticky && ctx.now - card.shownAt >= ctx.timing.cardAutoDismiss) {
+        if (card?.kind == Card.Kind.WAITING) {
+            // Still not there: it's probably not on the phone's hotspot.
+            val laptop = card.laptop
+            if (laptop != null && ctx.now - card.shownAt >= ctx.timing.confirmWithin) {
+                next = withCard(next, Level.WARNING, Text.hotspotText(laptop.name), ctx, true, Card.Kind.HOTSPOT, laptop)
+            }
+        } else if (card != null && !card.sticky && ctx.now - card.shownAt >= ctx.timing.cardAutoDismiss) {
             next = next.copy(card = null)
         }
         val deleted = s.deleted
         if (deleted != null && ctx.now - deleted.at >= ctx.timing.undoWindow) next = forget(next)
         next
     }
+}
+
+/** Pair tapped, local network allowed: waiting for the laptop to reach the phone. */
+private fun waitFor(s: AppState, laptop: LaptopCode, ctx: Context): AppState =
+    withCard(s, Level.WARNING, Text.waitingText(laptop.name), ctx, false, Card.Kind.WAITING, laptop)
+
+/** Local network access allowed from the card that asked for it: the pairing goes on. */
+private fun localNetworkAllowed(s: AppState, ctx: Context): AppState {
+    val card = s.card
+    if (card?.kind != Card.Kind.LOCAL_NETWORK || s.permissions.localNetwork != Access.GRANTED) return s
+    return card.laptop?.let { waitFor(s, it, ctx) } ?: s.copy(card = null)
 }
 
 private fun close(s: AppState, ctx: Context): AppState =
@@ -566,5 +749,12 @@ private fun stopRecording(s: AppState, ctx: Context, reason: String?, filledByOt
     return withCard(next, Level.ERROR, saved, ctx, true)
 }
 
-private fun withCard(s: AppState, level: Level, text: String, ctx: Context, sticky: Boolean): AppState =
-    s.copy(card = Card(s.nextId, level, text, ctx.now, sticky), nextId = s.nextId + 1)
+private fun withCard(
+    s: AppState,
+    level: Level,
+    text: String,
+    ctx: Context,
+    sticky: Boolean,
+    kind: Card.Kind? = null,
+    laptop: LaptopCode? = null,
+): AppState = s.copy(card = Card(s.nextId, level, text, ctx.now, sticky, kind, laptop), nextId = s.nextId + 1)
