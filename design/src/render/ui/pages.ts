@@ -12,6 +12,7 @@ import {
   frameRateLabel,
   frameRateNote,
   issues,
+  laptopDetail,
   perMinute,
   rows,
   SETTINGS,
@@ -64,7 +65,7 @@ export function pageContent(
     id === "recordings"
       ? new RecordingsView(s, s.page?.since ?? 0, ctx, ctx.act ?? (() => undefined))
       : null;
-  const body = id === "status" ? status(s) : id === "settings" ? settings(s) : view?.element;
+  const body = id === "status" ? status(s) : id === "settings" ? settings(s, ctx) : view?.element;
   return { element: h("div", { class: "page-content" }, title, body), recordings: view };
 }
 
@@ -110,11 +111,13 @@ function capability(c: Capability): HTMLElement {
   );
 }
 
-export function badge(level: "warning" | "error"): HTMLElement {
+/** A card's badge: amber or red for problems, the laptop or a check for pairing. */
+export function badge(kind: "warning" | "error" | "laptop" | "healthy"): HTMLElement {
+  const name = kind === "laptop" ? "laptop" : kind === "healthy" ? "check" : "alert";
   return h(
     "span",
-    { class: `badge badge-${level}` },
-    icon("alert", T.size.icon.badge, T.size.icon.badgeStroke),
+    { class: `badge badge-${kind}` },
+    icon(name, T.size.icon.badge, T.size.icon.badgeStroke),
   );
 }
 
@@ -170,7 +173,7 @@ function mark(r: Row): HTMLElement {
   return h("span", { class: "mark" }, r.word);
 }
 
-function settings(s: AppState): HTMLElement {
+function settings(s: AppState, ctx: PageContext): HTMLElement {
   const toggle = (key: Toggle) =>
     h(
       "div",
@@ -204,6 +207,80 @@ function settings(s: AppState): HTMLElement {
     h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
     toggle("imu"),
     toggle("gps"),
+    s.web ? null : laptops(s, ctx),
+  );
+}
+
+/** The paired laptops (behaviour.md, "Settings", "Laptops"). Not on the web. */
+function laptops(s: AppState, ctx: PageContext): HTMLElement {
+  const denied =
+    s.permissions.localNetwork === "denied" &&
+    h(
+      "div",
+      { class: "pin", "data-key": "pin-local-network" },
+      badge("warning"),
+      h(
+        "span",
+        { class: "pin-text" },
+        h("b", {}, TEXT.localNetworkPin.title),
+        h("small", {}, TEXT.localNetworkPin.detail),
+      ),
+      h(
+        "button",
+        { type: "button", class: "action", "data-action": "allowLocalNetwork" },
+        TEXT.allow,
+      ),
+    );
+  const rows = s.laptops.length
+    ? s.laptops.map((l) =>
+        h(
+          "div",
+          { class: "row", "data-key": `laptop-${l.id}` },
+          h(
+            "span",
+            { class: "row-icon" },
+            icon("laptop", T.size.icon.drop, T.size.icon.dropStroke),
+          ),
+          h(
+            "span",
+            { class: "row-text" },
+            h("b", {}, l.name),
+            h("small", {}, laptopDetail(s, l, ctx.wall())),
+          ),
+          h(
+            "button",
+            {
+              type: "button",
+              class: "remove danger",
+              "data-action": `remove:${l.id}`,
+              "aria-label": `${TEXT.remove} ${l.name}`,
+            },
+            TEXT.remove,
+          ),
+        ),
+      )
+    : [
+        h(
+          "div",
+          { class: "row", "data-key": "laptop-none" },
+          h(
+            "span",
+            { class: "row-icon" },
+            icon("laptop", T.size.icon.drop, T.size.icon.dropStroke),
+          ),
+          h(
+            "span",
+            { class: "row-text" },
+            h("b", {}, TEXT.noLaptop.name),
+            h("small", {}, TEXT.noLaptop.detail),
+          ),
+        ),
+      ];
+  return h(
+    "div",
+    { class: "setting-group", role: "group", "aria-label": TEXT.laptopsGroup },
+    denied || null,
+    ...rows,
   );
 }
 

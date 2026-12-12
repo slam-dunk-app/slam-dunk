@@ -299,6 +299,10 @@ export const T = {
       stagger: ms("motion.recordings.stagger"),
       undoWindow: ms("motion.recordings.undoWindow"),
     },
+    pairing: {
+      reofferAfter: ms("motion.pairing.reofferAfter"),
+      confirmWithin: ms("motion.pairing.confirmWithin"),
+    },
     pressScale: num("motion.press.scale"),
   },
   gesture: {

@@ -53,6 +53,11 @@ export interface AppOptions {
   ) => void;
   /** Called after every change of state. */
   readonly onChange?: (state: AppState) => void;
+  /**
+   * The demo's stand-in laptop: after Pair, it reaches the phone this many ms later. Without it,
+   * nothing does (scenarios say when).
+   */
+  readonly laptopReachesAfter?: number;
 }
 
 /** Thumbnail of a recording that stops now: a crop around the middle of the frame. */
@@ -208,6 +213,10 @@ export class App {
       const origin = this.#state.page?.id;
       return origin ? q(`[data-action="drop:${origin}"]`) : null;
     }
+    if (target.startsWith("remove:")) {
+      const index = Number(target.slice("remove:".length));
+      return root.querySelectorAll<HTMLElement>('[data-action^="remove:"]')[index] ?? null;
+    }
     if (target.startsWith("select:")) {
       const index = Number(target.slice("select:".length));
       return root.querySelectorAll<HTMLElement>('[data-action^="select:"]')[index] ?? null;
@@ -294,6 +303,26 @@ export class App {
         break;
       case "undo":
         this.dispatch({ type: "undoDelete" });
+        break;
+      case "pair": {
+        // The demo's laptop is always on the hotspot: it reaches the phone a moment later.
+        const laptop = this.#state.card?.laptop;
+        const after = this.#o.laptopReachesAfter;
+        this.dispatch({ type: "pair" });
+        if (laptop && after !== undefined) {
+          setTimeout(() => {
+            const at = this.#o.wall(this.#o.clock.now());
+            const laptops = [{ id: laptop.id, connected: true, lastSeen: at }];
+            this.dispatch({ type: "laptopsChanged", laptops });
+          }, after);
+        }
+        break;
+      }
+      case "allowLocalNetwork":
+        this.dispatch({ type: "allowLocalNetwork" });
+        break;
+      case "remove":
+        this.dispatch({ type: "removeLaptop", id: arg });
         break;
     }
   }

@@ -7,7 +7,15 @@
  * in state.test.ts are the ones they should port.
  */
 
-import { issues, storageFull, TEXT } from "./content.ts";
+import {
+  hotspotText,
+  issues,
+  pairedText,
+  pairText,
+  storageFull,
+  TEXT,
+  waitingText,
+} from "./content.ts";
 import {
   cameraInUse,
   cameraName,
@@ -28,6 +36,11 @@ export type Sensor = "camera" | "imu" | "gps";
 export type Level = "warning" | "error";
 
 export interface Permissions {
+  /**
+   * Local network access, which laptops need to fetch recordings (Android 17 and later). Granted
+   * where the platform doesn't ask for it.
+   */
+  readonly localNetwork: Access;
   readonly camera: CameraAccess;
   /** Motion sensors (IMU). */
   readonly motion: Access;
@@ -68,6 +81,8 @@ export interface Recording {
   readonly id: string;
   /** On the web: the zip has been downloaded at least once. Undefined in the native apps. */
   readonly downloaded?: boolean;
+  /** The paired laptops (their ids) that have fetched and checked it. Native apps only. */
+  readonly onLaptops?: readonly string[];
   /** Wall-clock start, ms since the epoch. */
   readonly startedAt: number;
   readonly durationMs: number;
@@ -118,6 +133,25 @@ export interface Measurements {
   readonly mainsHz: MainsHz;
 }
 
+/** A laptop running the hub, paired by its code (behaviour.md, "Laptops"). Native apps only. */
+export interface Laptop {
+  /** The hub's id, from its pairing code. */
+  readonly id: string;
+  readonly name: string;
+  /** Talking to the app now: it fetched something in the last few seconds. */
+  readonly connected: boolean;
+  /** Wall-clock time of the last contact, ms since the epoch; null if there was none yet. */
+  readonly lastSeen: number | null;
+}
+
+/** A recording a laptop is fetching now. */
+export interface Sending {
+  readonly recordingId: string;
+  readonly laptopId: string;
+  /** 0–1. */
+  readonly fraction: number;
+}
+
 export interface Card {
   readonly id: number;
   readonly level: Level;
@@ -127,11 +161,15 @@ export interface Card {
   readonly sticky: boolean;
   /**
    * A card with a button in place of the cross: "intro" is the web's first-time card (Got it),
-   * "download" offers the recording that just stopped (Download).
+   * "download" offers the recording that just stopped (Download), "pair" a laptop's code (Pair),
+   * "localNetwork" asks for local network access (Allow). The pairing cards with a cross:
+   * "waiting" for the laptop to reach the phone, "hotspot" when it hasn't, "paired" once it has.
    */
-  readonly kind?: "intro" | "download";
+  readonly kind?: "intro" | "download" | "pair" | "waiting" | "hotspot" | "paired" | "localNetwork";
   /** The recording a "download" card offers. */
   readonly recordingId?: string;
+  /** The laptop a pairing card is about. */
+  readonly laptop?: { readonly id: string; readonly name: string };
 }
 
 /** What only the web version has. Null in the native apps. */
@@ -172,6 +210,12 @@ export interface Deleted {
   readonly at: number;
 }
 
+/** The pairing code seen last in the feed, so it isn't offered on every frame. */
+export interface CodeSeen {
+  readonly laptopId: string;
+  readonly at: number;
+}
+
 export interface AppState {
   readonly permissions: Permissions;
   readonly settings: Settings;
@@ -187,6 +231,10 @@ export interface AppState {
   readonly deleted: Deleted | null;
   readonly nextId: number;
   readonly web: Web | null;
+  /** Paired laptops, oldest pairing first. Always empty on the web. */
+  readonly laptops: readonly Laptop[];
+  readonly sending: Sending | null;
+  readonly codeSeen: CodeSeen | null;
 }
 
 export type AppEvent =
@@ -226,6 +274,23 @@ export type AppEvent =
   | { readonly type: "appClosed" }
   /** Writing the recording failed for another reason than a full storage. */
   | { readonly type: "writeFailed" }
+  /** The feed shows a laptop's pairing code (the apps look a few times a second). */
+  | { readonly type: "codeSeen"; readonly laptop: { readonly id: string; readonly name: string } }
+  /** Pair on the pairing card. The apps ask for local network access first. */
+  | { readonly type: "pair" }
+  /** Allow on the local network card or pinned card. */
+  | { readonly type: "allowLocalNetwork" }
+  /** Remove on a laptop in settings. */
+  | { readonly type: "removeLaptop"; readonly id: string }
+  /** The apps' report: which laptops are connected, when each was last seen. */
+  | {
+      readonly type: "laptopsChanged";
+      readonly laptops: readonly Pick<Laptop, "id" | "connected" | "lastSeen">[];
+    }
+  /** The apps' report: what is being sent now, or nothing. */
+  | { readonly type: "sendingChanged"; readonly sending: Sending | null }
+  /** A laptop has fetched and checked a recording. */
+  | { readonly type: "recordingFetched"; readonly recordingId: string; readonly laptopId: string }
   /** Time passed. */
   | { readonly type: "tick" };
 
@@ -243,6 +308,10 @@ export interface Timing {
   readonly closeDuration: number;
   readonly cardAutoDismiss: number;
   readonly undoWindow: number;
+  /** A pairing code is offered again after this long out of view. */
+  readonly reofferAfter: number;
+  /** After Pair, the laptop is waited for this long before the hotspot card. */
+  readonly confirmWithin: number;
 }
 
 export const pageOpen = (s: AppState): boolean => s.page?.phase === "open";
@@ -355,6 +424,8 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
         : {
             ...s,
             card: null,
+            // Sending pauses while recording (behaviour.md, "Laptops").
+            sending: null,
             recording: {
               startedAt: ctx.now,
               startedWall: ctx.wall,
@@ -470,7 +541,10 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
         : { ...s, card: null };
 
     case "permissionsChanged": {
-      const next: AppState = { ...s, permissions: { ...s.permissions, ...e.permissions } };
+      const next: AppState = localNetworkAllowed(
+        { ...s, permissions: { ...s.permissions, ...e.permissions } },
+        ctx,
+      );
       return next.recording && !canRecord(next)
         ? stopRecording(next, ctx, "Recording stopped: camera lost.")
         : next;
@@ -488,18 +562,145 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
     case "writeFailed":
       return stopRecording(s, ctx, "Recording stopped: can't write to storage.");
 
+    case "codeSeen": {
+      // A code in view the whole time is offered once; again only after it was gone a while.
+      const again =
+        s.codeSeen?.laptopId === e.laptop.id && ctx.now - s.codeSeen.at < ctx.timing.reofferAfter;
+      const next: AppState = { ...s, codeSeen: { laptopId: e.laptop.id, at: ctx.now } };
+      // The card offering this code stays while the code is in view.
+      if (s.card?.kind === "pair" && s.card.laptop?.id === e.laptop.id) {
+        return { ...next, card: { ...s.card, shownAt: ctx.now } };
+      }
+      // Pair was tapped: the code stays on the hub until the laptop has reached the phone.
+      if (pairingCard(s.card) && s.card?.laptop?.id === e.laptop.id) return next;
+      const paired = s.laptops.find((l) => l.id === e.laptop.id);
+      if (again || s.web || s.recording || s.page || s.card?.sticky || paired?.connected) {
+        return next;
+      }
+      return withCard(next, "warning", pairText(e.laptop.name), ctx.now, false, {
+        kind: "pair",
+        laptop: e.laptop,
+      });
+    }
+
+    case "pair": {
+      const laptop = s.card?.kind === "pair" ? s.card.laptop : undefined;
+      if (!laptop) return s;
+      const known = s.laptops.some((l) => l.id === laptop.id);
+      // A new key: paired once the laptop has reached the phone with it.
+      const fresh = { ...laptop, connected: false, lastSeen: null };
+      const laptops = known
+        ? s.laptops.map((l) => (l.id === laptop.id ? fresh : l))
+        : [...s.laptops, fresh];
+      const next = { ...s, laptops };
+      return s.permissions.localNetwork === "granted"
+        ? waitFor(next, laptop, ctx.now)
+        : withCard(next, "warning", TEXT.localNetworkCard, ctx.now, false, {
+            kind: "localNetwork",
+            laptop,
+          });
+    }
+
+    case "allowLocalNetwork":
+      // The mock is granted at once; the apps ask the system and report with permissionsChanged.
+      return localNetworkAllowed(
+        {
+          ...s,
+          permissions: { ...s.permissions, localNetwork: "granted" },
+        },
+        ctx,
+      );
+
+    case "removeLaptop": {
+      if (!s.laptops.some((l) => l.id === e.id)) return s;
+      return {
+        ...s,
+        laptops: s.laptops.filter((l) => l.id !== e.id),
+        recordings: s.recordings.map((r) =>
+          r.onLaptops?.includes(e.id)
+            ? { ...r, onLaptops: r.onLaptops.filter((id) => id !== e.id) }
+            : r,
+        ),
+        sending: s.sending?.laptopId === e.id ? null : s.sending,
+      };
+    }
+
+    case "laptopsChanged": {
+      const report = new Map(e.laptops.map((l) => [l.id, l]));
+      const laptops = s.laptops.map((l) => {
+        const r = report.get(l.id);
+        return r ? { ...l, connected: r.connected, lastSeen: r.lastSeen } : l;
+      });
+      const next = { ...s, laptops };
+      // The laptop waited for has reached the phone: paired.
+      const card = s.card;
+      if (
+        pairingCard(card) &&
+        card?.laptop &&
+        laptops.find((l) => l.id === card.laptop?.id)?.connected
+      ) {
+        return withCard(next, "warning", pairedText(card.laptop.name), ctx.now, false, {
+          kind: "paired",
+          laptop: card.laptop,
+        });
+      }
+      return next;
+    }
+
+    case "sendingChanged":
+      if (e.sending && (s.recording || !s.laptops.some((l) => l.id === e.sending?.laptopId))) {
+        return s;
+      }
+      return { ...s, sending: e.sending };
+
+    case "recordingFetched": {
+      if (!s.laptops.some((l) => l.id === e.laptopId)) return s;
+      const recordings = s.recordings.map((r) =>
+        r.id === e.recordingId && !r.onLaptops?.includes(e.laptopId)
+          ? { ...r, onLaptops: [...(r.onLaptops ?? []), e.laptopId] }
+          : r,
+      );
+      const sending = s.sending?.recordingId === e.recordingId ? null : s.sending;
+      return { ...s, recordings, sending };
+    }
+
     case "tick": {
       let next = s.recording ? recordingTick(s, ctx) : s;
       if (s.page?.phase === "closing" && ctx.now - s.page.since >= ctx.timing.closeDuration) {
         next = { ...next, page: null };
       }
-      if (s.card && !s.card.sticky && ctx.now - s.card.shownAt >= ctx.timing.cardAutoDismiss) {
+      const card = s.card;
+      if (card?.kind === "waiting") {
+        // Still not there: it's probably not on the phone's hotspot.
+        if (card.laptop && ctx.now - card.shownAt >= ctx.timing.confirmWithin) {
+          next = withCard(next, "warning", hotspotText(card.laptop.name), ctx.now, true, {
+            kind: "hotspot",
+            laptop: card.laptop,
+          });
+        }
+      } else if (card && !card.sticky && ctx.now - card.shownAt >= ctx.timing.cardAutoDismiss) {
         next = { ...next, card: null };
       }
       if (s.deleted && ctx.now - s.deleted.at >= ctx.timing.undoWindow) next = forget(next);
       return next;
     }
   }
+}
+
+/** The cards between Pair and the laptop reaching the phone. */
+const pairingCard = (card: Card | null): boolean =>
+  card?.kind === "waiting" || card?.kind === "hotspot";
+
+/** Pair tapped, local network allowed: waiting for the laptop to reach the phone. */
+function waitFor(s: AppState, laptop: { id: string; name: string }, now: number): AppState {
+  return withCard(s, "warning", waitingText(laptop.name), now, false, { kind: "waiting", laptop });
+}
+
+/** Local network access allowed from the card that asked for it: the pairing goes on. */
+function localNetworkAllowed(s: AppState, ctx: Context): AppState {
+  const card = s.card;
+  if (card?.kind !== "localNetwork" || s.permissions.localNetwork !== "granted") return s;
+  return card.laptop ? waitFor(s, card.laptop, ctx.now) : { ...s, card: null };
 }
 
 function close(s: AppState, ctx: Context): AppState {
@@ -605,7 +806,7 @@ function withCard(
   text: string,
   now: number,
   sticky: boolean,
-  extra: Pick<Card, "kind" | "recordingId"> = {},
+  extra: Pick<Card, "kind" | "recordingId" | "laptop"> = {},
 ): AppState {
   return {
     ...s,

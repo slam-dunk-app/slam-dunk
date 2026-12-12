@@ -269,6 +269,51 @@
       "at": 1500
     },
     {
+      "name": "pair-card",
+      "description": "The feed shows a laptop's pairing code: the card offers to pair.",
+      "state": {},
+      "actions": [{ "at": 500, "event": "code", "laptop": "charge" }]
+    },
+    {
+      "name": "waiting-card",
+      "description": "Pair tapped: waiting for the laptop to reach the phone.",
+      "state": {},
+      "actions": [
+        { "at": 200, "event": "code", "laptop": "charge" },
+        { "at": 800, "event": "tap", "target": "pair" }
+      ]
+    },
+    {
+      "name": "hotspot-card",
+      "description": "Pair tapped, but the laptop never reached the phone: connect it to the hotspot.",
+      "state": {},
+      "actions": [
+        { "at": 200, "event": "code", "laptop": "charge" },
+        { "at": 800, "event": "tap", "target": "pair" }
+      ],
+      "at": 11500
+    },
+    {
+      "name": "paired-card",
+      "description": "The laptop reached the phone: paired, with the check badge.",
+      "state": {},
+      "actions": [
+        { "at": 200, "event": "code", "laptop": "charge" },
+        { "at": 800, "event": "tap", "target": "pair" },
+        { "at": 2000, "event": "connect", "laptop": "charge" }
+      ],
+      "at": 2600
+    },
+    {
+      "name": "local-network-card",
+      "description": "Pair tapped without local network access: the card asks for it.",
+      "state": { "localNetwork": "denied" },
+      "actions": [
+        { "at": 200, "event": "code", "laptop": "charge" },
+        { "at": 800, "event": "tap", "target": "pair" }
+      ]
+    },
+    {
       "name": "storage-full",
       "description": "Storage ran out during a recording: it stops cleanly and says so.",
       "state": { "recordingFor": 42 },
@@ -467,6 +512,28 @@
       "description": "Settings page with GPS off.",
       "state": { "page": "settings", "gps": false }
     },
+    {
+      "name": "settings-laptops",
+      "description": "Settings scrolled to the laptops: one connected, one seen today, one earlier.",
+      "state": {
+        "page": "settings",
+        "laptops": [
+          { "name": "charge", "connected": true, "lastSeenMinutesAgo": 0 },
+          { "name": "lab-pc", "lastSeenMinutesAgo": 95 },
+          { "name": "Sébastien's MacBook", "lastSeenMinutesAgo": 4320 }
+        ]
+      }
+    },
+    {
+      "name": "settings-laptops-empty",
+      "description": "Settings with no laptop paired: how to pair.",
+      "state": { "page": "settings" }
+    },
+    {
+      "name": "settings-local-network",
+      "description": "A laptop is paired but local network access was denied: the pinned card with Allow.",
+      "state": { "page": "settings", "localNetwork": "denied", "laptops": [{ "name": "charge" }] }
+    },
     { "name": "recordings", "description": "Recordings page.", "state": { "page": "recordings" } },
     {
       "name": "recordings-selected",
@@ -479,6 +546,19 @@
       "state": { "page": "recordings", "selected": 1 },
       "actions": [{ "at": 100, "event": "tap", "target": "delete" }],
       "at": 1600
+    },
+    {
+      "name": "recordings-laptops",
+      "description": "The newest recording is being sent, two older ones are on laptops.",
+      "state": {
+        "page": "recordings",
+        "laptops": [
+          { "name": "charge", "connected": true, "lastSeenMinutesAgo": 0 },
+          { "name": "lab-pc", "lastSeenMinutesAgo": 95 }
+        ],
+        "sending": { "recording": 0, "laptop": 0, "fraction": 0.45 },
+        "onLaptops": [[], [0], [0, 1]]
+      }
     },
     {
       "name": "recordings-empty",
@@ -621,6 +701,17 @@
         { "at": 3800, "event": "tap", "target": "undo" }
       ],
       "duration": 5200
+    },
+    {
+      "name": "pair",
+      "description": "Pointing the phone at the hub's code, then Pair; the laptop reaches the phone.",
+      "state": {},
+      "actions": [
+        { "at": 600, "event": "code", "laptop": "charge" },
+        { "at": 2200, "event": "tap", "target": "pair" },
+        { "at": 3600, "event": "connect", "laptop": "charge" }
+      ],
+      "duration": 6000
     }
   ]
 }
