@@ -237,11 +237,46 @@ function render(): void {
     const day = dayLabel(at);
     days.set(day, [...(days.get(day) ?? []), rec]);
   }
+
+  // The list is refreshed every few seconds, mostly unchanged: touch only the cards that changed,
+  // so pictures don't reload and hovered cards stay as they are.
+  const structure = JSON.stringify([...days].map(([day, recs]) => [day, recs.map((r) => r.id)]));
+  const ids = new Set(shown.map((s) => s.rec.id));
+  for (const id of [...cards.keys()]) if (!ids.has(id)) cards.delete(id);
+  for (const id of [...thumbs.keys()]) if (!ids.has(id)) thumbs.delete(id);
+  if (structure === shownStructure) {
+    for (const { rec } of shown) {
+      const old = cards.get(rec.id);
+      const now = cardFor(rec);
+      if (old && old.el !== now) old.el.replaceWith(now);
+    }
+    return;
+  }
+  shownStructure = structure;
   $("sections").replaceChildren(
     ...[...days].map(([day, recs]) =>
-      el("section", { class: "day" }, el("h2", { class: "day-title" }, day), el("div", { class: "grid" }, ...recs.map(card))),
+      el("section", { class: "day" }, el("h2", { class: "day-title" }, day), el("div", { class: "grid" }, ...recs.map(cardFor))),
     ),
   );
+}
+
+/** The cards on show, by recording, with what they were made from. */
+const cards = new Map<string, { sig: string; el: HTMLElement }>();
+/** Each recording's picture, loaded once and moved into its card whenever the card is rebuilt. */
+const thumbs = new Map<string, HTMLImageElement>();
+/** Recordings the hub has no picture for. */
+const noThumb = new Set<string>();
+let shownStructure = "";
+
+/** The card for a recording: the one on show if nothing it shows has changed. */
+function cardFor(rec: RecordingInfo): HTMLElement {
+  const upload = uploads.get(rec.id);
+  const sig = JSON.stringify([rec, upload?.sent, upload?.total, starting.has(rec.id)]);
+  const shown = cards.get(rec.id);
+  if (shown?.sig === sig) return shown.el;
+  const made = card(rec);
+  cards.set(rec.id, { sig, el: made });
+  return made;
 }
 
 function renderEmpty(): void {
@@ -314,10 +349,19 @@ function look(rec: RecordingInfo): Look {
 function card(rec: RecordingInfo): HTMLElement {
   const l = look(rec);
   const thumb = el("div", { class: "thumb" });
-  if (rec.status === "ready") {
-    const img = el("img", { src: api.thumbnailUrl(rec.id), alt: "", loading: "lazy", decoding: "async" });
-    img.onerror = () => img.remove();
-    img.onload = () => img.classList.add("loaded");
+  if (rec.status === "ready" && !noThumb.has(rec.id)) {
+    let img = thumbs.get(rec.id);
+    if (!img) {
+      const made = el("img", { src: api.thumbnailUrl(rec.id), alt: "", loading: "lazy", decoding: "async" });
+      made.onerror = () => {
+        noThumb.add(rec.id);
+        thumbs.delete(rec.id);
+        made.remove();
+      };
+      made.onload = () => made.classList.add("loaded");
+      thumbs.set(rec.id, made);
+      img = made;
+    }
     thumb.append(img);
   }
   thumb.append(icon("recordings", "icon thumb-placeholder"));
