@@ -1,6 +1,7 @@
 # Builds and publishes the multi-arch backend image (linux/amd64 + linux/arm64)
 # to GitHub Container Registry (ghcr.io/<owner>/slam_smartphone) using native
 # runners for both architectures so local setup only needs a fast `docker pull`.
+# Pull requests publish a `:pr-<number>` preview tag without touching `:latest`.
 name: Backend image
 
 on:
@@ -15,11 +16,22 @@ on:
       - vamr_dataset/src/vamr_dataset/recording.schema.json
       - .dockerignore
       - .github/workflows/backend-image.yml
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - docker/**
+      - ros2_ws/**
+      - hub/**
+      - vamr_msgs/**
+      - vamr_dataset/src/vamr_dataset/recording.schema.json
+      - .dockerignore
+      - .github/workflows/backend-image.yml
   workflow_dispatch:
 
 concurrency:
-  group: backend-image-${{ github.ref }}
-  cancel-in-progress: false
+  group: backend-image-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -27,6 +39,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -47,8 +60,14 @@ jobs:
         id: meta
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          cache_ref="${image}:buildcache-${{ matrix.arch }}"
           echo "image=${image}" >> "$GITHUB_OUTPUT"
-          echo "cache_ref=${image}:buildcache-${{ matrix.arch }}" >> "$GITHUB_OUTPUT"
+          echo "cache_ref=${cache_ref}" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ]; then
+            echo "cache_to=type=registry,ref=${cache_ref},mode=max,image-manifest=true,oci-mediatypes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "cache_to=" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -79,7 +98,7 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           outputs: type=image,name=${{ steps.meta.outputs.image }},push-by-digest=true,name-canonical=true,push=true
           cache-from: ${{ steps.cache.outputs.cache_from }}
-          cache-to: type=registry,ref=${{ steps.meta.outputs.cache_ref }},mode=max,image-manifest=true,oci-mediatypes=true
+          cache-to: ${{ steps.meta.outputs.cache_to }}
 
       - name: Save image digest
         run: |
@@ -93,6 +112,7 @@ jobs:
           if-no-files-found: error
 
   merge:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     needs: build
     runs-on: ubuntu-24.04
     steps:
@@ -109,16 +129,41 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create multi-arch manifest list
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          short_sha="${GITHUB_SHA::7}"
-          tags=(-t "${image}:latest" -t "${image}:sha-${short_sha}")
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            tags+=(-t "${image}:${GITHUB_REF_NAME}")
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            tag_names=("${image}:pr-${PR_NUMBER}")
+          else
+            short_sha="${GITHUB_SHA::7}"
+            tag_names=("${image}:latest" "${image}:sha-${short_sha}")
+            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+              tag_names+=("${image}:${GITHUB_REF_NAME}")
+            fi
           fi
+          tags=()
+          for t in "${tag_names[@]}"; do
+            tags+=(-t "$t")
+          done
           refs=()
           for f in /tmp/digests/*; do
             digest="$(tr -d '[:space:]' < "$f")"
             refs+=("${image}@${digest}")
           done
           docker buildx imagetools create "${tags[@]}" "${refs[@]}"
+          echo "Published:"
+          printf '  %s\n' "${tag_names[@]}"
+          {
+            echo "### Backend multi-arch image published"
+            for t in "${tag_names[@]}"; do
+              echo "- \`${t}\`"
+            done
+            if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+              echo ""
+              echo "Test on any machine:"
+              echo "\`\`\`sh"
+              echo "VAMR_IMAGE=${tag_names[0]} ./scripts/hub.sh"
+              echo "\`\`\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
