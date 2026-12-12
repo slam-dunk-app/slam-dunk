@@ -123,10 +123,13 @@ def test_only_ready_recordings_are_processed(lib: Library) -> None:
     # Once at a time: a second click doesn't queue it again.
     with pytest.raises(PermissionError):
         lib.process(rec.id)
-    lib.delete_run(first.id)
+    lib._update_run(first.id, status="done")
+    # Processing again replaces the result.
     second = lib.process(rec.id)
     [entry] = lib.overview()
     assert [r["id"] for r in entry["runs"]] == [second.id]
+    with pytest.raises(KeyError):
+        lib.run(first.id)
 
 
 def test_deleting_a_recording_deletes_its_runs(lib: Library) -> None:

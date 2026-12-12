@@ -2,8 +2,8 @@
 //
 // Recordings come from a paired phone (see phone.ts) or are imported here (the folder, or the
 // zip the recording app shares). The hub checks each one. Processing a recording plays it
-// through the backend and prepares the file the viewer opens: a run. A card shows the
-// recording's latest run; earlier ones are in its menu.
+// through the backend and prepares the file the viewer opens: a run, the recording's result.
+// Processing again replaces it.
 
 import { api, type RecordingInfo, type RunInfo } from "./api";
 import { openPairing, phones, startPhones } from "./phone";
@@ -412,31 +412,19 @@ function card(rec: RecordingInfo): HTMLElement {
 
 function menu(rec: RecordingInfo): (MenuItem | "divider")[] {
   const items: (MenuItem | "divider")[] = [];
-  const [latest, ...earlier] = rec.runs;
-  const working = latest && ["queued", "processing"].includes(latest.status);
-  if (rec.status === "ready" && latest && !working) items.push({ label: "Process again", run: () => process(rec) });
-  if (working) items.push({ label: "Stop processing", run: () => removeRun(latest) });
-  for (const run of earlier.filter((r) => r.status === "done")) {
-    items.push({ label: "Play an earlier result", detail: when(run), run: () => open(run.id) });
+  const result = rec.runs[0];
+  const working = result && ["queued", "processing"].includes(result.status);
+  if (rec.status === "ready" && result && !working) {
+    items.push({ label: "Process again", detail: "replaces the result", run: () => process(rec) });
   }
-  if (latest?.has_log) items.push({ label: "Show the log", run: () => window.open(api.logUrl(latest.id), "_blank") });
+  if (working) items.push({ label: "Stop processing", run: () => removeRun(result) });
+  if (result?.has_log) items.push({ label: "Show the log", run: () => window.open(api.logUrl(result.id), "_blank") });
   // Results take space: they can go without the recording.
-  if (latest && !working) items.push({ label: "Delete this result", run: () => removeRun(latest) });
-  if (earlier.length) {
-    items.push({
-      label: earlier.length === 1 ? "Delete the earlier result" : `Delete ${earlier.length} earlier results`,
-      run: () => removeRuns(earlier),
-    });
-  }
+  if (result && !working) items.push({ label: "Delete the result", run: () => removeRun(result) });
   if (items.length) items.push("divider");
   items.push({ label: "Delete", danger: true, run: () => remove(rec) });
   return items;
 }
-
-const when = (run: RunInfo) => {
-  const d = new Date(run.created * 1000);
-  return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${clock(d)}`;
-};
 
 /** Recordings whose Process was clicked, until the hub has the run: one click, one run. */
 const starting = new Set<string>();
@@ -448,7 +436,7 @@ async function process(rec: RecordingInfo): Promise<void> {
   try {
     const run = await api.process(rec.id);
     started.add(run.id);
-    recordings = recordings.map((r) => (r.id === rec.id ? { ...r, runs: [run, ...r.runs] } : r));
+    recordings = recordings.map((r) => (r.id === rec.id ? { ...r, runs: [run] } : r));
   } catch (err) {
     toast(`Couldn't start processing. ${err instanceof Error ? err.message : ""}`, { error: true });
   }
@@ -457,12 +445,7 @@ async function process(rec: RecordingInfo): Promise<void> {
   refreshSoon();
 }
 
-async function removeRuns(runs: RunInfo[]): Promise<void> {
-  for (const run of runs) started.delete(run.id);
-  const results = await Promise.allSettled(runs.map((r) => api.removeRun(r.id)));
-  if (results.some((r) => r.status === "rejected")) toast("Couldn't delete all of them.", { error: true });
-  refreshSoon();
-}
+
 
 async function removeRun(run: RunInfo): Promise<void> {
   started.delete(run.id);

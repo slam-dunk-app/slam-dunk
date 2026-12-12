@@ -265,15 +265,22 @@ class Library:
     # -- processing -------------------------------------------------------------
 
     def process(self, recording_id: str) -> Run:
-        """Queue a new run of the recording."""
+        """Queue a new run of the recording. It replaces the one before: a recording has at most
+        one result."""
         with self._lock:
             if self.recording(recording_id).status != "ready":
                 raise PermissionError("This recording isn't ready to be processed.")
-            if any(r.recording_id == recording_id and r.status in ("queued", "processing") for r in self.runs()):
+            before = [r for r in self.runs() if r.recording_id == recording_id]
+            if any(r.status in ("queued", "processing") for r in before):
                 raise PermissionError("This recording is already being processed.")
             run = Run(id=new_id(), recording_id=recording_id, created=time.time())
             self.run_dir(run.id).mkdir(parents=True)
             self._save(run)
+        for old in before:
+            try:
+                self.delete_run(old.id)
+            except KeyError:
+                pass
         self._queue.put(run.id)
         return run
 

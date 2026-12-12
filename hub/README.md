@@ -27,10 +27,11 @@ the top right shows the phone's connection; click it for the details.
    *Import*.
 3. **Process a recording.** The hub plays it through OpenVINS, as
    `scripts/run_demo.sh --record` does, then makes the file the viewer opens.
-   That's a run. Runs are processed one at a time, in real time: a 1 minute
-   recording takes a little over a minute.
-4. **Play it.** A card shows its recording's latest run; earlier runs, the
-   log and *Delete* are in its menu.
+   That's the recording's result; processing it again replaces it. Recordings
+   are processed one at a time, in real time: a 1 minute recording takes a
+   little over a minute.
+4. **Play it.** *Play* on the card opens the result in the viewer. Processing
+   again, the log and *Delete* are in the card's menu.
 
 ## Settings
 
