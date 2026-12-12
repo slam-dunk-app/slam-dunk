@@ -56,6 +56,7 @@ export interface PhonesInfo {
       | "incompatible"
       | "not-paired"
       | "connected"
+      | "busy"
       | "interrupted"
       | "error";
     gateway?: string;

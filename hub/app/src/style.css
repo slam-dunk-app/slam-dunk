@@ -186,10 +186,11 @@ code {
   align-items: center;
 }
 
+/* Large: the phone reads it with its wide-angle camera, at a few pixels per module. */
 .phone-qr {
   flex: none;
-  width: 180px;
-  height: 180px;
+  width: min(420px, 55vh, 100%);
+  aspect-ratio: 1;
   background: #fff;
   border-radius: 8px;
   overflow: hidden;

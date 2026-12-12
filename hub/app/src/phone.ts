@@ -25,7 +25,8 @@ export function startPhones(onChange: () => void): void {
     } catch {
       // The library shows that the hub can't be reached.
     }
-    setTimeout(poll, info?.status.transfer ? 700 : 2000);
+    // Often: the hub is on this laptop, and pairing should show at once.
+    setTimeout(poll, 500);
   };
   poll();
 }
@@ -54,10 +55,11 @@ function render(): void {
   $("phone-pair").hidden = !showCode;
   if (showCode && info.code !== shownCode) {
     shownCode = info.code;
-    const qr = qrcode(0, "M");
+    // Error correction L: a screen doesn't get scratched, and fewer modules make bigger ones.
+    const qr = qrcode(0, "L");
     qr.addData(info.code);
     qr.make();
-    $("phone-qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true });
+    $("phone-qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 3, scalable: true });
   }
   $("phone-pair-cancel").hidden = !(pairing && phones.length > 0);
   $("phone-pair-cancel").onclick = () => {
@@ -131,8 +133,10 @@ function describe({ status, phones }: PhonesInfo): [Tone, string, string] {
   switch (status.state) {
     case "connected":
       return ["ok", `Connected to ${name}`, status.transfer ? "" : "New recordings come over by themselves."];
+    case "busy":
+      return ["busy", `${name} is recording`, "Recordings come over once it stops."];
     case "not-paired":
-      return ["busy", `${name} isn't paired with this laptop`, "In VAMR Recorder, scan the code below."];
+      return ["busy", `${name} isn't paired with this laptop`, "Point VAMR Recorder at the code below, and tap Pair."];
     case "incompatible":
       return ["warn", `${name} runs another version of VAMR Recorder`, "Update the app and the hub to the same version."];
     case "searching":

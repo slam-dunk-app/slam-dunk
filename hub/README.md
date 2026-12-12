@@ -11,8 +11,8 @@ builds the backend's Docker image (the first time takes a while), starts the
 hub and opens <http://localhost:8080>. Ctrl-C stops it.
 
 1. **Pair your phone** (once). Turn on the phone's hotspot and connect the
-   laptop to it, then scan the code on the page with the recording app
-   (Settings, *Pair with a laptop*).
+   laptop to it, then point the recording app's camera at the code on the
+   page and tap *Pair*.
 2. **Recordings come over by themselves.** Whenever the laptop is on the
    paired phone's hotspot and the app is open, the hub fetches new
    recordings and checks them. Older recordings, from before pairing, are

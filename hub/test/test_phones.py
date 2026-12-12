@@ -1,6 +1,7 @@
 """Tests for pairing with a phone and fetching its recordings (against FakePhone)."""
 
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from fake_phone import FakePhone
 from test_library import _recording
 
 from vamr_hub.library import Library
-from vamr_hub.phones import Client, PhoneError, Phones, decode_key
+from vamr_hub.phones import POLL_S, Client, PhoneError, Phones, decode_key
 
 
 @pytest.fixture
@@ -154,6 +155,31 @@ def test_unpairing_tells_the_phone(lib: Library, phone: FakePhone) -> None:
     assert hub.status["state"] == "not-paired"
 
 
+def test_removing_the_laptop_on_the_phone_unpairs_here_too(lib: Library, phone: FakePhone) -> None:
+    hub = _hub(lib, phone)
+    phone.scan(hub.pairing_code())
+    hub._step()
+    phone.remove(hub.identity.id)
+    hub._step()
+    assert hub.identity.phones == []
+    assert hub.status["state"] == "not-paired"
+    # The code on show pairs again.
+    phone.scan(hub.pairing_code())
+    hub._step()
+    assert hub.status["state"] == "connected" and len(hub.identity.phones) == 1
+
+
+def test_a_removal_that_isnt_signed_is_not_believed(lib: Library, phone: FakePhone) -> None:
+    hub = _hub(lib, phone)
+    phone.scan(hub.pairing_code())
+    hub._step()
+    phone.remove(hub.identity.id)
+    phone.tamper = lambda body: body + b" "
+    hub._step()
+    assert len(hub.identity.phones) == 1
+    assert hub.status["state"] == "not-paired"
+
+
 def test_network_from_hub_sh(lib: Library) -> None:
     hub = Phones(lib, "x")
     assert hub.network() == {"error": "stale"}
@@ -200,3 +226,63 @@ def test_answers_changed_on_the_way_are_refused(lib: Library, phone: FakePhone) 
     with pytest.raises(PhoneError):
         hub._step()
     assert [r.status for r in lib.recordings()] == ["receiving"]
+
+
+def test_a_recording_phone_is_busy_not_lost(lib: Library, phone: FakePhone) -> None:
+    hub = _hub(lib, phone)
+    phone.scan(hub.pairing_code())
+    phone.recording = True
+    hub._step()
+    assert hub.status["state"] == "busy"
+    phone.recording = False
+    hub._step()
+    assert hub.status["state"] == "connected"
+
+
+def test_older_recordings_stay_on_show_between_rounds(lib: Library, phone: FakePhone, monkeypatch) -> None:
+    phone.add_recording("old", _recording(), created=time.time() - 3600)
+    hub = _hub(lib, phone)
+    phone.scan(hub.pairing_code())
+    hub._step()
+    seen_mid_round = []
+    sync = hub._sync
+    monkeypatch.setattr(hub, "_sync", lambda *a: (seen_mid_round.append(hub.status.get("older")), sync(*a)))
+    hub._step()
+    assert [r["id"] for r in seen_mid_round[0]] == ["old"]
+
+
+def test_a_lost_acknowledgement_is_sent_again(lib: Library, phone: FakePhone, monkeypatch) -> None:
+    monkeypatch.setattr("vamr_hub.library._describe", lambda path: {})
+    hub = _hub(lib, phone)
+    phone.scan(hub.pairing_code())
+    hub._step()
+    phone.add_recording("2026-12-11_14-00-00", _recording())
+    received = Client.received
+    monkeypatch.setattr(Client, "received", lambda self, rec: (_ for _ in ()).throw(OSError("cut off")))
+    hub._step()
+    assert [r.status for r in lib.recordings()] == ["ready"]
+    assert phone.received.get(hub.identity.id, set()) == set()
+    monkeypatch.setattr(Client, "received", received)
+    hub._step()
+    assert phone.received[hub.identity.id] == {"2026-12-11_14-00-00"}
+
+
+def test_the_hub_hears_of_a_removal_at_once(lib: Library, phone: FakePhone) -> None:
+    hub = _hub(lib, phone)
+    phone.scan(hub.pairing_code())
+    hub._step()
+    threading.Timer(0.3, phone.remove, [hub.identity.id]).start()
+    start = time.monotonic()
+    hub._pause()  # waits at the phone, up to POLL_S
+    assert time.monotonic() - start < 1.0
+    hub._step()
+    assert hub.identity.phones == [] and hub.status["state"] == "not-paired"
+
+
+def test_without_changes_the_hub_waits_a_round(lib: Library, phone: FakePhone) -> None:
+    hub = _hub(lib, phone)
+    phone.scan(hub.pairing_code())
+    hub._step()
+    start = time.monotonic()
+    hub._pause()
+    assert time.monotonic() - start >= POLL_S - 0.1

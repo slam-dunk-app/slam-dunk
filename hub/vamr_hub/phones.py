@@ -36,6 +36,8 @@ from vamr_hub.library import Library
 
 PORT = 47800
 PROTOCOL = 1
+# The phone's answer when it removed this laptop: signed with the old key.
+UNPAIRED = 410
 # How often the hub looks for the phone, and how long it waits for an answer.
 POLL_S = 2.0
 TIMEOUT_S = 2.0
@@ -133,11 +135,17 @@ class Client:
                 message = json.loads(data or b"").get("error") or ""
             except ValueError:
                 message = ""
+            # "Removed": only believed if signed with the key, or anybody could unpair us.
+            if res.status == UNPAIRED and not (auth and self._proven(res, nonce, data)):
+                raise PhoneError(401, "The phone couldn't prove it is the paired phone.")
             raise PhoneError(res.status, message or f"The phone answered {res.status}.")
-        if auth and not hmac.compare_digest(res.getheader("X-VAMR-Proof") or "", proof(self.key, nonce, res.status, data)):
+        if auth and not self._proven(res, nonce, data):
             conn.close()
             raise PhoneError(401, "The phone couldn't prove it is the paired phone.")
         return res, data
+
+    def _proven(self, res: http.client.HTTPResponse, nonce: str, data: bytes | None) -> bool:
+        return hmac.compare_digest(res.getheader("X-VAMR-Proof") or "", proof(self.key, nonce, res.status, data))
 
     def _json(
         self, method: str, target: str, *, auth: bool = True, body: Any = None, timeout: float = TIMEOUT_S,
@@ -170,6 +178,10 @@ class Client:
 
     def unpair(self) -> None:
         self._json("DELETE", "/v1/pairing")
+
+    def wait(self, seconds: float) -> bool:
+        """Wait at the phone until something changes there, or seconds pass. True on a change."""
+        return bool(self._json("GET", f"/v1/wait?s={seconds:g}", timeout=seconds + TIMEOUT_S).get("changed"))
 
     def download(self, recording: str, path: str, dest: Path, progress: Callable[[int], None]) -> str:
         """Fetch one file into dest, continuing a partial download. Returns its SHA-256."""
@@ -214,6 +226,8 @@ class Phones:
         self.port = PORT
         self.status: dict[str, Any] = {"state": "starting"}
         self._wake = threading.Event()
+        # The connected phone's client, to wait at between rounds (see _pause).
+        self._client: Client | None = None
         self._fetch_requests: set[tuple[str, str]] = set()
 
     # -- identity and pairing ---------------------------------------------------
@@ -256,14 +270,15 @@ class Phones:
                 return p
         raise KeyError(phone_id)
 
-    def forget(self, phone_id: str) -> None:
-        """Unpair. If the phone is connected, it forgets this laptop too."""
+    def forget(self, phone_id: str, tell: bool = True) -> None:
+        """Unpair. If the phone is connected, it forgets this laptop too, unless it was the
+        phone that removed this laptop (tell=False)."""
         with self._lock:
             phone = self.phone(phone_id)
             self.identity.phones.remove(phone)
             self._save()
         status = self.status
-        if status.get("phone", {}).get("id") == phone_id and status.get("gateway"):
+        if tell and status.get("phone", {}).get("id") == phone_id and status.get("gateway"):
             try:
                 Client(status["gateway"], self.port, self.identity.id, decode_key(phone.key)).unpair()
             except (OSError, PhoneError):
@@ -319,10 +334,27 @@ class Phones:
             except Exception:  # noqa: BLE001 - keep looking
                 print(traceback.format_exc(), flush=True)
                 self.status = {"state": "error", "message": "Something went wrong; trying again."}
-            self._wake.wait(POLL_S)
+            self._pause()
             self._wake.clear()
 
+    def _pause(self) -> None:
+        """Until the next round: POLL_S, or less when the connected phone says something changed."""
+        client = self._client
+        if client is None:
+            self._wake.wait(POLL_S)
+            return
+        try:
+            client.wait(POLL_S)
+        except PhoneError as exc:
+            # Removed on the phone: the next round forgets it. Otherwise (an app without /v1/wait,
+            # say) just wait.
+            if exc.status != UNPAIRED:
+                self._wake.wait(POLL_S)
+        except (OSError, http.client.HTTPException):
+            pass  # gone: the next round finds out
+
     def _step(self) -> None:
+        self._client = None
         net = self.network()
         if net.get("error") == "stale":
             self.status = {"state": "no-network-info"}
@@ -357,8 +389,24 @@ class Phones:
         if client is None:
             self.status = {"state": "not-paired", "gateway": ip, "phone": info}
             return
-        self.status = {"state": "connected", "gateway": ip, "phone": info}
-        self._sync(client, info)
+        # What the last round found stays on show until this one has looked again.
+        before = self.status
+        same = before.get("phone", {}).get("id") == info.get("id")
+        self._client = client
+        self.status = {"state": "connected", "gateway": ip, "phone": info,
+                       **{k: before[k] for k in ("older", "transfer") if same and k in before}}
+        try:
+            self._sync(client, info)
+        except PhoneError as exc:
+            if exc.status == UNPAIRED:  # removed on the phone just now
+                self._client = None
+                self.forget(str(info.get("id")), tell=False)
+                self.status = {"state": "not-paired", "gateway": ip, "phone": info}
+                return
+            if exc.status != 503:
+                raise
+            # Recording: the phone sends nothing meanwhile, and the rest comes after.
+            self.status = {"state": "busy", "gateway": ip, "phone": info}
 
     def _pair(self, ip: str, info: dict[str, Any]) -> Client | None:
         """A client with the key the phone accepts: its own, or the one on show."""
@@ -373,6 +421,11 @@ class Phones:
             try:
                 client.connect(hub.name)
             except PhoneError as exc:
+                if exc.status == UNPAIRED and known is not None and key == known.key:
+                    # The phone removed this laptop: forget it here too, and offer the code.
+                    self.forget(phone_id, tell=False)
+                    known = None
+                    continue
                 if exc.status == 401:
                     continue
                 raise
@@ -409,6 +462,15 @@ class Phones:
             {"id": r["id"], "name": r.get("name"), "created": r.get("created"), "size": r.get("size")}
             for r in older
         ]}
+        # Here and checked, but the phone never heard (the acknowledgement got lost): tell it again.
+        ready = {r.source.get("phone_recording") for r in self.library.recordings()
+                 if r.status == "ready" and r.source.get("phone_id") == phone.id}
+        for r in on_phone:
+            if r["id"] in fetched and r["id"] in ready and r.get("received") is False:
+                try:
+                    client.received(r["id"])
+                except (OSError, PhoneError):
+                    pass  # next round
         for r in sorted(new, key=lambda r: float(r.get("created") or 0)):
             try:
                 self._fetch_one(client, phone, r)
@@ -475,7 +537,7 @@ class Phones:
         try:
             client.received(rec["id"])
         except (OSError, PhoneError):
-            pass  # the phone shows it as not yet on the laptop; harmless
+            pass  # sent again on a later round (see _sync)
 
 
 def _hash_into(digest: Any, path: Path) -> None:

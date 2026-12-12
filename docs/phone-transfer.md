@@ -39,12 +39,21 @@ vamr://pair?v=1&hub=<hub id>&name=<laptop name>&key=<pairing key>
 
 The app scans it and stores `{hub, name, key}`, replacing an earlier key for
 the same hub. The first request the hub signs with that key completes the
-pairing: from then on, the hub keeps the key for that phone, and shows a new
-code for the next one. One phone can be paired with several laptops, and one
-laptop with several phones.
+pairing on both sides at once: the hub keeps the key for that phone and shows
+a new code for the next one, and the app shows the laptop as paired. Until
+then the app waits; it can't reach the laptop itself. One phone can be paired
+with several laptops, and one laptop with several phones.
 
-A phone is unpaired on either side. If the hub unpairs while connected, it
-tells the phone (`DELETE /v1/pairing`).
+A phone is unpaired on either side, and the other side follows:
+
+- The hub tells the phone with `DELETE /v1/pairing`, if the phone is
+  connected at the time.
+- The app can't call the hub, so it keeps the removed laptop's key for 30
+  days. While it does, it answers that laptop's signed requests with **410**
+  (a `/v1/wait` in progress at once),
+  with a proof made with that key. The hub then forgets the phone and shows
+  its code again. It believes a 410 only with a valid proof, so nobody else
+  on the network can unpair it.
 
 ## Requests
 
@@ -63,7 +72,7 @@ goes over the network:
 `target` is the request target exactly as sent (path and query, percent-encoded).
 `body` is the request body, empty if there is none.
 The phone refuses with **401** and a JSON `{"error": ...}` when the hub is
-unknown, the signature is wrong, the time is more than 300 s off, or the nonce
+unknown (or **410**, signed, when the phone removed it, see Pairing), the signature is wrong, the time is more than 300 s off, or the nonce
 was seen before (keep nonces for 10 minutes).
 
 Every answer to a signed request carries
@@ -83,6 +92,7 @@ Errors are JSON `{"error": "<a sentence for the user>"}`.
 | `GET /v1/hello` (not signed) | `{"app": "VAMR Recorder", "protocol": 1, "phone": {"id": "<stable, random>", "name": "Pixel 9a"}}` |
 | `POST /v1/connect` `{"hub_name": ...}` | `{"phone": {...}}`. The phone notes the laptop as connected and updates its name. The hub sends it every 2 s while connected. |
 | `DELETE /v1/pairing` | The phone forgets this laptop. |
+| `GET /v1/wait?s=<seconds>` | Answers `{"changed": true}` as soon as something changes on the phone (a recording starts or stops, a laptop is removed), or `{"changed": false}` after at most `s` seconds (up to 5). The hub waits here between rounds, so it hears of changes at once. |
 | `GET /v1/recordings` | `{"recordings": [{"id", "name", "created" (Unix s), "size" (bytes), "received" (by this laptop)}]}`. Only complete recordings, not one being recorded. |
 | `GET /v1/recordings/<id>/files` | `{"files": [{"path": "bag/x.mcap", "size": n}]}`, every file of the dataset folder. |
 | `GET /v1/recordings/<id>/files/<path>` | The file. Supports `Range: bytes=<from>-` (206 with `Content-Range`; 416 when `from` is the size or more). |

@@ -31,12 +31,19 @@ class FakePhone:
         self.id, self.name = phone_id, name
         # hub id -> {"name", "key"}: what scanning the hub's code stores.
         self.hubs: dict[str, dict[str, Any]] = {}
+        # hub id -> the same, for laptops removed in the app.
+        self.removed: dict[str, dict[str, Any]] = {}
+        # Wakes laptops waiting at /v1/wait.
+        self._changes = threading.Condition()
+        self._version = 0
         self.received: dict[str, set[str]] = {}
         self.created: dict[str, float] = {}
         self.requests: list[str] = []
         # Changes answers after they are signed, as a machine in between could.
         self.tamper: Any = None
         self._nonces: dict[str, float] = {}
+        # Answer "busy" (503) to everything about recordings, as while recording.
+        self.recording = False
         # Cut each file download off after this many bytes (to test resuming).
         self.cut_after: int | None = None
         self.server = ThreadingHTTPServer((host, port), self._handler())
@@ -53,6 +60,17 @@ class FakePhone:
         q = parse_qs(urlsplit(code).query)
         assert code.startswith("vamr://pair?") and q["v"] == [str(PROTOCOL)]
         self.hubs[q["hub"][0]] = {"name": q["name"][0], "key": q["key"][0]}
+        self.removed.pop(q["hub"][0], None)
+
+    def remove(self, hub: str) -> None:
+        """Remove a laptop in the app: its key is kept to tell it so."""
+        self.removed[hub] = self.hubs.pop(hub)
+        self.changed()
+
+    def changed(self) -> None:
+        with self._changes:
+            self._version += 1
+            self._changes.notify_all()
 
     def add_recording(self, rec_id: str, files: dict[str, bytes], created: float | None = None) -> None:
         for path, data in files.items():
@@ -96,10 +114,11 @@ class FakePhone:
                 hub = h.get("X-VAMR-Hub") or ""
                 entry = phone.hubs.get(hub)
                 ts, nonce, mac = h.get("X-VAMR-Time") or "0", h.get("X-VAMR-Nonce") or "", h.get("X-VAMR-Auth") or ""
-                if entry is None:
+                removed = phone.removed.get(hub)
+                if entry is None and removed is None:
                     self._json({"error": "This laptop isn't paired with the phone."}, 401)
                     return None
-                key = decode_key(entry["key"])
+                key = decode_key((entry or removed)["key"])
                 length = int(h.get("Content-Length") or 0)
                 body = self.rfile.read(length) if length else b""
                 if not hmac.compare_digest(mac, sign(key, method, self.path, hub, ts, nonce, body)):
@@ -113,6 +132,9 @@ class FakePhone:
                     self._json({"error": "Replayed request."}, 401)
                     return None
                 phone._nonces[nonce] = now
+                if entry is None:
+                    self._json({"error": "This phone removed the laptop."}, 410, key)
+                    return None
                 return hub, key
 
             def _route(self, method: str) -> None:
@@ -125,11 +147,22 @@ class FakePhone:
                 if auth is None:
                     return
                 hub, key = auth
+                if path == "/v1/wait" and method == "GET":
+                    seconds = min(float(parse_qs(urlsplit(self.path).query).get("s", ["0"])[0]), 5.0)
+                    with phone._changes:
+                        since = phone._version
+                        phone._changes.wait_for(lambda: phone._version != since, timeout=seconds)
+                        changed = phone._version != since
+                    if hub not in phone.hubs:
+                        return self._json({"error": "This phone removed the laptop."}, 410, key)
+                    return self._json({"changed": changed}, key=key)
                 if path == "/v1/connect" and method == "POST":
                     return self._json({"phone": {"id": phone.id, "name": phone.name}}, key=key)
                 if path == "/v1/pairing" and method == "DELETE":
                     phone.hubs.pop(hub, None)
                     return self._json({}, key=key)
+                if phone.recording and path.startswith("/v1/recordings"):
+                    return self._json({"error": "The phone is recording."}, 503, key)
                 if path == "/v1/recordings" and method == "GET":
                     recs = [
                         {"id": d.name, "name": d.name,
