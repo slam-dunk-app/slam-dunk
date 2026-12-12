@@ -3,7 +3,8 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: vamr-ros2-backend:humble
+    image: ${VAMR_IMAGE:-ghcr.io/vamr-team/slam_smartphone:latest}
+    pull_policy: missing
     container_name: vamr_backend
     # Run as the calling user, so that recorded runs belong to them.
     user: "${VAMR_UID:-0}:${VAMR_GID:-0}"
@@ -31,7 +32,8 @@ services:
   # the backend and view the runs. Same image; only started when asked for.
   hub:
     profiles: ["hub"]
-    image: vamr-ros2-backend:humble
+    image: ${VAMR_IMAGE:-ghcr.io/vamr-team/slam_smartphone:latest}
+    pull_policy: missing
     container_name: vamr_hub
     user: "${VAMR_UID:-0}:${VAMR_GID:-0}"
     init: true

@@ -6,16 +6,40 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-IMAGE="vamr-ros2-backend:humble"
+source "${REPO_ROOT}/scripts/_backend_image.sh"
 
-if ! docker image inspect "${IMAGE}" >/dev/null 2>&1; then
-  docker compose -f "${REPO_ROOT}/docker/docker-compose.yml" build
-fi
+usage() {
+  cat <<USAGE
+Usage: $0 [--build | --pull] [pytest-args...]
+
+Runs the ROS 2 and hub unit tests inside the backend Docker image.
+
+  --build   build the backend image locally before running tests
+  --pull    pull the latest pre-built backend image before running tests
+
+Environment:
+  VAMR_IMAGE  Docker image to test against (default ${VAMR_IMAGE})
+USAGE
+}
+
+IMAGE_MODE="auto"
+PYTEST_ARGS=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --build) IMAGE_MODE="build" ;;
+    --pull) IMAGE_MODE="pull" ;;
+    *) PYTEST_ARGS+=("$1") ;;
+  esac
+  shift
+done
+
+ensure_backend_image "${IMAGE_MODE}"
 
 docker run --rm \
   -v "${REPO_ROOT}:/repo:ro" -w /repo \
   -e PYTHONDONTWRITEBYTECODE=1 \
   -e PYTHONPATH=ros2_ws/src/vamr_player:ros2_ws/src/vamr_openvins:hub \
   --entrypoint python3 \
-  "${IMAGE}" \
-  -m pytest -p no:cacheprovider "$@" ros2_ws/src/vamr_player/test ros2_ws/src/vamr_openvins/test hub/test
+  "${VAMR_IMAGE}" \
+  -m pytest -p no:cacheprovider ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"} ros2_ws/src/vamr_player/test ros2_ws/src/vamr_openvins/test hub/test

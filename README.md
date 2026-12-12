@@ -75,12 +75,14 @@ the READMEs then work unchanged. Nix is never required.
 ./scripts/hub.sh
 ```
 
-opens the hub in the browser. Drop a recording from the recording app onto it
-(the folder or the `.zip` the app shares): it is played through OpenVINS and
-then opens in a viewer made for SLAM, with the trajectory, the map, the camera
-image with the tracked features, and the tracking status. Earlier runs stay
-listed. See [`hub/README.md`](hub/README.md); to run the backend from the
-command line or with Lichtblick, see [`docs/backend-tutorial.md`](docs/backend-tutorial.md).
+pulls the pre-built multi-arch Docker image on first run (typically under a
+minute; pass `--build` to build locally) and opens the hub in the browser. Drop
+a recording from the recording app onto it (the folder or the `.zip` the app
+shares): it is played through OpenVINS and then opens in a viewer made for
+SLAM, with the trajectory, the map, the camera image with the tracked features,
+and the tracking status. Earlier runs stay listed. See
+[`hub/README.md`](hub/README.md); to run the backend from the command line or
+with Lichtblick, see [`docs/backend-tutorial.md`](docs/backend-tutorial.md).
 
 ---
 
