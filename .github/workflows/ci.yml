@@ -32,6 +32,7 @@ jobs:
       android: ${{ github.event_name != 'pull_request' || steps.filter.outputs.android == 'true' }}
       design: ${{ github.event_name != 'pull_request' || steps.filter.outputs.design == 'true' }}
       python: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python == 'true' }}
+      backend: ${{ github.event_name != 'pull_request' || steps.filter.outputs.backend == 'true' }}
     steps:
       - if: github.event_name == 'pull_request'
         id: filter
@@ -58,6 +59,14 @@ jobs:
               - vamr_msgs/**
               - pyproject.toml
               - uv.lock
+              - .github/**
+            backend:
+              - docker/**
+              - ros2_ws/**
+              - hub/**
+              - vamr_msgs/**
+              - vamr_dataset/src/vamr_dataset/recording.schema.json
+              - .dockerignore
               - .github/**
 
   android:
@@ -131,9 +140,59 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       - run: uv run --locked pytest vamr_dataset/tests importers/mars/tests
 
+  backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hub/app/package-lock.json
+      - name: Typecheck hub web app
+        working-directory: hub/app
+        run: |
+          npm ci
+          npm run check
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check registry build cache
+        id: cache
+        run: |
+          cache_ref="ghcr.io/${GITHUB_REPOSITORY,,}:buildcache-amd64"
+          if docker manifest inspect "$cache_ref" >/dev/null 2>&1; then
+            echo "cache_from=type=registry,ref=$cache_ref" >> "$GITHUB_OUTPUT"
+          else
+            echo "cache_from=" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build backend Docker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: vamr-ros2-backend:ci
+          cache-from: ${{ steps.cache.outputs.cache_from }}
+      - name: Run backend and hub unit tests
+        env:
+          VAMR_IMAGE: vamr-ros2-backend:ci
+        run: ./scripts/run_tests.sh
+
   ci:
     name: CI
-    needs: [changes, android, design, python]
+    needs: [changes, android, design, python, backend]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -147,7 +206,7 @@ jobs:
           done
 
   merge:
-    needs: ci
+    needs: [ci, changes]
     # always(): without a status function, GitHub adds success(), which is false when any job
     # before CI was skipped, so pull requests that run only some parts never merged.
     if: always() && github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.ci.result == 'success'
@@ -174,3 +233,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main
+      - name: Publish backend image
+        if: needs.changes.outputs.backend == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run backend-image.yml --repo "$GITHUB_REPOSITORY" --ref main

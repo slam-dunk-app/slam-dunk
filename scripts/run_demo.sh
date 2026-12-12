@@ -3,13 +3,15 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+source "${REPO_ROOT}/scripts/_backend_image.sh"
 
 usage() {
   cat <<USAGE
-Usage: $0 <path-to-vamr-dataset> [playback-rate] [--record [<output-dir>]]
+Usage: $0 <path-to-vamr-dataset> [playback-rate] [--record [<output-dir>]] [--build | --pull]
 
 Replays the dataset through OpenVINS and serves the result to Lichtblick or
-Foxglove on ws://localhost:8765.
+Foxglove on ws://localhost:8765. Pulls the pre-built backend image on first run
+unless --build is passed.
 
   playback-rate   speed multiplier, default 1.0 (use e.g. 0.5 if the computer
                   can't keep up in real time)
@@ -17,8 +19,12 @@ Foxglove on ws://localhost:8765.
                   ./runs): the output topics (/slam/pose, /slam/landmarks, ...)
                   as an MCAP bag in bag/, and result.json saying whether the
                   backend processed the whole recording. Stops once it has.
+  --build         build the backend image locally instead of pulling
+  --pull          pull the latest pre-built backend image before running
 
-Set ROS_DOMAIN_ID to run several stacks on one host without crosstalk.
+Environment:
+  ROS_DOMAIN_ID   set to run several stacks on one host without crosstalk
+  VAMR_IMAGE      Docker image to use (default ${VAMR_IMAGE})
 
 Example:
   $0 ./datasets/2026-11-13_14-32-05 --record
@@ -29,12 +35,15 @@ DATASET_ARG=""
 PLAYBACK_RATE="1.0"
 RECORD=false
 OUTPUT_DIR="${REPO_ROOT}/runs"
+IMAGE_MODE="auto"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --record)
       RECORD=true
       if [ "$#" -gt 1 ] && [ "${2#-}" = "$2" ]; then OUTPUT_DIR="$2"; shift; fi ;;
+    --build) IMAGE_MODE="build" ;;
+    --pull) IMAGE_MODE="pull" ;;
     *)
       if [ -z "${DATASET_ARG}" ]; then DATASET_ARG="$1"; else PLAYBACK_RATE="$1"; fi ;;
   esac
@@ -103,7 +112,8 @@ echo " Viewer  : Open https://app.lichtblick.dev (or Foxglove)"
 echo "           Connect -> Foxglove WebSocket -> ws://localhost:8765"
 echo "============================================================"
 
-docker compose -f "${REPO_ROOT}/docker/docker-compose.yml" up --build --abort-on-container-exit --exit-code-from vamr_backend
+ensure_backend_image "${IMAGE_MODE}"
+docker compose -f "${REPO_ROOT}/docker/docker-compose.yml" up --no-build --abort-on-container-exit --exit-code-from vamr_backend
 
 if [ "${RECORD}" = true ]; then
   # The backend writes result.json when it has processed the whole recording

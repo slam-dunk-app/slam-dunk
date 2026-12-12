@@ -6,8 +6,9 @@ A web app to process recordings with a SLAM backend and look at the results.
 ./scripts/hub.sh
 ```
 
-builds the backend's Docker image (the first time takes a while), starts the
-hub and opens <http://localhost:8080>. Ctrl-C stops it.
+pulls the pre-built backend Docker image on first run (pass `--build` to build
+locally after edits, or `--pull` to refresh), starts the hub and opens
+<http://localhost:8080>. Ctrl-C stops it.
 
 1. **Add a recording.** Drop the recording's folder (`recording.yaml` and
    `bag/`) or the `.zip` the recording app shares onto the page, or choose
@@ -27,6 +28,7 @@ hub and opens <http://localhost:8080>. Ctrl-C stops it.
 | `VAMR_HUB_PORT` | `8080` | port on `localhost` |
 | `VAMR_HUB_LIBRARY` | `./library` | where runs are kept |
 | `VAMR_HUB_RATE` | `1.0` | playback speed for the backend; lower it if the computer can't keep up (the run then fails with a message saying so) |
+| `VAMR_IMAGE` | `ghcr.io/vamr-team/slam_smartphone:latest` | backend Docker image to pull or build |
 
 ## The viewer
 

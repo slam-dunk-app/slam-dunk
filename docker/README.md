@@ -23,8 +23,19 @@ dataset), see [`docs/backend-tutorial.md`](../docs/backend-tutorial.md).
 and `result.json` saying whether the backend processed the whole recording. It
 stops once the backend has, and exits with an error if it couldn't.
 
-The first run builds the ROS 2 Humble + OpenVINS container image (which takes a
-few minutes on first build and is cached afterward).
+The first run pulls the pre-built multi-arch image
+(`ghcr.io/vamr-team/slam_smartphone:latest`, supporting both `linux/amd64` and
+`linux/arm64`) so setup typically finishes in under a minute, falling back to a
+local build if the registry image isn't reachable.
+
+- Pass `--build` to build locally (for example after editing `ros2_ws/` or
+  `hub/`), or `--pull` to refresh the pre-built image.
+- Override the image name or tag with `VAMR_IMAGE` (e.g.
+  `VAMR_IMAGE=vamr-ros2-backend:local ./scripts/run_demo.sh ... --build`).
+
+> **Maintainer note:** After the first `Backend image` workflow run publishes
+> the package to GHCR, set the `slam_smartphone` package visibility to
+> **Public** in GitHub Packages so anyone can pull without `docker login`.
 
 ### Viewing in the browser (Lichtblick / Foxglove)
 
