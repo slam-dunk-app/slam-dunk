@@ -73,4 +73,6 @@ dependencies {
     implementation(libs.coroutines.android)
     // The Android build of zstd-jni: the aar, with native libraries for each ABI.
     implementation(libs.zstd.jni) { artifact { type = "aar" } }
+    // Finds the hub's pairing code in the camera's frames (transfer/CodeScanner.kt). Apache 2.0.
+    implementation(libs.zxing.cpp)
 }

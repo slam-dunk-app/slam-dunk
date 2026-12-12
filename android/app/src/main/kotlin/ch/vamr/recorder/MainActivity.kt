@@ -51,6 +51,14 @@ class MainActivity : ComponentActivity() {
         controller?.refreshPermissions()
     }
 
+    /** What to do once the local network question is answered (pairing goes on either way). */
+    private var afterLocalNetwork: (() -> Unit)? = null
+    private val localNetworkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        controller?.refreshPermissions()
+        afterLocalNetwork?.invoke()
+        afterLocalNetwork = null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
@@ -73,6 +81,9 @@ class MainActivity : ComponentActivity() {
             share = { id -> controller?.share(id) { startActivity(it) } },
             delete = { id -> controller?.delete(id) ?: scenario?.dispatch(ch.vamr.core.Event.DeleteRecording(id)) },
             showFolder = { id -> controller?.storage?.showFolder(id) },
+            pair = { controller?.pair(::askLocalNetwork) ?: scenario?.dispatch(ch.vamr.core.Event.Pair) },
+            allowLocalNetwork = { if (controller != null) askLocalNetwork {} else scenario?.dispatch(ch.vamr.core.Event.AllowLocalNetwork) },
+            removeLaptop = { id -> (controller?.let { it::dispatch } ?: scenario?.let { it::dispatch })?.invoke(ch.vamr.core.Event.RemoveLaptop(id)) },
             now = { System.nanoTime() / 1e6 },
             wallNow = { scenario?.wallNow() ?: System.currentTimeMillis() },
             reducedMotion = ::reducedMotion,
@@ -95,7 +106,19 @@ class MainActivity : ComponentActivity() {
         scenario?.start()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (controller != null) ch.vamr.recorder.transfer.Transfer.visible(true)
+    }
+
+    override fun onPause() {
+        // A transfer that started goes on in the background (behaviour.md, "Laptops").
+        if (controller != null) ch.vamr.recorder.transfer.Transfer.visible(false)
+        super.onPause()
+    }
+
     override fun onStop() {
+        if (controller != null) ch.vamr.recorder.transfer.Transfer.hidden()
         controller?.stop()
         scenario?.stop()
         super.onStop()
@@ -136,6 +159,21 @@ class MainActivity : ComponentActivity() {
                 else -> locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             }
             Sensor.IMU -> {}
+        }
+    }
+
+    /**
+     * Local network access, for laptops to fetch recordings: the system's dialog while it may
+     * still ask, the app's settings after that. [then] runs once it's answered.
+     */
+    private fun askLocalNetwork(then: () -> Unit) {
+        val permission = "android.permission.ACCESS_LOCAL_NETWORK"
+        if (askedTwice(permission)) {
+            openAppSettings()
+            then()
+        } else {
+            afterLocalNetwork = then
+            localNetworkPermission.launch(permission)
         }
     }
 

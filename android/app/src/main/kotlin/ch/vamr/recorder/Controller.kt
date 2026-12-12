@@ -19,6 +19,10 @@ import android.util.Log
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import ch.vamr.core.LaptopCode
+import ch.vamr.recorder.transfer.CodeScanner
+import ch.vamr.recorder.transfer.Pairings
+import ch.vamr.recorder.transfer.Transfer
 import ch.vamr.core.AppState
 import ch.vamr.core.CameraAccess
 import ch.vamr.core.Context as StateContext
@@ -138,14 +142,30 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** The recording in progress's own rate; main thread only. */
     private var recentRate: RecentRate? = null
 
+    // Sending to laptops (behaviour.md, "Laptops"): the server lives for the whole process.
+    private val transfer = Transfer.also { it.init(context) }
+
+    /** Pairing codes seen in the feed, by laptop id: Pair uses the one the card offers. */
+    private val codes = HashMap<String, Pairings.Code>()
+
+    /** The feed may be searched for pairing codes: the main screen, not recording. */
+    @Volatile private var scanning = false
+    private val scanner = CodeScanner { code ->
+        main.post {
+            codes[code.hub] = code
+            dispatch(Event.CodeSeen(LaptopCode(code.hub, code.name)))
+        }
+    }
+
     val state = run {
         val settings = AppSettings(prefs.getBoolean(KEY_IMU, true), prefs.getBoolean(KEY_GPS, true), loadFrameRate(), loadCamera())
         mutableStateOf(
             AppState(
-                permissions = Permissions(cameraAccess(), ch.vamr.core.Access.GRANTED, locationAccess()),
+                permissions = Permissions(cameraAccess(), ch.vamr.core.Access.GRANTED, locationAccess(), localNetworkAccess()),
                 settings = settings,
                 measurements = measure(settings),
                 recordings = emptyList(),
+                laptops = transfer.laptops(),
             ),
         )
     }
@@ -166,11 +186,16 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val after = update(before, e, ctx)
         if (after === before) return
         state.value = after
+        scanning = after.recording == null && after.page == null
+        camera?.protectHighlights = scanning
         effects(before, after)
         followCamera()
     }
 
     private fun effects(before: AppState, after: AppState) {
+        // Nothing is sent while recording (behaviour.md, "Laptops").
+        if ((before.recording == null) != (after.recording == null)) transfer.recording = after.recording != null
+        for (gone in before.laptops.map { it.id } - after.laptops.map { it.id }.toSet()) transfer.remove(gone)
         val r = after.recording
         if (before.recording == null && r != null) startRecording(r.id, r.cameraId)
         if (before.recording != null && r == null) stopRecording(before.recording!!.id)
@@ -205,6 +230,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** The app is visible: open the camera, start the sensors, look at the storage. */
     fun start() {
         started = true
+        transfer.listener = transferEvents
         mains = mainsHz(country())
         val current = choices.map { failedRatesKey(it.id) }.toSet()
         prefs.all.keys.filter { it.startsWith("failedRates:") && it !in current }.forEach { key -> prefs.edit { remove(key) } }
@@ -308,6 +334,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             }
         })
         camera = cam
+        cam.protectHighlights = scanning
         cam.open(texture)
     }
 
@@ -395,6 +422,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         // Only the open camera's frames, and only of the camera the recording started with: one
         // being replaced may still deliver a few (behaviour.md, "Camera").
         if (r == null || from !== camera || from.choice.id != recordingChoice?.id) {
+            // On the main screen, the feed is searched for a laptop's pairing code.
+            if (r == null && scanning && from === camera) scanner.offer(frame.data, frame.width, frame.height)
             frame.release()
             return
         }
@@ -537,9 +566,51 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     }
 
     private fun refreshRecordings() {
-        val list = storage.list()
+        val list = storage.list().map { it.copy(onLaptops = transfer.pairings.receivedBy(it.id)) }
         main.post { dispatch(Event.RecordingsChanged(list)) }
     }
+
+    // Laptops
+
+    private val transferEvents = object : Transfer.Listener {
+        override fun onLaptops(laptops: List<ch.vamr.core.Laptop>) {
+            // Laptops that unpaired themselves on the hub are gone here too.
+            for (l in state.value.laptops) if (laptops.none { it.id == l.id }) dispatch(Event.RemoveLaptop(l.id))
+            dispatch(Event.LaptopsChanged(laptops))
+        }
+
+        override fun onSending(sending: ch.vamr.core.Sending?) = dispatch(Event.SendingChanged(sending))
+
+        override fun onReceived(laptop: String, recording: String) = dispatch(Event.RecordingFetched(recording, laptop))
+    }
+
+    /**
+     * Pair on the pairing card: asks for local network access where Android needs it ([ask] runs
+     * the system's dialog and calls back), then pairs with the code the card offers.
+     */
+    fun pair(ask: (then: () -> Unit) -> Unit) {
+        val laptop = state.value.card?.takeIf { it.kind == ch.vamr.core.Card.Kind.PAIR }?.laptop ?: return
+        val code = codes[laptop.id] ?: return
+        val finish = {
+            transfer.pair(code)
+            dispatch(Event.PermissionsChanged(localNetwork = localNetworkAccess()))
+            dispatch(Event.Pair)
+            dispatch(Event.LaptopsChanged(transfer.laptops()))
+        }
+        if (localNetworkAccess() == ch.vamr.core.Access.GRANTED) finish() else ask(finish)
+    }
+
+    fun localNetworkAccess(): ch.vamr.core.Access =
+        if (Build.VERSION.SDK_INT < LOCAL_NETWORK_SDK ||
+            context.checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+        ) {
+            ch.vamr.core.Access.GRANTED
+        } else {
+            ch.vamr.core.Access.DENIED
+        }
+
+    /** Whether Android has a local network permission to ask for. */
+    val localNetworkAsked: Boolean get() = Build.VERSION.SDK_INT >= LOCAL_NETWORK_SDK
 
     // Recordings page
 
@@ -583,6 +654,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             else -> CameraAccess.GRANTED
         }
         val location = locationAccess()
+        val localNetwork = localNetworkAccess()
+        if (localNetwork != current.localNetwork) dispatch(Event.PermissionsChanged(localNetwork = localNetwork))
         if (cameraNow != current.camera || location != current.location) {
             dispatch(Event.PermissionsChanged(camera = cameraNow, location = location))
             applySensors()
@@ -661,6 +734,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         private const val TAG = "Controller"
         const val RECORDER = "vamr-recorder"
         private const val KEY_IMU = "imu"
+
+        /** Android 17 (API 37): apps need this to talk to the local network. */
+        private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+        private const val LOCAL_NETWORK_SDK = 37
         private const val KEY_GPS = "gps"
         /** "auto", or the manual rate. */
         private const val KEY_FRAME_RATE = "frameRate"
@@ -684,6 +761,6 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         /** Space left for the system: a recording stops before the storage is completely full. */
         const val RESERVE_BYTES = 300_000_000L
 
-        val TIMING = Timing(Tokens.motion.page.closeDuration, Tokens.motion.card.autoDismiss, Tokens.motion.recordings.undoWindow)
+        val TIMING = Timing(Tokens.motion.page.closeDuration, Tokens.motion.card.autoDismiss, Tokens.motion.recordings.undoWindow, Tokens.motion.pairing.reofferAfter, Tokens.motion.pairing.confirmWithin)
     }
 }

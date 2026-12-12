@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import ch.vamr.core.AppState
 import ch.vamr.core.Context as StateContext
 import ch.vamr.core.Event
+import ch.vamr.core.Laptop
 import ch.vamr.core.PageId
 import ch.vamr.core.Scenarios
 import ch.vamr.core.Sensor
@@ -83,6 +84,11 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
             is Scenarios.Action.Permissions -> dispatch(a.change)
             is Scenarios.Action.FrameRates -> dispatch(Event.FrameRatesChanged(a.frameRates))
             is Scenarios.Action.Cameras -> dispatch(Event.CamerasChanged(a.cameras))
+            is Scenarios.Action.Code -> dispatch(Event.CodeSeen(scenarios.codeLaptop(state.value, a.laptop)))
+            is Scenarios.Action.Connect -> {
+                val id = scenarios.codeLaptop(state.value, a.laptop).id
+                dispatch(Event.LaptopsChanged(listOf(Laptop(id, a.laptop, connected = true, lastSeen = scenarios.nowMs))))
+            }
             is Scenarios.Action.Tap -> tap(a.target)
         }
     }
@@ -106,6 +112,9 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
             "select" -> s.recordings.getOrNull(arg!!.toInt())?.let { dispatch(Event.SelectRecording(it.id)) }
             "delete" -> s.page?.selected?.let { dispatch(Event.DeleteRecording(it)) }
             "undo" -> dispatch(Event.UndoDelete)
+            "pair" -> dispatch(Event.Pair)
+            "allowLocalNetwork" -> dispatch(Event.AllowLocalNetwork)
+            "remove" -> s.laptops.getOrNull(arg!!.toInt())?.let { dispatch(Event.RemoveLaptop(it.id)) }
             else -> {} // share, folder: nothing to show in a scenario
         }
     }

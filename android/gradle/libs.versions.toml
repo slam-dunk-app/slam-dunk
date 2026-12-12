@@ -8,6 +8,7 @@ lifecycle = "2.11.0"
 coroutines = "1.11.0"
 serialization = "1.13.0"
 zstd = "1.5.7-26"
+zxing-cpp = "3.2.0"
 junit = "6.1.3"
 androidx-test-junit = "1.3.0"
 androidx-test-runner = "1.7.0"
@@ -27,6 +28,7 @@ coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", ve
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 zstd-jni = { module = "com.github.luben:zstd-jni", version.ref = "zstd" }
+zxing-cpp = { module = "io.github.zxing-cpp:android", version.ref = "zxing-cpp" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
