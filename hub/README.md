@@ -10,23 +10,27 @@ backend and look at the results.
 builds the backend's Docker image (the first time takes a while), starts the
 hub and opens <http://localhost:8080>. Ctrl-C stops it.
 
-1. **Pair your phone** (once). Turn on the phone's hotspot and connect the
-   laptop to it, then point the recording app's camera at the code on the
-   page and tap *Pair*.
+The page is the library: the recordings, newest first, by day. The chip at
+the top right shows the phone's connection; click it for the details.
+
+1. **Pair your phone** (once). Click *Pair a phone*, turn on the phone's
+   hotspot and connect the laptop to it, then point the recording app's
+   camera at the code and tap *Pair*. The steps tick off as they happen.
 2. **Recordings come over by themselves.** Whenever the laptop is on the
    paired phone's hotspot and the app is open, the hub fetches new
    recordings and checks them. Older recordings, from before pairing, are
-   listed with a *Fetch* button. How it works:
+   in the phone's panel with a *Fetch* button. How it works:
    [docs/phone-transfer.md](../docs/phone-transfer.md).
 
-   You can also drop a recording's folder (`recording.yaml` and `bag/`) or the
-   `.zip` the app shares onto the page.
+   You can also import a recording: drop its folder (`recording.yaml` and
+   `bag/`) or the `.zip` the app shares anywhere on the page, or use
+   *Import*.
 3. **Process a recording.** The hub plays it through OpenVINS, as
    `scripts/run_demo.sh --record` does, then makes the file the viewer opens.
-   That's a run: a recording can have several. Runs are processed one at a
-   time, in real time: a 1 minute recording takes a little over a minute.
-4. **View the run.** It opens in the viewer when it's ready, if you started it
-   in that tab. Recordings and runs stay in the list until you delete them.
+   That's a run. Runs are processed one at a time, in real time: a 1 minute
+   recording takes a little over a minute.
+4. **Play it.** A card shows its recording's latest run; earlier runs, the
+   log and *Delete* are in its menu.
 
 ## Settings
 

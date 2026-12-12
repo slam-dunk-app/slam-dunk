@@ -449,7 +449,12 @@ class Phones:
     def _sync(self, client: Client, info: dict[str, Any]) -> None:
         phone = self.phone(str(info["id"]))
         on_phone = client.recordings()
-        fetched = set(phone.fetched)
+        # Fetched under this pairing, or under an earlier one (the library has it, checked; a
+        # failed one is offered again).
+        fetched = set(phone.fetched) | {
+            r.source.get("phone_recording") for r in self.library.recordings()
+            if r.source.get("phone_id") == phone.id and r.status == "ready"
+        }
         # Started fetching (before a restart, say): carry on, whatever its age.
         started = {r.source.get("phone_recording") for r in self.library.recordings()
                    if r.status == "receiving" and r.source.get("phone_id") == phone.id}

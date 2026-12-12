@@ -119,10 +119,14 @@ def test_only_ready_recordings_are_processed(lib: Library) -> None:
     _upload(lib, rec.id, _recording())
     lib.finish(rec.id)
     first = lib.process(rec.id)
+    assert first.status == "queued"
+    # Once at a time: a second click doesn't queue it again.
+    with pytest.raises(PermissionError):
+        lib.process(rec.id)
+    lib.delete_run(first.id)
     second = lib.process(rec.id)
-    assert first.status == second.status == "queued"
     [entry] = lib.overview()
-    assert {r["id"] for r in entry["runs"]} == {first.id, second.id}
+    assert [r["id"] for r in entry["runs"]] == [second.id]
 
 
 def test_deleting_a_recording_deletes_its_runs(lib: Library) -> None:

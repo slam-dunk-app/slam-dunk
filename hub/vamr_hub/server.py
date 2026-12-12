@@ -105,6 +105,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(asdict(lib.finish(rec_id)))
         if rest == "runs" and method == "POST":
             return self._json(asdict(lib.process(rec_id)), HTTPStatus.CREATED)
+        if rest == "thumbnail.jpg" and method in ("GET", "HEAD"):
+            # A recording's files never change once it's ready.
+            return self._file(lib.thumbnail(rec_id), "image/jpeg", "max-age=86400")
         self._error(HTTPStatus.NOT_FOUND, "No such API.")
 
     def _run_route(self, method: str, run_id: str, rest: str) -> None:

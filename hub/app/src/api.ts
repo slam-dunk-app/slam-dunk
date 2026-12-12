@@ -92,6 +92,9 @@ export const api = {
   finish: (id: string) => call<RecordingInfo>("POST", `${rec(id)}/finish`),
   process: (id: string) => call<RunInfo>("POST", `${rec(id)}/runs`),
   removeRecording: (id: string) => call<unknown>("DELETE", rec(id)),
+  /** Deletes even as the page goes away. */
+  removeRecordingNow: (id: string) => void fetch(`api/${rec(id)}`, { method: "DELETE", keepalive: true }),
+  thumbnailUrl: (id: string) => `api/${rec(id)}/thumbnail.jpg`,
   run: (id: string) => call<RunInfo>("GET", run(id)),
   removeRun: (id: string) => call<unknown>("DELETE", run(id)),
   viewerUrl: (id: string) => `api/${run(id)}/viewer.mcap`,

@@ -286,3 +286,35 @@ def test_without_changes_the_hub_waits_a_round(lib: Library, phone: FakePhone) -
     start = time.monotonic()
     hub._pause()
     assert time.monotonic() - start >= POLL_S - 0.1
+
+
+def test_pairing_again_doesnt_offer_what_the_library_has(lib: Library, phone: FakePhone, monkeypatch) -> None:
+    monkeypatch.setattr("vamr_hub.library._describe", lambda path: {})
+    hub = _hub(lib, phone)
+    phone.scan(hub.pairing_code())
+    hub._step()
+    phone.add_recording("2026-12-11_14-00-00", _recording())
+    hub._step()
+    hub.forget(phone.id)
+    phone.scan(hub.pairing_code())
+    hub._step()
+    hub._step()
+    assert hub.status.get("older") == []
+    assert len(lib.recordings()) == 1
+
+
+def test_a_failed_transfer_is_offered_again_after_pairing_again(lib: Library, phone: FakePhone, monkeypatch) -> None:
+    monkeypatch.setattr("vamr_hub.library._describe", lambda path: {})
+    hub = _hub(lib, phone)
+    phone.scan(hub.pairing_code())
+    hub._step()
+    phone.add_recording("2026-12-11_14-00-00", _recording(), created=time.time() - 3600)
+    hub.fetch(phone.id, "2026-12-11_14-00-00")
+    hub._step()
+    [rec] = lib.recordings()
+    lib.fail(rec.id, "broken on the way")
+    hub.forget(phone.id)
+    phone.scan(hub.pairing_code())
+    hub._step()
+    hub._step()
+    assert [r["id"] for r in hub.status.get("older", [])] == ["2026-12-11_14-00-00"]

@@ -1,6 +1,9 @@
 import { api } from "./api";
 import { readRun } from "./data/mcap";
-import { startLibrary } from "./library";
+import { fullTitle, startLibrary } from "./library";
+import { icon } from "./ui";
+import mark from "../../../design/app-icon/mark-dark.svg";
+import favicon from "../../../design/app-icon/favicon.svg";
 import { LandmarkMap, Run, type Status } from "./data/run";
 import { CameraView } from "./view/cameraView";
 import { Images } from "./view/images";
@@ -45,15 +48,12 @@ async function openRun(id: string): Promise<void> {
     location.search = `?run=${encodeURIComponent(id)}`;
     return;
   }
-  $("start").hidden = false;
-  $("drop").hidden = true;
-  $("recording-list").hidden = true;
-  $("phone").hidden = true;
+  $("opening").hidden = false;
   try {
     const info = await api.recording((await api.run(id)).recording_id);
-    document.title = `${info.name} · VAMR Hub`;
-    document.querySelector(".start h1")!.textContent = info.name;
-    document.querySelector<HTMLElement>(".start .lead")!.hidden = true;
+    const name = fullTitle(info);
+    document.title = `${name} · VAMR Hub`;
+    $("opening-name").textContent = name;
     progress("Downloading…", 0);
     const res = await fetch(api.viewerUrl(id));
     if (!res.ok || !res.body) throw new Error(`The hub answered ${res.status}.`);
@@ -71,7 +71,7 @@ async function openRun(id: string): Promise<void> {
     progress("Reading…", 0);
     const run = new Run(await readRun(new Blob(chunks as BlobPart[]), (f) => progress("Reading…", f)));
     if (!run.poses.length) throw new Error("It has no poses (/slam/pose): the backend never initialized.");
-    startViewer(run, info.name);
+    startViewer(run, name);
   } catch (e) {
     showError(e);
   }
@@ -88,7 +88,7 @@ function fmtTime(t: number): string {
 }
 
 function startViewer(run: Run, name: string): void {
-  $("start").hidden = true;
+  $("opening").hidden = true;
   $("app").hidden = false;
 
   const info = run.info;
@@ -287,6 +287,12 @@ function cameraControls(camera: CameraView): HTMLElement {
 }
 
 // ---------------------------------------------------------------- boot
+
+// The app's mark (design/app-icon) as the tab's icon and in the top bar.
+document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = favicon;
+for (const id of ["brand-mark", "empty-mark"]) $<HTMLImageElement>(id).src = mark;
+$("import-icon").replaceWith(icon("import"));
+$("drop-icon").replaceWith(icon("import", "icon drop-icon"));
 
 const runParam = params.get("run");
 if (runParam) openRun(runParam);

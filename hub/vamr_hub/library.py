@@ -102,6 +102,18 @@ class Library:
             raise KeyError(recording_id)
         return self.root / "recordings" / recording_id
 
+    def thumbnail(self, recording_id: str) -> Path:
+        """The recording's picture for the library, made the first time it's asked for."""
+        rec = self.recording(recording_id)
+        path = self.recording_dir(recording_id) / "thumbnail.jpg"
+        if not path.is_file():
+            if rec.status != "ready":
+                raise KeyError(recording_id)
+            from vamr_hub.viewer_file import make_thumbnail  # needs ROS and OpenCV
+
+            make_thumbnail(self.recording_dir(recording_id) / "data", path)
+        return path
+
     def run_dir(self, run_id: str) -> Path:
         if not _ID.match(run_id):
             raise KeyError(run_id)
@@ -257,6 +269,8 @@ class Library:
         with self._lock:
             if self.recording(recording_id).status != "ready":
                 raise PermissionError("This recording isn't ready to be processed.")
+            if any(r.recording_id == recording_id and r.status in ("queued", "processing") for r in self.runs()):
+                raise PermissionError("This recording is already being processed.")
             run = Run(id=new_id(), recording_id=recording_id, created=time.time())
             self.run_dir(run.id).mkdir(parents=True)
             self._save(run)
