@@ -297,7 +297,8 @@ function renderPairing(i: PhonesInfo): void {
     const qr = qrcode(0, "L");
     qr.addData(i.code);
     qr.make();
-    $("pairing-qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 3, scalable: true });
+    // No margin: the box's padding is the quiet zone (style.css).
+    $("pairing-qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
   }
 
   // Which steps are done, as far as the hub can tell.

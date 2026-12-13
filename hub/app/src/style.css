@@ -828,11 +828,15 @@ body.panel-open .panel {
 }
 
 .pairing-qr {
-  width: min(64vh, 540px, 88vw);
+  --qr-size: min(64vh, 540px, 88vw);
+  width: var(--qr-size);
   aspect-ratio: 1;
   flex: none;
-  border-radius: 28px;
-  overflow: hidden;
+  box-sizing: border-box;
+  /* The quiet zone: about four modules of white around the code, so the rounded corners stay
+     clear of the finder patterns. */
+  padding: calc(var(--qr-size) * 0.09);
+  border-radius: 24px;
   background: #fff;
   transition:
     opacity 0.4s,
