@@ -1,4 +1,4 @@
-package ch.vamr.recorder.ui
+package ch.vamr.slamdunk.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background

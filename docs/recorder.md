@@ -172,7 +172,7 @@ bytes per pixel. On a Pixel 9a two recordings took 0.56 (bright) and 0.62
 (partly dark). While recording, the rate is this recording's own over the last
 10 s whenever that is higher.
 
-Recordings go to `Documents/VAMR Recorder/<yyyy-MM-dd_HH-mm-ss>/`, a shared
+Recordings go to `Documents/SLAM Dunk/<yyyy-MM-dd_HH-mm-ss>/`, a shared
 folder the file manager and a computer over USB can see. (Android 10: the
 app's own folder under `Android/data`, since it can't write to shared
 folders without a storage permission.) Share sends a zip of the dataset
@@ -188,7 +188,7 @@ Debug builds take intent extras that make any phone behave like one lacking
 something:
 
 ```sh
-adb shell am start -n ch.vamr.recorder/.MainActivity \
+adb shell am start -n ch.vamr.slamdunk/.MainActivity \
   --ez manual_exposure false --ez boot_clock false
 ```
 

@@ -1,4 +1,4 @@
-package ch.vamr.recorder.recording
+package ch.vamr.slamdunk.recording
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -21,7 +21,7 @@ import java.time.format.DateTimeFormatter
 /**
  * Where recordings live: one dataset folder each, named by when it started
  * (`2026-11-13_14-32-05`), in a shared folder the file manager and a computer over USB can see:
- * `Documents/VAMR Recorder`. Android 10 doesn't let apps write there without a storage permission,
+ * `Documents/SLAM Dunk`. Android 10 doesn't let apps write there without a storage permission,
  * so there it's the app's own folder under `Android/data`.
  */
 class Storage(private val context: Context) {
@@ -166,7 +166,7 @@ class Storage(private val context: Context) {
     }
 
     companion object {
-        const val FOLDER = "VAMR Recorder"
+        const val FOLDER = "SLAM Dunk"
         private const val TAG = "Storage"
         private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
         private val NAME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")

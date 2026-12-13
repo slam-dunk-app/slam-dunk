@@ -1,13 +1,14 @@
 # App icon
 
-A camera lens with one ring in orbit: the camera and the IMU, the two things
-the app records, in one mark. The red dot is the record colour
-(`color.record`).
+A trajectory drawn as an S, the S of SLAM: a trail that fades in from where
+the phone started and ends in a dot, the camera now. It uses the hub viewer's
+colours, the trajectory blue `#0a84ff` and a white camera, so the icon looks
+like what you see while SLAM runs.
 
 It comes in two themes:
 
-- **Graphite** (dark ground, white ring): the launcher icon on every platform.
-- **Warm light** (light ground, ink ring): for light surfaces, such as a
+- **Graphite** (dark ground, white head): the launcher icon on every platform.
+- **Warm light** (light ground, ink head): for light surfaces, such as a
   website in light mode.
 
 ## Files
@@ -36,7 +37,7 @@ PNGs in each `mipmap-*dpi` folder, combined by `mipmap-anydpi/ic_launcher.xml`.
 Everything is drawn on Android's adaptive-icon canvas of 108 units. Launchers
 show the inner 72 and cut them to their own shape (circle, squircle, rounded
 square). Only a centred circle of 66 units survives every shape; the whole
-drawing stays inside it, with about 2 units to spare at the ring's tips. The
+drawing stays inside it, with a few units to spare. The
 other platforms use the same inner 72 (cropped files), or the whole canvas
 where a mask is applied later (the maskable web icon).
 
@@ -53,15 +54,13 @@ In a web app manifest: `icon-192.png` and `icon-512.png` with
 
 ## How it is made
 
-[`settings.json`](settings.json) describes the icon: lens, dot, ring and one
-group per theme. [`tools/app-icon/render.ts`](../tools/app-icon/render.ts)
+[`settings.json`](settings.json) describes the icon: the trail's path, width
+and fade, the head, and one group of colours per theme. [`tools/app-icon/render.ts`](../tools/app-icon/render.ts)
 draws it as SVG from those settings (the types there document each value),
 and `npm run app-icon` writes every file here and the Android layers. The PNGs
 are rendered from the SVGs by headless Chromium at each size, not scaled from
-one large image. The glass, glow and fades rely on SVG masks, blur filters and
-gradients that other renderers (Android's vector drawables, JVM SVG libraries)
-draw wrongly; that is also why Android gets PNGs, and why they are committed:
-building the apps shouldn't need Chromium.
+one large image. Android gets PNGs, and they are committed, so that building
+the apps doesn't need Chromium.
 
 To change the icon, edit `settings.json` (or the renderer), run
 `npm run app-icon`, look at the result and commit everything it changed.

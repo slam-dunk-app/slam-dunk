@@ -1,12 +1,12 @@
-package ch.vamr.recorder.capture
+package ch.vamr.slamdunk.capture
 
 import android.content.Intent
-import ch.vamr.recorder.BuildConfig
+import ch.vamr.slamdunk.BuildConfig
 
 /**
  * Debug builds only: make this phone behave like phones that lack something, to test the
  * fallbacks without those phones. Set with intent extras, e.g.
- * `adb shell am start -n ch.vamr.recorder/.MainActivity --ez manual_exposure false --ez boot_clock false`.
+ * `adb shell am start -n ch.vamr.slamdunk/.MainActivity --ez manual_exposure false --ez boot_clock false`.
  */
 object Overrides {
     /** False: use the camera's own auto-exposure, as on phones without manual sensor control. */

@@ -1,4 +1,4 @@
-package ch.vamr.recorder
+package ch.vamr.slamdunk
 
 import android.Manifest
 import android.content.Context
@@ -43,15 +43,15 @@ import ch.vamr.dataset.ImuHistory
 import ch.vamr.dataset.RecentRate
 import ch.vamr.dataset.RecordingInfo
 import ch.vamr.dataset.SizeEstimate
-import ch.vamr.recorder.capture.Camera
-import ch.vamr.recorder.capture.CameraChoice
-import ch.vamr.recorder.capture.CameraClock
-import ch.vamr.recorder.capture.CapturedFrame
-import ch.vamr.recorder.capture.Gps
-import ch.vamr.recorder.capture.Imu
-import ch.vamr.recorder.recording.Recorder
-import ch.vamr.recorder.recording.Storage
-import ch.vamr.recorder.ui.gl.GlassRenderer
+import ch.vamr.slamdunk.capture.Camera
+import ch.vamr.slamdunk.capture.CameraChoice
+import ch.vamr.slamdunk.capture.CameraClock
+import ch.vamr.slamdunk.capture.CapturedFrame
+import ch.vamr.slamdunk.capture.Gps
+import ch.vamr.slamdunk.capture.Imu
+import ch.vamr.slamdunk.recording.Recorder
+import ch.vamr.slamdunk.recording.Storage
+import ch.vamr.slamdunk.ui.gl.GlassRenderer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -457,8 +457,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     "imu_sensor" to imu.description(),
                     "imu_nominal_rate_hz" to nominalRate?.let { Math.round(it * 10) / 10.0 },
                     "imu_rate" to if (measuredRate != null) "measured" else "nominal",
-                    "exposure_cap_s" to ch.vamr.recorder.capture.Exposure.MAX_EXPOSURE_NS / 1e9,
-                    "manual_exposure" to (c.hasManualSensor && ch.vamr.recorder.capture.Overrides.manualExposure),
+                    "exposure_cap_s" to ch.vamr.slamdunk.capture.Exposure.MAX_EXPOSURE_NS / 1e9,
+                    "manual_exposure" to (c.hasManualSensor && ch.vamr.slamdunk.capture.Overrides.manualExposure),
                     "stabilisation" to stabilisation(c).name.lowercase(),
                 ),
             ),
@@ -659,7 +659,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
     companion object {
         private const val TAG = "Controller"
-        const val RECORDER = "vamr-recorder"
+        const val RECORDER = "slam-dunk"
         private const val KEY_IMU = "imu"
         private const val KEY_GPS = "gps"
         /** "auto", or the manual rate. */

@@ -58,7 +58,7 @@ class Synthetic(
     }
 
     val info = RecordingInfo(
-        device = RecordingInfo.Device("Synthetic", "jvm", "vamr-recorder test"),
+        device = RecordingInfo.Device("Synthetic", "jvm", "slam-dunk test"),
         camera = RecordingInfo.Camera(
             id = "back ultra-wide (3)",
             facing = RecordingInfo.Facing.BACK,
