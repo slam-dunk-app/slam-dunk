@@ -66,7 +66,7 @@ shows only what matters for that, with no setup:
 |---|---|
 | Space | play / pause |
 | ← → | one frame back / forward (Shift: one second) |
-| 1 2 3 | layouts: map first, side by side, camera first |
+| 1 2 3 | layouts: map first, side by side (the default), camera first |
 | F, T, R | follow the camera, top view, whole path |
 
 For anything else, open the run's `output/bag/` in

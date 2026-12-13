@@ -149,7 +149,7 @@ function startViewer(run: Run, name: string, recordingId: string): void {
   swap.className = "swap icon-button";
   swap.title = "Swap views";
   swap.innerHTML = `<svg viewBox="0 0 24 24"><path d="M4 9h13l-3-3M20 15H7l3 3"/></svg>`;
-  let layout: Layout = (["map", "split", "camera"] as const).find((l) => l === params.get("layout")) ?? "map";
+  let layout: Layout = (["map", "split", "camera"] as const).find((l) => l === params.get("layout")) ?? "split";
   const setLayout = (l: Layout) => {
     layout = l;
     const [main, pip] = l === "map" ? [sceneFrame, cameraFrame] : [cameraFrame, sceneFrame];
