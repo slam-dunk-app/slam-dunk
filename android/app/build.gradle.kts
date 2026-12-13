@@ -19,11 +19,11 @@ val releaseKeystore = providers.environmentVariable("VAMR_KEYSTORE_FILE").orNull
 val releaseKeystorePassword = providers.environmentVariable("VAMR_KEYSTORE_PASSWORD").orNull
 
 android {
-    namespace = "ch.vamr.recorder"
+    namespace = "ch.vamr.slamdunk"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "ch.vamr.recorder"
+        applicationId = "ch.vamr.slamdunk"
         minSdk = 29
         targetSdk = 37
         versionCode = appVersionCode

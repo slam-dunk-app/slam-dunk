@@ -1,4 +1,4 @@
-package ch.vamr.recorder.ui.gl
+package ch.vamr.slamdunk.ui.gl
 
 import android.content.res.AssetManager
 import android.graphics.Bitmap

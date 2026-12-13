@@ -1,4 +1,4 @@
-package ch.vamr.recorder.capture
+package ch.vamr.slamdunk.capture
 
 import android.annotation.SuppressLint
 import android.hardware.Sensor

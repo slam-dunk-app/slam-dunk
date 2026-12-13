@@ -1,4 +1,4 @@
-package ch.vamr.recorder.transfer
+package ch.vamr.slamdunk.transfer
 
 import android.content.Context
 import android.net.Uri

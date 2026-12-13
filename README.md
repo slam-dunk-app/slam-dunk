@@ -1,9 +1,14 @@
-# Zero-Friction Smartphone VIO / SLAM
+<img src="design/app-icon/png/icon-graphite-256.png" alt="" width="96" align="right">
+
+# SLAM Dunk
+
+Zero-friction smartphone VIO / SLAM: record with your phone, see SLAM run on
+your laptop.
 
 > **Vision Algorithms for Mobile Robotics (VAMR) — UZH (Fall 2026)**  
 > *“It’s 2026—why can’t I just record a dataset with my smartphone and demonstrate visual odometry/SLAM in five minutes?”*
 
-**[📲 Download the Android recording app](https://github.com/VAMR-Team/slam_smartphone/releases/latest/download/vamr-recorder.apk)** (latest release, Android 10+)
+**[📲 Download the Android recording app](https://github.com/VAMR-Team/slam_smartphone/releases/latest/download/slam-dunk.apk)** (latest release, Android 10+)
 
 ---
 
@@ -75,12 +80,14 @@ the READMEs then work unchanged. Nix is never required.
 ./scripts/hub.sh
 ```
 
-opens the hub in the browser. Drop a recording from the recording app onto it
-(the folder or the `.zip` the app shares): it is played through OpenVINS and
-then opens in a viewer made for SLAM, with the trajectory, the map, the camera
-image with the tracked features, and the tracking status. Earlier runs stay
-listed. See [`hub/README.md`](hub/README.md); to run the backend from the
-command line or with Lichtblick, see [`docs/backend-tutorial.md`](docs/backend-tutorial.md).
+pulls the pre-built multi-arch Docker image on first run (typically under a
+minute; pass `--build` to build locally) and opens the hub in the browser. Drop
+a recording from the recording app onto it (the folder or the `.zip` the app
+shares): it is played through OpenVINS and then opens in a viewer made for
+SLAM, with the trajectory, the map, the camera image with the tracked features,
+and the tracking status. Earlier runs stay listed. See
+[`hub/README.md`](hub/README.md); to run the backend from the command line or
+with Lichtblick, see [`docs/backend-tutorial.md`](docs/backend-tutorial.md).
 
 ---
 
@@ -116,7 +123,7 @@ web read it at build time. Start with [`design/README.md`](design/README.md).
 The Android app in [`android/`](android) records camera, IMU and GPS straight
 into the dataset format, with the ultra-wide lens, fixed focus and exposure
 capped at 10 ms. It runs on Android 10 and later.
-[Download the latest release](https://github.com/VAMR-Team/slam_smartphone/releases/latest/download/vamr-recorder.apk) ([all releases](https://github.com/VAMR-Team/slam_smartphone/releases)).
+[Download the latest release](https://github.com/VAMR-Team/slam_smartphone/releases/latest/download/slam-dunk.apk) ([all releases](https://github.com/VAMR-Team/slam_smartphone/releases)).
 Build, test, install and release:
 [`android/README.md`](android/README.md). How it records:
 [`docs/recorder.md`](docs/recorder.md).

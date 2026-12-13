@@ -141,7 +141,7 @@ class FakePhone:
                 path = unquote(urlsplit(self.path).path)
                 phone.requests.append(f"{method} {path} {self.headers.get('Range') or ''}".strip())
                 if path == "/v1/hello" and method == "GET":
-                    return self._json({"app": "VAMR Recorder", "protocol": PROTOCOL,
+                    return self._json({"app": "SLAM Dunk", "protocol": PROTOCOL,
                                        "phone": {"id": phone.id, "name": phone.name}})
                 auth = self._auth(method)
                 if auth is None:

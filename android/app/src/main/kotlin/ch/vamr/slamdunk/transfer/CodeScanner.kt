@@ -1,4 +1,4 @@
-package ch.vamr.recorder.transfer
+package ch.vamr.slamdunk.transfer
 
 import android.graphics.Bitmap
 import android.graphics.Rect

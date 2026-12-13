@@ -52,7 +52,7 @@ async function openRun(id: string): Promise<void> {
   try {
     const info = await api.recording((await api.run(id)).recording_id);
     const name = fullTitle(info);
-    document.title = `${name} · VAMR Hub`;
+    document.title = `${name} · SLAM Dunk Hub`;
     $("opening-name").textContent = name;
     progress("Downloading…", 0);
     const res = await fetch(api.viewerUrl(id));

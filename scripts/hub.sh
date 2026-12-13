@@ -4,29 +4,37 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "${REPO_ROOT}/scripts/_backend_image.sh"
 COMPOSE=(docker compose -f "${REPO_ROOT}/docker/docker-compose.yml")
 
 usage() {
   cat <<USAGE
-Usage: $0 [--no-browser]
+Usage: $0 [--no-browser] [--build | --pull]
 
 Starts the hub on http://localhost:\${VAMR_HUB_PORT:-8080} and opens it.
+Pulls the pre-built backend image on first run unless --build is passed.
 
   --no-browser   only print the address
+  --build        build the backend image locally instead of pulling
+  --pull         pull the latest pre-built backend image before starting
 
 Environment:
   VAMR_HUB_PORT     port (default 8080)
   VAMR_HUB_LIBRARY  where runs are kept (default ./library)
   VAMR_HUB_RATE     playback speed for the backend (default 1.0; lower it if
                     this computer can't keep up)
+  VAMR_IMAGE        Docker image to use (default ${VAMR_IMAGE})
 USAGE
 }
 
 OPEN_BROWSER=true
+IMAGE_MODE="auto"
 for arg in "$@"; do
   case "${arg}" in
     -h|--help) usage; exit 0 ;;
     --no-browser) OPEN_BROWSER=false ;;
+    --build) IMAGE_MODE="build" ;;
+    --pull) IMAGE_MODE="pull" ;;
     *) usage; exit 1 ;;
   esac
 done
@@ -95,9 +103,8 @@ report_network() {
   done
 }
 
-echo "Building the image (the first time takes a while)..."
-"${COMPOSE[@]}" build vamr_backend
-"${COMPOSE[@]}" --profile hub up -d hub
+ensure_backend_image "${IMAGE_MODE}"
+"${COMPOSE[@]}" --profile hub up -d --no-build hub
 
 report_network &
 REPORTER=$!
@@ -123,7 +130,7 @@ done
 
 echo
 echo "============================================================"
-echo " VAMR hub: ${URL}"
+echo " SLAM Dunk Hub: ${URL}"
 echo " Recordings and runs are kept in ${VAMR_HUB_LIBRARY}"
 echo " To pair a phone, connect this laptop to the phone's hotspot."
 echo " Ctrl-C stops it."

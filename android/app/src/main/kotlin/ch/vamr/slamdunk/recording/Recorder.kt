@@ -1,4 +1,4 @@
-package ch.vamr.recorder.recording
+package ch.vamr.slamdunk.recording
 
 import android.os.SystemClock
 import android.util.Log
@@ -8,7 +8,7 @@ import ch.vamr.dataset.FrameSample
 import ch.vamr.dataset.GpsSample
 import ch.vamr.dataset.ImuSample
 import ch.vamr.dataset.RecordingInfo
-import ch.vamr.recorder.capture.CapturedFrame
+import ch.vamr.slamdunk.capture.CapturedFrame
 import java.io.File
 
 /**

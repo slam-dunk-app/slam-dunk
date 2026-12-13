@@ -1,4 +1,4 @@
-package ch.vamr.recorder.ui
+package ch.vamr.slamdunk.ui
 
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
@@ -21,7 +21,7 @@ import ch.vamr.core.shutterLook
 import ch.vamr.core.tokens.Rgba
 import ch.vamr.core.tokens.Shadow
 import ch.vamr.core.tokens.Tokens
-import ch.vamr.recorder.ui.gl.GlassRenderer.Sprite
+import ch.vamr.slamdunk.ui.gl.GlassRenderer.Sprite
 import kotlin.math.ceil
 
 /**

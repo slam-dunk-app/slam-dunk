@@ -182,7 +182,7 @@ abstract class GenerateIcons : DefaultTask() {
         val files = iconDir.get().asFile.listFiles { f -> f.extension == "svg" }!!.sortedBy { it.name }
         val out = StringBuilder()
         out.appendLine("// Generated from design/icons/*.svg at build time. Do not edit.")
-        out.appendLine("package ch.vamr.recorder.ui")
+        out.appendLine("package ch.vamr.slamdunk.ui")
         out.appendLine()
         out.appendLine("/** The design's icons: 24-unit outline paths, drawn with round caps and joins. */")
         out.appendLine("enum class Icon(val paths: List<String>) {")
@@ -192,7 +192,7 @@ abstract class GenerateIcons : DefaultTask() {
             out.appendLine("    $name(listOf(${paths.joinToString { "\"$it\"" }})),")
         }
         out.appendLine("}")
-        val dir = outputDir.get().asFile.resolve("ch/vamr/recorder/ui")
+        val dir = outputDir.get().asFile.resolve("ch/vamr/slamdunk/ui")
         dir.deleteRecursively()
         dir.mkdirs()
         dir.resolve("Icons.kt").writeText(out.toString())

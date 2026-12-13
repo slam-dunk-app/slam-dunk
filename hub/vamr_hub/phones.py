@@ -370,7 +370,7 @@ class Phones:
                 hello = Client(ip, self.port).hello()
             except (OSError, PhoneError, ValueError, http.client.HTTPException):
                 continue
-            if hello.get("app") == "VAMR Recorder":
+            if hello.get("app") == "SLAM Dunk":
                 found = (ip, hello)
                 break
         if found is None:

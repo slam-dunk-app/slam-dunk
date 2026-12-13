@@ -89,7 +89,7 @@ Errors are JSON `{"error": "<a sentence for the user>"}`.
 
 | Request | Answer |
 |---|---|
-| `GET /v1/hello` (not signed) | `{"app": "VAMR Recorder", "protocol": 1, "phone": {"id": "<stable, random>", "name": "Pixel 9a"}}` |
+| `GET /v1/hello` (not signed) | `{"app": "SLAM Dunk", "protocol": 1, "phone": {"id": "<stable, random>", "name": "Pixel 9a"}}` |
 | `POST /v1/connect` `{"hub_name": ...}` | `{"phone": {...}}`. The phone notes the laptop as connected and updates its name. The hub sends it every 2 s while connected. |
 | `DELETE /v1/pairing` | The phone forgets this laptop. |
 | `GET /v1/wait?s=<seconds>` | Answers `{"changed": true}` as soon as something changes on the phone (a recording starts or stops, a laptop is removed), or `{"changed": false}` after at most `s` seconds (up to 5). The hub waits here between rounds, so it hears of changes at once. |

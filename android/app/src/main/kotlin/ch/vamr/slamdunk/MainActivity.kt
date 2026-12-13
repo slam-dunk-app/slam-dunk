@@ -1,4 +1,4 @@
-package ch.vamr.recorder
+package ch.vamr.slamdunk
 
 import android.Manifest
 import android.content.Intent
@@ -27,10 +27,10 @@ import ch.vamr.core.CameraAccess
 import ch.vamr.core.LocationAccess
 import ch.vamr.core.Sensor
 import ch.vamr.core.tokens.Tokens
-import ch.vamr.recorder.ui.RecorderScreen
-import ch.vamr.recorder.ui.ScreenHost
-import ch.vamr.recorder.ui.TouchTargets
-import ch.vamr.recorder.ui.gl.GlassRenderer
+import ch.vamr.slamdunk.ui.RecorderScreen
+import ch.vamr.slamdunk.ui.ScreenHost
+import ch.vamr.slamdunk.ui.TouchTargets
+import ch.vamr.slamdunk.ui.gl.GlassRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
-        ch.vamr.recorder.capture.Overrides.read(intent)
+        ch.vamr.slamdunk.capture.Overrides.read(intent)
         renderer = GlassRenderer(assets, resources.displayMetrics.density)
         val name = intent.getStringExtra("scenario")
         val scenarios = runCatching { assets.open("design/scenarios.json").bufferedReader().readText() }.getOrNull()
@@ -108,17 +108,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (controller != null) ch.vamr.recorder.transfer.Transfer.visible(true)
+        if (controller != null) ch.vamr.slamdunk.transfer.Transfer.visible(true)
     }
 
     override fun onPause() {
         // A transfer that started goes on in the background (behaviour.md, "Laptops").
-        if (controller != null) ch.vamr.recorder.transfer.Transfer.visible(false)
+        if (controller != null) ch.vamr.slamdunk.transfer.Transfer.visible(false)
         super.onPause()
     }
 
     override fun onStop() {
-        if (controller != null) ch.vamr.recorder.transfer.Transfer.hidden()
+        if (controller != null) ch.vamr.slamdunk.transfer.Transfer.hidden()
         controller?.stop()
         scenario?.stop()
         super.onStop()

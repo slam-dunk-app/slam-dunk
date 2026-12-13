@@ -63,7 +63,7 @@ format_version: 2
 device:                         # who recorded it; for diagnosis only
   model: Google Pixel 9a
   platform: android 16
-  recorder: vamr-recorder 0.1.0
+  recorder: slam-dunk 0.1.0
 
 camera:
   id: back ultra-wide (3)       # which camera

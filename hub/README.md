@@ -7,8 +7,9 @@ backend and look at the results.
 ./scripts/hub.sh
 ```
 
-builds the backend's Docker image (the first time takes a while), starts the
-hub and opens <http://localhost:8080>. Ctrl-C stops it.
+pulls the pre-built backend Docker image on first run (pass `--build` to build
+locally after edits, or `--pull` to refresh), starts the hub and opens
+<http://localhost:8080>. Ctrl-C stops it.
 
 The page is the library: the recordings, newest first, by day. The chip at
 the top right shows the phone's connection; click it for the details.
@@ -41,6 +42,7 @@ the top right shows the phone's connection; click it for the details.
 | `VAMR_HUB_LIBRARY` | `./library` | where recordings and runs are kept |
 | `VAMR_HUB_NAME` | the computer's name | the name phones show for this laptop |
 | `VAMR_HUB_RATE` | `1.0` | playback speed for the backend; lower it if the computer can't keep up (the run then fails with a message saying so) |
+| `VAMR_IMAGE` | `ghcr.io/vamr-team/slam_smartphone:latest` | backend Docker image to pull or build |
 
 ## The viewer
 

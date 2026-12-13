@@ -1,4 +1,4 @@
-package ch.vamr.recorder
+package ch.vamr.slamdunk
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -16,7 +16,7 @@ import ch.vamr.core.Scenarios
 import ch.vamr.core.Sensor
 import ch.vamr.core.Setting
 import ch.vamr.core.update
-import ch.vamr.recorder.ui.gl.GlassRenderer
+import ch.vamr.slamdunk.ui.gl.GlassRenderer
 
 /**
  * Plays one of the design's scenarios (design/scenarios.json) instead of recording: the state it

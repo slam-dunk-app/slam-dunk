@@ -1,4 +1,4 @@
-package ch.vamr.recorder.transfer
+package ch.vamr.slamdunk.transfer
 
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -18,8 +18,8 @@ import android.util.Log
 import ch.vamr.core.Laptop
 import ch.vamr.core.Sending
 import ch.vamr.core.Text
-import ch.vamr.recorder.R
-import ch.vamr.recorder.recording.Storage
+import ch.vamr.slamdunk.R
+import ch.vamr.slamdunk.recording.Storage
 
 /**
  * Sending recordings to paired laptops (behaviour.md, "Laptops"), for the whole process: the

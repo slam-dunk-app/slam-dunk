@@ -101,7 +101,7 @@ function renderChip(i: PhonesInfo): void {
 /** The connection in a sentence or two: a title and what to do. */
 function describe({ status, phones }: PhonesInfo): [string, string] {
   const name = status.phone?.name ?? "The phone";
-  const connect = "Turn on the phone's hotspot, connect this laptop to it, and open VAMR Recorder.";
+  const connect = "Turn on the phone's hotspot, connect this laptop to it, and open SLAM Dunk.";
   switch (status.state) {
     case "connected":
       return [`Connected to ${name}`, "New recordings come over by themselves."];
@@ -110,11 +110,11 @@ function describe({ status, phones }: PhonesInfo): [string, string] {
     case "not-paired":
       return [`${name} isn't paired with this laptop`, "Pair it to fetch its recordings."];
     case "incompatible":
-      return [`${name} runs another version of VAMR Recorder`, "Update the app and the hub to the same version."];
+      return [`${name} runs another version of SLAM Dunk`, "Update the app and the hub to the same version."];
     case "searching":
       if (status.vpn) return ["A VPN is on", "Turn it off: it keeps this laptop from reaching the phone."];
       if (status.hotspot) {
-        return ["VAMR Recorder doesn't answer", "Open it on the phone, and allow it to find devices on the local network."];
+        return ["SLAM Dunk doesn't answer", "Open it on the phone, and allow it to find devices on the local network."];
       }
       return [phones.length ? "No phone connected" : "No phone paired", connect];
     case "offline":
@@ -305,7 +305,7 @@ function renderPairing(i: PhonesInfo): void {
   const answered = !["starting", "no-network-info", "offline", "searching"].includes(status.state);
   const onHotspot = answered || (status.state === "searching" && !!status.hotspot);
   const steps: [IconName, string, boolean][] = [
-    ["phone", "Install VAMR Recorder on your Android phone.", answered || paired],
+    ["phone", "Install SLAM Dunk on your Android phone.", answered || paired],
     ["hotspot", "Turn on its hotspot, and connect this laptop to it.", onHotspot || paired],
     ["camera", "Open the app, point the camera at this code and tap Pair.", paired],
   ];
@@ -331,7 +331,7 @@ function renderPairing(i: PhonesInfo): void {
     text = "A VPN is on. Turn it off: it hides the phone.";
   } else if (status.state === "searching" && status.hotspot) {
     tone = "busy";
-    text = "Waiting for VAMR Recorder to answer…";
+    text = "Waiting for SLAM Dunk to answer…";
   } else if (status.state === "searching" || status.state === "offline") {
     tone = "busy";
     text = "Waiting for this laptop to join the phone's hotspot…";

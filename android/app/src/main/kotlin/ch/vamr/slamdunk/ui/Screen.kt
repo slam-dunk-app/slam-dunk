@@ -1,4 +1,4 @@
-package ch.vamr.recorder.ui
+package ch.vamr.slamdunk.ui
 
 import android.opengl.GLSurfaceView
 import androidx.activity.compose.BackHandler
@@ -90,7 +90,7 @@ import ch.vamr.core.pageOpen
 import ch.vamr.core.restingLayout
 import ch.vamr.core.shutterLook
 import ch.vamr.core.tokens.Tokens
-import ch.vamr.recorder.ui.gl.GlassRenderer
+import ch.vamr.slamdunk.ui.gl.GlassRenderer
 import kotlin.math.roundToInt
 
 /** A drop takes taps once its icon is at least this visible. */

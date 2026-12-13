@@ -1,4 +1,4 @@
-package ch.vamr.recorder.transfer
+package ch.vamr.slamdunk.transfer
 
 import android.util.Log
 import org.json.JSONArray
@@ -201,7 +201,7 @@ class PhoneServer(
     private fun route(r: Request, out: OutputStream) {
         if (r.method == "GET" && r.path == "/v1/hello") {
             val hello = JSONObject()
-                .put("app", "VAMR Recorder")
+                .put("app", "SLAM Dunk")
                 .put("protocol", Pairings.PROTOCOL)
                 .put("phone", JSONObject().put("id", pairings.phoneId).put("name", phoneName))
             return json(out, 200, hello, null, null)

@@ -5,11 +5,11 @@
 - Docker (OrbStack / Docker Desktop on macOS or Windows, Docker Engine + Compose on Linux) with ~10 GB free disk space
 - `uv` and `curl` (only if converting the sample demo dataset)
 
-## 1. Check out the branch
+## 1. Clone and check out `main`
 
 ```sh
 git fetch origin
-git checkout backend-pipeline
+git checkout main
 ```
 
 ## 2. Get a dataset
@@ -37,6 +37,10 @@ rm -rf datasets/raw
 ```sh
 ./scripts/run_demo.sh ./datasets/shapes_translation
 ```
+
+On first run, this pulls the pre-built multi-arch Docker image (typically under
+2 minutes; falls back to a local build if offline). Pass `--build` after local
+backend edits or `--pull` to fetch the latest published image.
 
 Optional playback speed multiplier, e.g. `0.5` if the computer can't run
 OpenVINS in real time (OpenVINS's results get worse when it falls behind or
