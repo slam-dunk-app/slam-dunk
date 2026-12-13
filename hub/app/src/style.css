@@ -1127,6 +1127,13 @@ li.done .step-icon {
   z-index: 2;
 }
 
+/* An upright (portrait) camera image in the corner: a tall box, sized by height. */
+.stage.portrait.layout-map .pip {
+  width: auto;
+  height: min(58%, 560px);
+  aspect-ratio: 3 / 4;
+}
+
 .layout-split .main {
   inset: 0 50% 0 0;
 }
@@ -1210,7 +1217,8 @@ li.done .step-icon {
   bottom: 8px;
 }
 
-.layout-map .pip .view-controls,
+/* Small views keep only their most useful controls. */
+.layout-map .pip .view-controls button:not(#vc-rotate),
 .layout-camera .pip .view-controls button:not(#vc-follow, #vc-fit) {
   display: none;
 }

@@ -71,7 +71,7 @@ async function openRun(id: string): Promise<void> {
     progress("Reading…", 0);
     const run = new Run(await readRun(new Blob(chunks as BlobPart[]), (f) => progress("Reading…", f)));
     if (!run.poses.length) throw new Error("It has no poses (/slam/pose): the backend never initialized.");
-    startViewer(run, name);
+    startViewer(run, name, info.id);
   } catch (e) {
     showError(e);
   }
@@ -87,7 +87,7 @@ function fmtTime(t: number): string {
   return `${m}:${s.toFixed(1).padStart(4, "0")}`;
 }
 
-function startViewer(run: Run, name: string): void {
+function startViewer(run: Run, name: string, recordingId: string): void {
   $("opening").hidden = true;
   $("app").hidden = false;
 
@@ -116,7 +116,31 @@ function startViewer(run: Run, name: string): void {
   sceneFrame.append(scene.el, viewControls(scene));
   const cameraFrame = document.createElement("div");
   cameraFrame.className = "view-frame";
-  cameraFrame.append(camera.el, cameraControls(camera));
+  // Upright, as the phone was held, unless turned by hand for this recording before.
+  const turnsKey = `vamr-hub:turns:${recordingId}`;
+  const setTurns = (turns: number, remember: boolean) => {
+    camera.setTurns(turns);
+    $("stage").classList.toggle("portrait", turns % 2 === 1);
+    if (remember) {
+      try {
+        localStorage.setItem(turnsKey, String(turns % 4));
+      } catch {
+        // Not remembered (private window, say): fine.
+      }
+    }
+  };
+  let turns = run.uprightTurns();
+  try {
+    const saved = localStorage.getItem(turnsKey);
+    if (saved !== null && /^[0-3]$/.test(saved)) turns = Number(saved);
+  } catch {
+    // As worked out.
+  }
+  const rotate = () => {
+    turns = (turns + 1) % 4;
+    setTurns(turns, true);
+  };
+  cameraFrame.append(camera.el, cameraControls(camera, rotate));
 
   camera.onHover = (id) => scene.setHighlight(id);
 
@@ -131,7 +155,9 @@ function startViewer(run: Run, name: string): void {
     const [main, pip] = l === "map" ? [sceneFrame, cameraFrame] : [cameraFrame, sceneFrame];
     $("slot-main").replaceChildren(main);
     $("slot-pip").replaceChildren(pip, swap);
-    $("stage").className = `stage layout-${l}`;
+    const stage = $("stage");
+    stage.classList.remove("layout-map", "layout-split", "layout-camera");
+    stage.classList.add(`layout-${l}`);
     for (const b of $("layouts").querySelectorAll("button")) b.classList.toggle("on", b.dataset.layout === l);
     const u = new URL(location.href);
     u.searchParams.set("layout", l);
@@ -140,6 +166,7 @@ function startViewer(run: Run, name: string): void {
   swap.onclick = () => setLayout(layout === "map" ? "camera" : layout === "camera" ? "map" : "split");
   for (const b of $("layouts").querySelectorAll("button")) b.onclick = () => setLayout(b.dataset.layout as Layout);
   setLayout(layout);
+  setTurns(turns, false);
 
   // Playback.
   let t = 0;
@@ -181,6 +208,7 @@ function startViewer(run: Run, name: string): void {
     else if (k === "f") $("vc-follow").click();
     else if (k === "t") $("vc-top").click();
     else if (k === "r") $("vc-fit").click();
+    else if (k === "o") rotate();
     else return;
     e.preventDefault();
   });
@@ -279,10 +307,13 @@ function viewControls(scene: SceneView): HTMLElement {
   return bar;
 }
 
-function cameraControls(camera: CameraView): HTMLElement {
+function cameraControls(camera: CameraView, rotate: () => void): HTMLElement {
   const bar = document.createElement("div");
   bar.className = "view-controls";
-  bar.append(toggle("vc-tracks", "Tracks", "Where each feature was in the last frames", camera.showTracks, (on) => camera.setShowTracks(on)));
+  bar.append(
+    action("vc-rotate", "Rotate", "Turn the picture a quarter turn (O)", rotate),
+    toggle("vc-tracks", "Tracks", "Where each feature was in the last frames", camera.showTracks, (on) => camera.setShowTracks(on)),
+  );
   return bar;
 }
 

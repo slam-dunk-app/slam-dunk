@@ -79,6 +79,18 @@ function parseInfo(text: string): Info {
   };
 }
 
+/** How much of "up" has to lie in the image plane for a pose to say which way the image is turned. */
+const UPRIGHT_MIN = 0.4;
+
+/**
+ * The quarter turns clockwise that bring a direction in the image (x right, y down) closest to
+ * the top. A clockwise turn takes (x, y) to (-y, x).
+ */
+export function turnsUp(x: number, y: number): number {
+  const after = [y, x, -y, -x]; // the direction's y after 0, 1, 2, 3 turns
+  return after.indexOf(Math.min(...after));
+}
+
 export class Run {
   info?: Info;
   frames: Frame[] = [];
@@ -229,6 +241,25 @@ export class Run {
       else hi = mid - 1;
     }
     return lo;
+  }
+
+  /**
+   * Quarter turns clockwise that show the camera image upright, as the phone was held for most of
+   * the recording. The world's z points up (against gravity), so each pose says where up is in
+   * the image; each pose votes for the turn that puts it at the top. Poses looking almost
+   * straight up or down don't vote. 0 without poses.
+   */
+  uprightTurns(): number {
+    const votes = [0, 0, 0, 0];
+    for (const { q } of this.poses) {
+      const [x, y, z, w] = q;
+      // The rotation's third row (world <- camera): world z in the camera's frame, x right, y down.
+      const ux = 2 * (x * z - w * y);
+      const uy = 2 * (y * z + w * x);
+      if (Math.hypot(ux, uy) < UPRIGHT_MIN) continue;
+      votes[turnsUp(ux, uy)]++;
+    }
+    return votes.indexOf(Math.max(...votes));
   }
 
   featureCount(frame: number): number {
