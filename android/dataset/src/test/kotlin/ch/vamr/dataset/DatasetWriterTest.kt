@@ -22,7 +22,7 @@ class DatasetWriterTest {
     private val tmp: File = Files.createTempDirectory("dataset").toFile()
 
     private fun write(synthetic: Synthetic, dir: File = File(tmp, "rec"), chunkSize: Int = 64 * 1024): DatasetWriter.Summary {
-        val writer = DatasetWriter(dir, synthetic.info, ZstdCompression, "vamr-recorder test", chunkSize)
+        val writer = DatasetWriter(dir, synthetic.info, ZstdCompression, "slam-dunk test", chunkSize)
         val merger = SampleMerger(writer, synthetic.withImu)
         synthetic.arrivals().forEach(merger::add)
         merger.finish()

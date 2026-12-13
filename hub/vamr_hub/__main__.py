@@ -12,7 +12,7 @@ from vamr_hub.server import serve
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="The VAMR hub: process recordings and view runs.")
+    parser = argparse.ArgumentParser(description="The SLAM Dunk Hub: process recordings and view runs.")
     parser.add_argument("--library", type=Path, default=Path(os.environ.get("VAMR_HUB_LIBRARY", "runs")))
     parser.add_argument("--app", type=Path, default=Path(os.environ.get("VAMR_HUB_APP", "hub/app/dist")))
     parser.add_argument("--host", default=os.environ.get("VAMR_HUB_HOST", "127.0.0.1"))
@@ -21,7 +21,7 @@ def main() -> None:
 
     library = Library(args.library)
     server = serve(library, args.app, args.host, args.port)
-    print(f"VAMR hub ready on port {args.port} (library: {args.library})", flush=True)
+    print(f"SLAM Dunk Hub ready on port {args.port} (library: {args.library})", flush=True)
     def on_sigterm(*_: object) -> None:
         raise KeyboardInterrupt  # docker stop sends SIGTERM: stop as on Ctrl-C
 

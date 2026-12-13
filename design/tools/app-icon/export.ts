@@ -5,8 +5,7 @@
  *   npm run app-icon
  *
  * The PNGs are drawn by Chromium at each target's exact pixel size, not scaled from
- * one large image. The icon relies on SVG masks, blur filters and gradients that
- * other renderers (Android's vector drawables, JVM SVG libraries) get wrong.
+ * one large image, so that every size gets its own antialiasing.
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

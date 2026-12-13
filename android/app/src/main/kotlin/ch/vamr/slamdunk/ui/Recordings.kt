@@ -1,4 +1,4 @@
-package ch.vamr.recorder.ui
+package ch.vamr.slamdunk.ui
 
 import android.os.Build
 import android.view.HapticFeedbackConstants

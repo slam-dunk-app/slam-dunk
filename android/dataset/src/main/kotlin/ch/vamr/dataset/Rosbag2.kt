@@ -6,7 +6,7 @@ package ch.vamr.dataset
  */
 object Rosbag2 {
     const val BAG_FILE = "bag.mcap"
-    const val DISTRO = "vamr-recorder"
+    const val DISTRO = "slam-dunk"
 
     fun metadata(counts: Map<Topic, Long>, startNs: Long, endNs: Long): Map<String, Any?> {
         val total = counts.values.sum()

@@ -50,7 +50,7 @@ async function openRun(id: string): Promise<void> {
   $("run-list").hidden = true;
   try {
     const info = await api.get(id);
-    document.title = `${info.name} · VAMR Hub`;
+    document.title = `${info.name} · SLAM Dunk Hub`;
     document.querySelector(".start h1")!.textContent = info.name;
     document.querySelector<HTMLElement>(".start .lead")!.hidden = true;
     progress("Downloading…", 0);

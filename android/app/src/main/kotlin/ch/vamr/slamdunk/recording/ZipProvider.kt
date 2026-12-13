@@ -1,4 +1,4 @@
-package ch.vamr.recorder.recording
+package ch.vamr.slamdunk.recording
 
 import android.content.ContentProvider
 import android.content.ContentValues

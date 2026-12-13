@@ -1,4 +1,4 @@
-package ch.vamr.recorder.recording
+package ch.vamr.slamdunk.recording
 
 import ch.vamr.dataset.Compression
 import com.github.luben.zstd.Zstd

@@ -644,7 +644,7 @@ IMU already fills in the motion.
 
 Where files go, per platform:
 
-- **Android:** a shared folder, `Documents/VAMR Recorder`, not app-private
+- **Android:** a shared folder, `Documents/SLAM Dunk`, not app-private
   storage, so Show folder can open it in the file manager and a computer sees
   it over USB. (On Android 10, which doesn't let apps write there without a
   storage permission, the app's own folder under `Android/data` instead.)

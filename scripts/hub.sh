@@ -85,7 +85,7 @@ done
 
 echo
 echo "============================================================"
-echo " VAMR hub: ${URL}"
+echo " SLAM Dunk Hub: ${URL}"
 echo " Runs are kept in ${VAMR_HUB_LIBRARY}"
 echo " Ctrl-C stops it."
 echo "============================================================"
