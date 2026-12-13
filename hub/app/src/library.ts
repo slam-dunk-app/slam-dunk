@@ -35,8 +35,8 @@ export function startLibrary(openRun: (id: string) => void): void {
   const folder = $<HTMLInputElement>("file-folder");
   const chooseImport = (anchor: HTMLElement) =>
     showMenu(anchor, [
-      { label: "A folder…", detail: "the recording's folder", run: () => folder.click() },
-      { label: "A zip file…", detail: "as the app shares it", run: () => zip.click() },
+      { label: "Folder…", icon: "folder", run: () => folder.click() },
+      { label: "Zip file…", icon: "zip", run: () => zip.click() },
     ]);
   $("import").onclick = (e) => {
     e.stopPropagation();

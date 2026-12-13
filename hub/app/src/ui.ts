@@ -50,6 +50,10 @@ const ICONS = {
   rotate: stroke('<path d="M20.5 12a8.5 8.5 0 1 1-2.5-6l2.5 2.5"/><path d="M20.5 3.5v5h-5"/>'),
   // A tracked feature and where it was in the frames before.
   tracks: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><circle cx="18" cy="6" r="2.6"/><circle cx="13.6" cy="9.6" r="1.7" opacity=".8"/><circle cx="10.4" cy="13.6" r="1.35" opacity=".6"/><circle cx="7.8" cy="17.4" r="1.05" opacity=".45"/><circle cx="5.2" cy="20.4" r=".8" opacity=".3"/></svg>`,
+  // A file with a zipper down its middle.
+  zip: stroke(
+    '<path d="M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M14 3.5v5h5"/><path d="M11 3.5h1M10 6.5h1M11 9.5h1M10 12.5h1"/><rect x="9.6" y="15" width="2.8" height="3" rx=".8"/>',
+  ),
   recordings: stroke('<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><circle cx="12" cy="12" r="3.2"/>'),
 } as const;
 
@@ -120,6 +124,7 @@ export interface MenuItem {
   label: string;
   run: () => void;
   danger?: boolean;
+  icon?: IconName;
   /** Shown in smaller text after the label. */
   detail?: string;
 }
@@ -143,7 +148,8 @@ export function showMenu(anchor: HTMLElement, items: (MenuItem | "divider")[]): 
     const b = el(
       "button",
       { type: "button", role: "menuitem", class: `menu-item${it.danger ? " danger" : ""}` },
-      el("span", {}, it.label),
+      it.icon ? icon(it.icon, "icon menu-icon") : null,
+      el("span", { class: "menu-label" }, it.label),
       it.detail ? el("span", { class: "menu-detail" }, it.detail) : null,
     );
     b.onclick = (e) => {
