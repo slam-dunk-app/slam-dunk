@@ -1205,6 +1205,14 @@ li.done .step-icon {
   color: var(--text);
 }
 
+.view-controls button.icon-only {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+
 .view-controls button.on {
   color: var(--text);
   border-color: var(--divider);

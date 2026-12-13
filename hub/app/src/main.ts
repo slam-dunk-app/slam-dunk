@@ -1,7 +1,7 @@
 import { api } from "./api";
 import { readRun } from "./data/mcap";
 import { fullTitle, startLibrary } from "./library";
-import { icon } from "./ui";
+import { icon, type IconName } from "./ui";
 import mark from "../../../design/app-icon/mark-dark.svg";
 import favicon from "../../../design/app-icon/favicon.svg";
 import { LandmarkMap, Run, type Status } from "./data/run";
@@ -307,12 +307,23 @@ function viewControls(scene: SceneView): HTMLElement {
   return bar;
 }
 
+/** A control shown as an icon; its label stays for screen readers, its title as the tooltip. */
+function iconOnly(b: HTMLButtonElement, name: IconName): HTMLButtonElement {
+  b.setAttribute("aria-label", b.textContent ?? "");
+  b.replaceChildren(icon(name));
+  b.classList.add("icon-only");
+  return b;
+}
+
 function cameraControls(camera: CameraView, rotate: () => void): HTMLElement {
   const bar = document.createElement("div");
   bar.className = "view-controls";
   bar.append(
-    action("vc-rotate", "Rotate", "Turn the picture a quarter turn (O)", rotate),
-    toggle("vc-tracks", "Tracks", "Where each feature was in the last frames", camera.showTracks, (on) => camera.setShowTracks(on)),
+    iconOnly(action("vc-rotate", "Rotate", "Turn the picture a quarter turn (O)", rotate), "rotate"),
+    iconOnly(
+      toggle("vc-tracks", "Tracks", "Tracks: where each feature was in the last frames", camera.showTracks, (on) => camera.setShowTracks(on)),
+      "tracks",
+    ),
   );
   return bar;
 }

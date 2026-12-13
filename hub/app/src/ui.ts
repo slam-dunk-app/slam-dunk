@@ -47,6 +47,9 @@ const ICONS = {
   more: stroke('<circle cx="5.5" cy="12" r=".6"/><circle cx="12" cy="12" r=".6"/><circle cx="18.5" cy="12" r=".6"/>'),
   play: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></svg>`,
   plus: stroke('<path d="M12 5v14M5 12h14"/>'),
+  rotate: stroke('<path d="M20.5 12a8.5 8.5 0 1 1-2.5-6l2.5 2.5"/><path d="M20.5 3.5v5h-5"/>'),
+  // A tracked feature and where it was in the frames before.
+  tracks: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><circle cx="18" cy="6" r="2.6"/><circle cx="13.6" cy="9.6" r="1.7" opacity=".8"/><circle cx="10.4" cy="13.6" r="1.35" opacity=".6"/><circle cx="7.8" cy="17.4" r="1.05" opacity=".45"/><circle cx="5.2" cy="20.4" r=".8" opacity=".3"/></svg>`,
   recordings: stroke('<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><circle cx="12" cy="12" r="3.2"/>'),
 } as const;
 
