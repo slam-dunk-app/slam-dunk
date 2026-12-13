@@ -2,4 +2,4 @@ The files in this folder and the Android launcher icon were rendered by
 `npm run app-icon` from app-icon/settings.json, tools/app-icon/render.ts, tools/app-icon/export.ts, tools/app-icon/targets.ts, tools/app-icon/png.ts
 (relative to design/), whose SHA-256 was:
 
-c69898a82f82d8243f3ef9228763195397724c43d9a332fef6a4b49bc9c16c66
+29b9047b6dfad2cb47be7fcbaad89d47571e0961e8e607e7bef4eb666edc4545

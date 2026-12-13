@@ -44,10 +44,13 @@ let uid = 0;
 /** The first and last point of a path made of absolute commands. */
 function ends(path: string): [[number, number], [number, number]] {
   const n = path.match(/-?\d*\.?\d+/g)?.map(Number) ?? [];
-  if (n.length < 4) throw new Error(`trail.path has too few points: ${path}`);
+  const [x0, y0] = n;
+  const [x1, y1] = n.slice(-2);
+  if (n.length < 4 || x0 === undefined || y0 === undefined || x1 === undefined || y1 === undefined)
+    throw new Error(`trail.path has too few points: ${path}`);
   return [
-    [n[0], n[1]],
-    [n[n.length - 2], n[n.length - 1]],
+    [x0, y0],
+    [x1, y1],
   ];
 }
 
