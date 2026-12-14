@@ -86,7 +86,8 @@ Calibrating twice should give nearly the same values.
 Recordings carry the calibration chosen on the settings page: a saved one, or
 the phone's own values. The newest saved calibration is chosen when it is
 saved. A phone that reports nothing and has no calibration chosen shows
-"Camera not calibrated" as a problem, but still records.
+"Camera not calibrated" as a problem, but still records; its recordings carry
+a rough estimate of the intrinsics ([recorder](recorder.md#camera)).
 
 Deleting a calibration asks first. Recordings made with it keep their values.
 
@@ -271,6 +272,11 @@ extra:
     test_error_px: 0.31
     imu_distance_measured: true
 ```
+
+`extra.calibration.source` says where the lens's values come from:
+`calibration` (with the lines above), `phone`, `estimate` (the phone reports
+no intrinsics, and `camera.device.intrinsics` is a rough pinhole from the
+lens's focal length and the sensor's size) or `none`.
 
 Users of the data take each value from `calibration` if it is there and from
 `device` otherwise ([dataset format](dataset-format.md#camera)): what a

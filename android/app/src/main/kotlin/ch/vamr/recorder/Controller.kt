@@ -539,6 +539,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val measuredRate = measuredImuRateHz()
         val nominalRate = imu.nominalRateHz
         val calibration = s.chosenCalibration()?.let { calibrations[it.id] }
+        val own = deviceParameters(c)
+        // A phone that reports no intrinsics, and no calibration chosen: a rough estimate goes with
+        // the recording, so that a backend has more to start from than the image's size.
+        val estimate = if (own?.intrinsics == null && calibration == null) c.estimatedIntrinsics() else null
         val info = RecordingInfo(
             device = RecordingInfo.Device(
                 model = deviceModel,
@@ -550,7 +554,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 facing = if (c.facing == Facing.FRONT) RecordingInfo.Facing.FRONT else RecordingInfo.Facing.BACK,
                 // Documented for CaptureResult.SENSOR_TIMESTAMP.
                 timestampRefersTo = RecordingInfo.TimestampRefersTo.START_OF_EXPOSURE,
-                device = deviceParameters(c),
+                device = if (estimate != null) (own ?: RecordingInfo.CameraParameters()).copy(intrinsics = estimate) else own,
                 calibration = calibration?.parameters,
             ),
             imu = if (withImu) RecordingInfo.Imu(rateHz = (measuredRate ?: nominalRate)?.let { Math.round(it * 10) / 10.0 }, biasCorrected = !imu.raw) else null,
@@ -580,7 +584,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                             "test_error_px" to it.testErrorPx,
                             "imu_distance_measured" to it.imuDistanceMeasured,
                         ).filterValues { v -> v != null }
-                    } ?: mapOf("source" to if (deviceParameters(c)?.intrinsics != null) "phone" else "none")
+                    } ?: mapOf("source" to if (own?.intrinsics != null) "phone" else if (estimate != null) "estimate" else "none")
                     ),
             ),
         )
