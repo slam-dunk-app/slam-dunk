@@ -44,7 +44,7 @@ by row without its padding.
 | Edge enhancement | Off, where the camera allows it. | It creates false corners. |
 | White balance | Automatic until it settles, then locked. | It shifts the gray levels. |
 | Exposure | A setting (below): by default 10 ms, with the ISO picked when recording starts, then fixed. | Exposure changes alter what the tracker sees. |
-| Frame rate | 30 fps. | |
+| Frame rate | A setting: 10, 25, 30, 50 or 60 fps, by default chosen automatically: the highest the camera can do, among equally high ones the local power grid's (25 and 50 on 50 Hz, 30 and 60 on 60 Hz). See `design/behaviour.md`, "Frame rate". | A rate that divides the lights' flicker keeps any banding still from frame to frame. |
 
 **Exposure.** Phones' auto-exposure lets the exposure time grow to a whole
 frame (33 ms) in dim light, which blurs images whenever the phone moves. So by

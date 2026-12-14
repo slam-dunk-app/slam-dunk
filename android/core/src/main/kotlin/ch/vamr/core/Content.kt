@@ -253,6 +253,7 @@ object Text {
     )
     const val FRAME_RATE_GROUP = "Frame rate"
     const val EXPOSURE_GROUP = "Exposure"
+    const val EXPOSURE_NOT_FIXED = "Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure."
     const val CAMERA_GROUP = "Camera"
     /** The camera setting where there's nothing to choose. */
     const val CAMERA = "Camera"

@@ -125,6 +125,22 @@ describe("recording", () => {
     expect(s.card?.text).toBe("Recording stopped: can't write to storage. 3 s saved.");
   });
 
+  it("stops and discards a recording whose exposure can't be fixed", () => {
+    const before = state();
+    const s = run(before, [
+      [0, { type: "tapShutter" }],
+      [3_000, { type: "exposureNotFixed" }],
+    ]);
+    expect(s.recording).toBeNull();
+    expect(s.recordings).toEqual(before.recordings);
+    expect(s.measurements.freeBytes).toBe(before.measurements.freeBytes);
+    expect(s.card).toMatchObject({
+      level: "error",
+      sticky: true,
+      text: "Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure.",
+    });
+  });
+
   it("ignores leaving the app when not recording", () => {
     const before = state();
     expect(run(before, [[0, { type: "appClosed" }]])).toEqual(before);

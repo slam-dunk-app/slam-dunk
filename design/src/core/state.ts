@@ -311,6 +311,11 @@ export type AppEvent =
   | { readonly type: "appClosed" }
   /** Writing the recording failed for another reason than a full storage. */
   | { readonly type: "writeFailed" }
+  /**
+   * A recording with a fixed exposure got no frame taken with it in time (behaviour.md,
+   * "Exposure"): it has no images, so it stops and is discarded.
+   */
+  | { readonly type: "exposureNotFixed" }
   /** The feed shows a laptop's pairing code (the apps look a few times a second). */
   | { readonly type: "codeSeen"; readonly laptop: { readonly id: string; readonly name: string } }
   /** A pairing link opened the app: the hub's code, scanned with the phone's camera app. */
@@ -630,6 +635,17 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
 
     case "writeFailed":
       return stopRecording(s, ctx, "Recording stopped: can't write to storage.");
+
+    case "exposureNotFixed": {
+      const r = s.recording;
+      if (!r) return s;
+      const discarded: AppState = {
+        ...s,
+        recording: null,
+        measurements: { ...s.measurements, freeBytes: r.startFree },
+      };
+      return withCard(discarded, "error", TEXT.exposureNotFixed, ctx.now, true);
+    }
 
     case "codeSeen": {
       // A code in view the whole time is offered once; again only after it was gone a while.
