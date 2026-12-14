@@ -5,6 +5,7 @@
  * (feed.ts); everything else behaves as behaviour.md describes.
  */
 
+import { parseExposureChoice } from "../core/exposure.ts";
 import { layout, type Viewport } from "../core/layout.ts";
 import { Stage } from "../core/stage.ts";
 import {
@@ -284,6 +285,11 @@ export class App {
       case "fps": {
         const rate = Number(arg);
         if (isFrameRate(rate)) this.dispatch({ type: "pickFrameRate", rate });
+        break;
+      }
+      case "exposure": {
+        const choice = parseExposureChoice(arg);
+        if (choice !== null) this.dispatch({ type: "pickExposure", choice });
         break;
       }
       case "select":

@@ -192,7 +192,7 @@ describe("capabilities", () => {
   it("are all there on a good phone, with no storage line outside the web", () => {
     expect(lines(state())).toEqual({
       camera: [
-        ["Manual exposure", "yes", "Set by the app"],
+        ["Manual exposure", "yes", "Exposure time and ISO"],
         ["Focus locked", "yes", "At infinity"],
         ["Stabilisation off", "yes", "Off"],
         ["Frame timing", "yes", "Start of exposure"],
@@ -212,7 +212,7 @@ describe("capabilities", () => {
   it("say what a browser can't do, with a question mark where it can't tell", () => {
     expect(lines(state({ web: {}, profile: "firefox-android" }))).toEqual({
       camera: [
-        ["Manual exposure", "no", "Automatic"],
+        ["Manual exposure", "no", "Auto-exposure only"],
         ["Focus locked", "unknown", "Can't be controlled"],
         ["Stabilisation off", "unknown", "May be on"],
         ["Frame timing", "no", "Arrival time"],

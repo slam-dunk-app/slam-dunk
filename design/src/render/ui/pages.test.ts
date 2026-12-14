@@ -86,6 +86,7 @@ describe("settings page", () => {
     expect(switches.map((s) => s.getAttribute("aria-checked"))).toEqual([
       "true",
       "true",
+      "false",
       "true",
       "false",
       "false",
@@ -95,6 +96,7 @@ describe("settings page", () => {
     expect(switchLabels(el)).toEqual([
       "Automatic camera",
       "Automatic frame rate",
+      "Automatic exposure",
       "IMU",
       "GPS",
       "Magnetometer",
@@ -107,13 +109,81 @@ describe("settings page", () => {
     expect(switchLabels(el)).not.toContain("Barometer");
     expect(switchLabels(el)).toContain("Magnetometer");
     const web = render("settings", { web: {}, profile: "chrome-android" });
-    expect(switchLabels(web)).toEqual(["Automatic camera", "Automatic frame rate", "IMU", "GPS"]);
+    expect(switchLabels(web)).toEqual([
+      "Automatic camera",
+      "Automatic frame rate",
+      "Automatic exposure",
+      "IMU",
+      "GPS",
+    ]);
   });
 
   const switchLabels = (el: HTMLElement) =>
     [...el.querySelectorAll<HTMLElement>('[role="switch"]')].map(
       (s) => el.querySelector(`#${s.getAttribute("aria-labelledby") ?? ""} b`)?.textContent,
     );
+  describe("exposure", () => {
+    const control = (el: HTMLElement) =>
+      el.querySelector<HTMLElement>('[data-segmented="exposure"]');
+    const segments = (el: HTMLElement) =>
+      [...(control(el)?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].map((b) => [
+        b.textContent,
+        b.getAttribute("aria-checked"),
+        !b.disabled,
+      ]);
+    const notes = (el: HTMLElement) =>
+      [...(control(el)?.parentElement?.querySelectorAll(".setting-note") ?? [])].map(
+        (p) => p.textContent,
+      );
+
+    it("is 10 ms by default", () => {
+      const el = render("settings");
+      expect(control(el)?.getAttribute("aria-disabled")).toBe("false");
+      expect(segments(el)).toEqual([
+        ["At start", "false", true],
+        ["5 ms", "false", true],
+        ["10 ms", "true", true],
+        ["20 ms", "false", true],
+      ]);
+      expect(notes(el)).toEqual([]);
+    });
+
+    it("is greyed out while automatic, keeping the choice", () => {
+      const el = render("settings", { exposure: { auto: true, choice: 5 } });
+      expect(control(el)?.getAttribute("aria-disabled")).toBe("true");
+      expect(segments(el).map(([, checked, tappable]) => [checked, tappable])).toEqual([
+        ["false", false],
+        ["true", false],
+        ["false", false],
+        ["false", false],
+      ]);
+      expect(notes(el)).toEqual([]);
+    });
+
+    it("says when a frame rate needs an exposure time", () => {
+      const el = render("settings", {
+        frameRate: 25,
+        frameRates: [10, 25, 30],
+        autoFrameRates: [10, 30],
+        exposure: { auto: true, choice: 10 },
+      });
+      expect(lines(el)).toEqual(["25 fps needs an exposure time set. Recording at 30 fps."]);
+    });
+
+    it("can only fix it at the start without manual exposure", () => {
+      const el = render("settings", { profile: "laptop", web: {} });
+      expect(segments(el)).toEqual([
+        ["At start", "true", true],
+        ["5 ms", "false", false],
+        ["10 ms", "false", false],
+        ["20 ms", "false", false],
+      ]);
+      expect(control(el)?.querySelector(".option-chosen")?.textContent).toBe("10 ms");
+      expect(notes(el)).toEqual([
+        "10 ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead.",
+      ]);
+    });
+  });
 
   const group = (el: HTMLElement, key: "camera" | "frameRate") =>
     el.querySelector<HTMLElement>(`[data-segmented="${key}"]`);
@@ -137,7 +207,7 @@ describe("settings page", () => {
       ["50", "true", false],
       ["60", "false", false],
     ]);
-    expect(lines(el)).toEqual(["About 1.4 GB per minute"]);
+    expect(lines(el)).toEqual([]);
   });
 
   it("takes taps on the rates the camera can do once automatic is off", () => {
@@ -163,10 +233,7 @@ describe("settings page", () => {
       "60 frames per second, chosen, not available on this camera",
     );
     expect(group(el, "frameRate")?.querySelector(".option-in-use")?.textContent).toBe("50");
-    expect(lines(el)).toEqual([
-      "60 fps isn't available on this camera. Recording at 50 fps.",
-      "About 1.4 GB per minute",
-    ]);
+    expect(lines(el)).toEqual(["60 fps isn't available on this camera. Recording at 50 fps."]);
   });
 });
 

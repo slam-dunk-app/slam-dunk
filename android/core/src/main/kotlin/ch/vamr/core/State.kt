@@ -36,7 +36,7 @@ enum class Sensor { CAMERA, IMU, GPS, MAGNETOMETER, BAROMETER }
 enum class Level { WARNING, ERROR }
 
 /** The settings that are switches. */
-enum class Setting { AUTO_CAMERA, AUTO_FRAME_RATE, IMU, GPS, MAGNETOMETER, BAROMETER }
+enum class Setting { AUTO_CAMERA, AUTO_FRAME_RATE, AUTO_EXPOSURE, IMU, GPS, MAGNETOMETER, BAROMETER }
 
 data class Permissions(
     val camera: CameraAccess = CameraAccess.GRANTED,
@@ -60,6 +60,8 @@ data class Settings(
     val frameRate: FrameRateSetting = FrameRateSetting.Auto,
     /** What the user asked for; the camera in use may differ (see Cameras.kt). */
     val camera: CameraSetting = CameraSetting.Auto,
+    /** Who decides the exposure, and how (see Exposure.kt). */
+    val exposure: ExposureSetting = ExposureSetting(),
 ) {
     /** Whether a switch is on. */
     operator fun get(s: Setting) = when (s) {
@@ -69,6 +71,7 @@ data class Settings(
         Setting.MAGNETOMETER -> magnetometer
         Setting.BAROMETER -> barometer
         Setting.AUTO_FRAME_RATE -> frameRate == FrameRateSetting.Auto
+        Setting.AUTO_EXPOSURE -> exposure.auto
     }
 }
 
@@ -277,6 +280,9 @@ sealed interface Event {
     /** Tap on a rate of the frame rate control: a manual choice. */
     data class PickFrameRate(val fps: Int) : Event
 
+    /** Tap on a segment of the exposure control. */
+    data class PickExposure(val choice: ExposureChoice) : Event
+
     /** A fix that leads to another page: the open page gives way to it. */
     data class OpenPage(val page: PageId) : Event
 
@@ -407,7 +413,11 @@ fun AppState.cameraCapabilities(): Measurements.Camera =
     camera()?.capabilities?.applyTo(measurements.camera) ?: measurements.camera
 
 /** The rates the camera in use can do. */
-fun AppState.cameraRates(): List<Int> = camera()?.frameRates.orEmpty()
+fun AppState.cameraRates(): List<Int> {
+    val c = camera() ?: return emptyList()
+    val phone = phoneExposes(settings.exposure, cameraCapabilities().manualExposure)
+    return if (phone) c.autoFrameRates ?: c.frameRates else c.frameRates
+}
 
 /** The rate the camera records at now; null if it can do none. */
 fun AppState.frameRate(): Int? = rateInUse(settings.frameRate, cameraRates(), measurements.mainsHz)
@@ -494,6 +504,10 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         Setting.GPS -> s.copy(settings = s.settings.copy(gps = !s.settings.gps))
         Setting.MAGNETOMETER -> s.copy(settings = s.settings.copy(magnetometer = !s.settings.magnetometer))
         Setting.BAROMETER -> s.copy(settings = s.settings.copy(barometer = !s.settings.barometer))
+        Setting.AUTO_EXPOSURE -> {
+            val on = s.settings.exposure
+            s.copy(settings = s.settings.copy(exposure = on.copy(auto = !on.auto)))
+        }
         // Off keeps the rate in use, now as a manual choice, so nothing changes until one is picked.
         Setting.AUTO_FRAME_RATE -> {
             val choice = if (s.settings.frameRate == FrameRateSetting.Auto) {
@@ -524,6 +538,17 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         else -> s.copy(settings = s.settings.copy(frameRate = FrameRateSetting.Manual(e.fps)))
     }
 
+    is Event.PickExposure -> {
+        // Only while automatic is off, and a time only with manual exposure.
+        val on = s.settings.exposure
+        val manual = s.cameraCapabilities().manualExposure
+        if (on.auto || on.choice == e.choice || (e.choice is ExposureChoice.Time && !manual)) {
+            s
+        } else {
+            s.copy(settings = s.settings.copy(exposure = on.copy(choice = e.choice)))
+        }
+    }
+
     is Event.OpenPage ->
         // From one page straight to another: no stack, so closing it leads to the main screen.
         if (s.recording != null || s.page?.id == e.page) {
@@ -537,7 +562,10 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         if (used == null || e.frameRates == used.frameRates) {
             s
         } else {
-            val cameras = s.measurements.cameras.map { if (it.id == used.id) it.copy(frameRates = e.frameRates) else it }
+            val cameras = s.measurements.cameras.map { 
+                // A rate that fails fails with either exposure.
+                if (it.id == used.id) it.copy(frameRates = e.frameRates, autoFrameRates = it.autoFrameRates?.filter { r -> r in e.frameRates }) else it
+            }
             s.copy(measurements = s.measurements.copy(cameras = cameras))
         }
     }

@@ -54,11 +54,17 @@ import ch.vamr.core.Capability
 import ch.vamr.core.Has
 import ch.vamr.core.capabilities
 import ch.vamr.core.FRAME_RATES
+import ch.vamr.core.ExposureChoice
 import ch.vamr.core.FrameRateSetting
+import ch.vamr.core.cameraCapabilities
+import ch.vamr.core.choiceInUse
+import ch.vamr.core.exposureLabel
+import ch.vamr.core.exposureNote
+import ch.vamr.core.exposureSegment
+import ch.vamr.core.unavailableExposure
 import ch.vamr.core.frameRate
 import ch.vamr.core.frameRateLabel
 import ch.vamr.core.frameRateNote
-import ch.vamr.core.perMinute
 import ch.vamr.core.unavailableChoice
 import ch.vamr.core.CameraChoiceView
 import ch.vamr.core.CameraSetting
@@ -91,6 +97,8 @@ class PageActions(
     val toggle: (Setting) -> Unit,
     /** Tap on a rate of the frame rate control. */
     val pickFrameRate: (Int) -> Unit,
+    /** Tap on a segment of the exposure control. */
+    val pickExposure: (ExposureChoice) -> Unit,
     /** Tap on a camera of the camera list, by id. */
     val pickCamera: (String) -> Unit,
     /** A fix that leads to another page. */
@@ -118,6 +126,9 @@ fun PageContent(
     /** The frame rate control's thumb (a segment index, moving) and how enabled it looks (0–1). */
     frameRateThumb: () -> Double,
     frameRatesEnabled: () -> Double,
+    /** The exposure control's, likewise. */
+    exposureThumb: () -> Double,
+    exposureEnabled: () -> Double,
     /** The camera list's, likewise: its thumb is a row index. */
     cameraThumb: () -> Double,
     camerasEnabled: () -> Double,
@@ -139,7 +150,7 @@ fun PageContent(
         when (id) {
             PageId.STATUS -> StatusPage(s, actions)
             PageId.SETTINGS -> {
-                SettingsPage(s, switchOn, frameRateThumb, frameRatesEnabled, cameraThumb, camerasEnabled, actions)
+                SettingsPage(s, switchOn, frameRateThumb, frameRatesEnabled, exposureThumb, exposureEnabled, cameraThumb, camerasEnabled, actions)
                 Laptops(s, wallNow, actions)
             }
             PageId.RECORDINGS -> RecordingsPage(s, wallNow, thumbnail, actions, reducedMotion)
@@ -314,6 +325,8 @@ private fun SettingsPage(
     switchOn: (Setting) -> Double,
     frameRateThumb: () -> Double,
     frameRatesEnabled: () -> Double,
+    exposureThumb: () -> Double,
+    exposureEnabled: () -> Double,
     cameraThumb: () -> Double,
     camerasEnabled: () -> Double,
     actions: PageActions,
@@ -331,10 +344,15 @@ private fun SettingsPage(
         if (key == Setting.AUTO_CAMERA) {
             CameraSettings(s, switchOn(key), cameraThumb(), camerasEnabled(), actions)
         } else if (key == Setting.AUTO_FRAME_RATE) {
-            // The switch, the rates and the lines below them: one block, without dividers.
+            // The switch, the rates and a note below them: one block, without dividers.
             Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) {
                 SwitchRow(key, s.settings[key], switchOn(key), actions)
                 FrameRates(s, frameRateThumb(), frameRatesEnabled(), actions)
+            }
+        } else if (key == Setting.AUTO_EXPOSURE) {
+            Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) {
+                SwitchRow(key, s.settings[key], switchOn(key), actions)
+                Exposures(s, exposureThumb(), exposureEnabled(), actions)
             }
         } else {
             SwitchRow(key, s.settings[key], switchOn(key), actions)
@@ -408,7 +426,9 @@ private fun SwitchRow(key: Setting, checked: Boolean, on: Double, actions: PageA
             .fillMaxWidth()
             .heightIn(min = Tokens.size.row.minHeight.dp)
             // The whole row is the switch, labelled by its text (behaviour.md, Accessibility).
-            .toggleable(value = checked, role = Role.Switch) { actions.toggle(key) },
+            .toggleable(value = checked, role = Role.Switch) { actions.toggle(key) }
+            // Room above and below once the text wraps.
+            .padding(vertical = Tokens.space.row.paddingVertical.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.rowGap.dp),
     ) {
@@ -526,15 +546,60 @@ private fun Cameras(s: AppState, thumb: Double, enabled: Double, actions: PageAc
 /**
  * The frame rates below the Automatic switch: one segment per rate, the rate in use under a solid
  * thumb at [thumb] (a segment index, sliding), greyed out by [enabled] while Automatic is on. Then
- * the note about a chosen rate the camera can't do, and what a minute takes.
+ * the note about a chosen rate the camera can't do.
  */
 @Composable
 private fun FrameRates(s: AppState, thumb: Double, enabled: Double, actions: PageActions) {
-    val t = Tokens.size.segmented
     val auto = s.settings.frameRate == FrameRateSetting.Auto
     val available = s.cameraRates()
     val used = s.frameRate()
     val chosen = unavailableChoice(s.settings.frameRate, available)
+    val segments = FRAME_RATES.map { fps ->
+        Segment(fps.toString(), frameRateLabel(fps, fps == chosen), fps in available, fps == used, fps == chosen) {
+            actions.pickFrameRate(fps)
+        }
+    }
+    Segmented(Text.FRAME_RATE_GROUP, segments, thumb, enabled, takesTaps = !auto)
+    NoteBelow(frameRateNote(s))
+}
+
+/**
+ * The exposure choices below the Automatic exposure switch, like the frame rates: the choice
+ * that applies under the thumb, greyed out while automatic is on. Then the note about a time the
+ * camera can't do.
+ */
+@Composable
+private fun Exposures(s: AppState, thumb: Double, enabled: Double, actions: PageActions) {
+    val on = s.settings.exposure
+    val manual = s.cameraCapabilities().manualExposure
+    val used = choiceInUse(on, manual)
+    val chosen = unavailableExposure(on, manual)
+    val segments = ExposureChoice.ALL.map { c ->
+        val can = c == ExposureChoice.AtStart || manual
+        Segment(exposureSegment(c), exposureLabel(c, c == chosen), can, c == used, c == chosen) { actions.pickExposure(c) }
+    }
+    Segmented(Text.EXPOSURE_GROUP, segments, thumb, enabled, takesTaps = !on.auto)
+    NoteBelow(exposureNote(s))
+}
+
+/** A segment of a segmented control: its text, what a screen reader says, and its state. */
+private class Segment(
+    val text: String,
+    val label: String,
+    val available: Boolean,
+    val inUse: Boolean,
+    /** Chosen, but not available: outlined. */
+    val chosen: Boolean,
+    val pick: () -> Unit,
+)
+
+/**
+ * A segmented control: the segment in use under a solid thumb at [thumb] (a segment index,
+ * sliding), greyed out by [enabled], and taking taps on available segments if [takesTaps].
+ */
+@Composable
+private fun Segmented(group: String, segments: List<Segment>, thumb: Double, enabled: Double, takesTaps: Boolean) {
+    val t = Tokens.size.segmented
     val dim = Tokens.opacity.disabledRow
     val thumbColor = Tokens.color.segmented.thumb.color
     Row(
@@ -547,55 +612,53 @@ private fun FrameRates(s: AppState, thumb: Double, enabled: Double, actions: Pag
             .padding(t.inset.dp)
             .drawBehind {
                 if (thumb >= 0) {
-                    val w = size.width / FRAME_RATES.size
+                    val w = size.width / segments.size
                     drawRoundRect(thumbColor, Offset(w * thumb.toFloat(), 0f), Size(w, size.height), CornerRadius(size.height / 2))
                 }
             }
             .selectableGroup()
             .semantics {
-                contentDescription = Text.FRAME_RATE_GROUP
-                if (auto) disabled()
+                contentDescription = group
+                if (!takesTaps) disabled()
             },
     ) {
-        for (fps in FRAME_RATES) {
-            val can = fps in available
-            val inUse = fps == used
-            val isChosen = fps == chosen
+        for (seg in segments) {
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .alpha(if (can) 1f else Tokens.opacity.unavailableSegment.toFloat())
+                    .alpha(if (seg.available) 1f else Tokens.opacity.unavailableSegment.toFloat())
                     .then(
-                        if (isChosen) {
+                        if (seg.chosen) {
                             Modifier.border(t.outline.dp, Tokens.color.segmented.outline.color, CircleShape)
                         } else {
                             Modifier
                         },
                     )
                     .clip(CircleShape)
-                    .selectable(selected = inUse, enabled = !auto && can, role = Role.RadioButton) { actions.pickFrameRate(fps) }
-                    .semantics { contentDescription = frameRateLabel(fps, isChosen) },
+                    .selectable(selected = seg.inUse, enabled = takesTaps && seg.available, role = Role.RadioButton) { seg.pick() }
+                    .semantics { contentDescription = seg.label },
                 contentAlignment = Alignment.Center,
             ) {
-                val style = if (inUse) {
+                val style = if (seg.inUse) {
                     Tokens.typography.segment.style(Tokens.color.segmented.thumbText.color)
                 } else {
                     Tokens.typography.segment.onFeed()
                 }
-                BasicText(fps.toString(), style = style.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+                BasicText(seg.text, style = style.copy(fontFeatureSettings = "tnum"), maxLines = 1)
             }
         }
     }
-    val below = Tokens.space.segmented.below.dp
-    val note = frameRateNote(s)
-    if (note != null) {
-        BasicText(note, Modifier.padding(top = below), style = Tokens.typography.detail.onFeed(Tokens.color.status.warning.color))
-    }
+}
+
+/** The note below a segmented control, if any: a choice that can't be used. */
+@Composable
+private fun NoteBelow(note: String?) {
+    if (note == null) return
     BasicText(
-        perMinute(s.measurements),
-        Modifier.padding(top = if (note != null) 0.0.dp else below),
-        style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color),
+        note,
+        Modifier.padding(top = Tokens.space.segmented.below.dp),
+        style = Tokens.typography.detail.onFeed(Tokens.color.status.warning.color),
     )
 }
 

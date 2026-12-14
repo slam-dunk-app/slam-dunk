@@ -343,6 +343,54 @@ describe("storage full", () => {
   });
 });
 
+describe("exposure", () => {
+  const toggleAuto = { type: "toggleSetting", setting: "autoExposure" } as const;
+  const pick = (choice: "start" | 5 | 10 | 20) => ({ type: "pickExposure", choice }) as const;
+
+  it("is 10 ms by default and takes taps on the choices", () => {
+    let s = state();
+    expect(s.settings.exposure).toEqual({ auto: false, choice: 10 });
+    s = run(s, [[0, pick(5)]]);
+    expect(s.settings.exposure).toEqual({ auto: false, choice: 5 });
+    s = run(s, [[0, pick("start")]]);
+    expect(s.settings.exposure).toEqual({ auto: false, choice: "start" });
+  });
+
+  it("keeps the choice while automatic, and ignores taps meanwhile", () => {
+    let s = run(state(), [
+      [0, pick(20)],
+      [0, toggleAuto],
+      [0, pick(5)],
+    ]);
+    expect(s.settings.exposure).toEqual({ auto: true, choice: 20 });
+    s = run(s, [[0, toggleAuto]]);
+    expect(s.settings.exposure).toEqual({ auto: false, choice: 20 });
+  });
+
+  it("takes no times without manual exposure", () => {
+    const s = run(
+      state({ profile: "laptop", web: {}, exposure: { auto: false, choice: "start" } }),
+      [[0, pick(10)]],
+    );
+    expect(s.settings.exposure.choice).toBe("start");
+  });
+
+  it("limits the frame rates to the phone's while the phone exposes", () => {
+    const pixel = { frameRates: [10, 25, 30, 50] as const, autoFrameRates: [10, 30] as const };
+    let s = state(pixel);
+    expect(frameRate(s)).toBe(50);
+    s = run(s, [[0, toggleAuto]]);
+    expect(frameRate(s)).toBe(30);
+    s = run(s, [
+      [0, toggleAuto],
+      [0, pick("start")],
+    ]);
+    expect(frameRate(s)).toBe(30);
+    s = run(s, [[0, pick(10)]]);
+    expect(frameRate(s)).toBe(50);
+  });
+});
+
 describe("frame rate", () => {
   const toggleAuto = { type: "toggleSetting", setting: "autoFrameRate" } as const;
   const pick = (rate: 10 | 25 | 30 | 50 | 60) => ({ type: "pickFrameRate", rate }) as const;

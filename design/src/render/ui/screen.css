@@ -353,6 +353,12 @@
   min-height: var(--size-row-min-height);
 }
 
+/* A setting's switch row: room above and below once its text wraps. */
+.row-switch {
+  padding: var(--space-row-padding-vertical) 0;
+  box-sizing: border-box;
+}
+
 .row-off > * {
   opacity: var(--opacity-disabled-row);
 }
@@ -543,7 +549,8 @@
   top: var(--size-segmented-inset);
   bottom: var(--size-segmented-inset);
   left: var(--size-segmented-inset);
-  width: calc((100% - 2 * var(--size-segmented-inset)) / 5);
+  /* --count: the segments (5 rates; 4 exposure choices). */
+  width: calc((100% - 2 * var(--size-segmented-inset)) / var(--count, 5));
   border-radius: var(--radius-full);
   background: var(--color-segmented-thumb);
   opacity: var(--thumb-visible);

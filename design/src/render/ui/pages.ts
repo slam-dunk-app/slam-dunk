@@ -9,11 +9,13 @@ import {
   cameraNote,
   cameraOptions,
   capabilities,
+  exposureLabel,
+  exposureNote,
+  exposureSegment,
   frameRateLabel,
   frameRateNote,
   issues,
   laptopDetail,
-  perMinute,
   rows,
   SETTINGS,
   TEXT,
@@ -24,7 +26,9 @@ import {
   type Row,
 } from "../../core/content.ts";
 import { FRAME_RATES, unavailableChoice } from "../../core/frame-rate.ts";
+import { EXPOSURE_CHOICES, choiceInUse, unavailableExposure } from "../../core/exposure.ts";
 import {
+  cameraCapabilities,
   cameraRates,
   frameRate,
   toggleOn,
@@ -177,7 +181,7 @@ function settings(s: AppState, ctx: PageContext): HTMLElement {
   const toggle = (key: Toggle) =>
     h(
       "div",
-      { class: "row" },
+      { class: "row row-switch" },
       h(
         "span",
         { class: "row-text", id: `setting-${key}` },
@@ -205,6 +209,7 @@ function settings(s: AppState, ctx: PageContext): HTMLElement {
     { class: "rows" },
     cameraGroup(s, toggle),
     h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
+    h("div", { class: "setting-group" }, toggle("autoExposure"), ...exposure(s)),
     toggle("imu"),
     toggle("gps"),
     // Only where the device has them.
@@ -365,7 +370,7 @@ function cameras(s: AppState): (HTMLElement | null)[] {
 }
 
 /**
- * The frame rate control below the Automatic switch, and the lines under it. The thumb sits on the
+ * The frame rate control below the Automatic switch, and the note under it. The thumb sits on the
  * rate in use; screen.ts slides it there.
  */
 function frameRates(s: AppState): (HTMLElement | null)[] {
@@ -409,9 +414,54 @@ function frameRates(s: AppState): (HTMLElement | null)[] {
       );
     }),
   );
-  return [
-    group,
-    note ? h("p", { class: "setting-note setting-note-warning" }, note) : null,
-    h("p", { class: "setting-note" }, perMinute(s.measurements)),
-  ];
+  return [group, note ? h("p", { class: "setting-note setting-note-warning" }, note) : null];
+}
+
+/**
+ * The exposure control below the Automatic exposure switch, and the note under it. The thumb
+ * sits on the choice that applies; greyed out while automatic is on.
+ */
+function exposure(s: AppState): (HTMLElement | null)[] {
+  const on = s.settings.exposure;
+  const manual = cameraCapabilities(s).manualExposure;
+  const used = choiceInUse(on, manual);
+  const chosen = unavailableExposure(on, manual);
+  const note = exposureNote(s);
+  const group = h(
+    "div",
+    {
+      class: "frame-rates",
+      style: `--count: ${EXPOSURE_CHOICES.length}`,
+      role: "radiogroup",
+      "aria-label": TEXT.exposureGroup,
+      "aria-disabled": String(on.auto),
+      "data-segmented": "exposure",
+      "data-thumb": String(EXPOSURE_CHOICES.indexOf(used)),
+    },
+    h("i", { class: "frame-rates-thumb", "aria-hidden": "true" }),
+    ...EXPOSURE_CHOICES.map((c) => {
+      const can = c === "start" || manual;
+      const classes = [
+        "frame-rate",
+        can ? "" : "option-unavailable",
+        c === used ? "option-in-use" : "",
+        c === chosen ? "option-chosen" : "",
+      ];
+      return h(
+        "button",
+        {
+          type: "button",
+          class: classes.filter(Boolean).join(" "),
+          role: "radio",
+          "aria-checked": String(c === used),
+          "aria-label": exposureLabel(c, c === chosen),
+          disabled: on.auto || !can,
+          "data-action": `exposure:${c}`,
+          "data-key": `exposure-${c}`,
+        },
+        exposureSegment(c),
+      );
+    }),
+  );
+  return [group, note ? h("p", { class: "setting-note setting-note-warning" }, note) : null];
 }

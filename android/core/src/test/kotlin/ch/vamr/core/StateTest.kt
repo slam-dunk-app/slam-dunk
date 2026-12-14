@@ -352,6 +352,48 @@ class StateTest {
         assertEquals("1 min of storage left", after.card?.text)
     }
 
+    // Exposure
+
+    private val toggleAutoExposure = Event.ToggleSetting(Setting.AUTO_EXPOSURE)
+    private fun pickExposure(c: ExposureChoice) = Event.PickExposure(c)
+
+    @Test
+    fun `exposure is 10 ms by default and takes taps on the choices`() {
+        var s = state()
+        assertEquals(ExposureSetting(false, ExposureChoice.Time(10)), s.settings.exposure)
+        s = run(s, 0 to pickExposure(ExposureChoice.Time(5)))
+        assertEquals(ExposureSetting(false, ExposureChoice.Time(5)), s.settings.exposure)
+        s = run(s, 0 to pickExposure(ExposureChoice.AtStart))
+        assertEquals(ExposureSetting(false, ExposureChoice.AtStart), s.settings.exposure)
+    }
+
+    @Test
+    fun `exposure keeps the choice while automatic, and ignores taps meanwhile`() {
+        var s = run(state(), 0 to pickExposure(ExposureChoice.Time(20)), 0 to toggleAutoExposure, 0 to pickExposure(ExposureChoice.Time(5)))
+        assertEquals(ExposureSetting(true, ExposureChoice.Time(20)), s.settings.exposure)
+        s = run(s, 0 to toggleAutoExposure)
+        assertEquals(ExposureSetting(false, ExposureChoice.Time(20)), s.settings.exposure)
+    }
+
+    @Test
+    fun `exposure takes no times without manual exposure`() {
+        val spec = Scenarios.StateSpec(profile = "laptop", exposure = ExposureSetting(false, ExposureChoice.AtStart))
+        val s = run(state(spec), 0 to pickExposure(ExposureChoice.Time(10)))
+        assertEquals(ExposureChoice.AtStart, s.settings.exposure.choice)
+    }
+
+    @Test
+    fun `the phone's frame rates apply while the phone exposes`() {
+        var s = state(Scenarios.StateSpec(frameRates = listOf(10, 25, 30, 50), autoFrameRates = listOf(10, 30)))
+        assertEquals(50, s.frameRate())
+        s = run(s, 0 to toggleAutoExposure)
+        assertEquals(30, s.frameRate())
+        s = run(s, 0 to toggleAutoExposure, 0 to pickExposure(ExposureChoice.AtStart))
+        assertEquals(30, s.frameRate())
+        s = run(s, 0 to pickExposure(ExposureChoice.Time(10)))
+        assertEquals(50, s.frameRate())
+    }
+
     // Frame rate
 
     private val toggleAuto = Event.ToggleSetting(Setting.AUTO_FRAME_RATE)

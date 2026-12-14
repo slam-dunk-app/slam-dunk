@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import ch.vamr.core.AppState
 import ch.vamr.core.Context as StateContext
 import ch.vamr.core.Event
+import ch.vamr.core.ExposureChoice
 import ch.vamr.core.Laptop
 import ch.vamr.core.PageId
 import ch.vamr.core.Scenarios
@@ -107,6 +108,7 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
             // camelCase in the scenarios, e.g. autoFrameRate → AUTO_FRAME_RATE.
             "toggle" -> dispatch(Event.ToggleSetting(Setting.valueOf(arg!!.replace(Regex("([A-Z])"), "_$1").uppercase())))
             "fps" -> dispatch(Event.PickFrameRate(arg!!.toInt()))
+            "exposure" -> ExposureChoice.parse(arg!!)?.let { dispatch(Event.PickExposure(it)) }
             "camera" -> dispatch(Event.PickCamera(arg!!))
             "open" -> dispatch(Event.OpenPage(PageId.valueOf(arg!!.uppercase())))
             "select" -> s.recordings.getOrNull(arg!!.toInt())?.let { dispatch(Event.SelectRecording(it.id)) }

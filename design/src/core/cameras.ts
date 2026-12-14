@@ -41,6 +41,11 @@ export interface Camera {
   readonly main: boolean;
   /** The rates of FRAME_RATES it can do (behaviour.md, "Frame rate"). */
   readonly frameRates: readonly FrameRate[];
+  /**
+   * The rates it can do while the phone's own auto-exposure runs it (behaviour.md, "Exposure");
+   * where left out, as `frameRates`.
+   */
+  readonly autoFrameRates?: readonly FrameRate[];
   /** Where it differs from what the device's cameras can do in general. */
   readonly capabilities?: Partial<CameraCapabilities>;
 }

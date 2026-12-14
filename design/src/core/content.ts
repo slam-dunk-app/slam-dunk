@@ -13,6 +13,7 @@ import {
   usable,
 } from "./cameras.ts";
 import { rateInUse, unavailableChoice } from "./frame-rate.ts";
+import { unavailableExposure, type ExposureChoice } from "./exposure.ts";
 import {
   camera,
   cameraCapabilities,
@@ -403,7 +404,13 @@ export function capabilities(s: AppState): Record<Row["id"], Capability[]> {
   const cameraLines: Capability[] =
     p.camera === "granted" && used && usable(used)
       ? [
-          line("exposure", "Manual exposure", c.manualExposure, "Set by the app", "Automatic"),
+          line(
+            "exposure",
+            "Manual exposure",
+            c.manualExposure,
+            "Exposure time and ISO",
+            "Auto-exposure only",
+          ),
           {
             id: "focus",
             name: "Focus locked",
@@ -544,6 +551,10 @@ export const SETTINGS = {
     name: "Automatic frame rate",
     detail: "Best rate for this camera and the local lights",
   },
+  autoExposure: {
+    name: "Automatic exposure",
+    detail: "The phone adjusts it, also while recording",
+  },
 } as const;
 
 /** The name of the camera in use: "Ultra-wide", "Front". Null without one. */
@@ -651,16 +662,16 @@ export function cameraChoice(s: AppState): CameraChoice {
 export const cameraLabel = (o: CameraOption): string =>
   `${o.name}, ${o.detail}${o.chosenButUnavailable ? ", chosen, not available" : ""}`;
 
-/** "About 1.4 GB per minute": what a minute takes at the rate in use. */
-export const perMinute = (m: Measurements): string =>
-  `About ${formatSize(m.dataRate * 60)} per minute`;
-
 /** The note while a manual choice can't be used on this camera, else null. */
 export function frameRateNote(s: AppState): string | null {
   const frameRates = cameraRates(s);
   const chosen = unavailableChoice(s.settings.frameRate, frameRates);
   const used = rateInUse(s.settings.frameRate, frameRates, s.measurements.mainsHz);
   if (chosen === null || used === null) return null;
+  // Possible with an exposure time, but not while the phone's auto-exposure runs the camera.
+  if (camera(s)?.frameRates.includes(chosen)) {
+    return `${chosen} fps needs an exposure time set. Recording at ${used} fps.`;
+  }
   return `${chosen} fps isn't available on this camera. Recording at ${used} fps.`;
 }
 
@@ -669,9 +680,27 @@ export function frameRateLabel(rate: number, chosenButUnavailable: boolean): str
   return `${rate} frames per second${chosenButUnavailable ? ", chosen, not available on this camera" : ""}`;
 }
 
+/** The note while a time is chosen that the camera can't do, else null. */
+export function exposureNote(s: AppState): string | null {
+  const chosen = unavailableExposure(s.settings.exposure, cameraCapabilities(s).manualExposure);
+  if (chosen === null) return null;
+  return `${chosen} ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead.`;
+}
+
+/** The text of a segment of the exposure control. */
+export const exposureSegment = (c: ExposureChoice): string =>
+  c === "start" ? "At start" : `${c} ms`;
+
+/** What a screen reader says for a segment of the exposure control. */
+export function exposureLabel(c: ExposureChoice, chosenButUnavailable: boolean): string {
+  const name = c === "start" ? "Set by the phone at the start" : `${c} milliseconds`;
+  return `${name}${chosenButUnavailable ? ", chosen, not available on this camera" : ""}`;
+}
+
 export const TEXT = {
   pageTitle: { status: "Status", settings: "Settings", recordings: "Recordings" },
   frameRateGroup: "Frame rate",
+  exposureGroup: "Exposure",
   cameraGroup: "Camera",
   showFolder: "Show folder",
   share: "Share",
