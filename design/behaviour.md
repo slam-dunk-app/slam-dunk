@@ -266,7 +266,7 @@ sync.
 
 | Under   | Line                    | Values                                                                                                    |
 | ------- | ----------------------- | --------------------------------------------------------------------------------------------------------- |
-| Camera  | Manual exposure         | ✓ Set by the app · ✕ Automatic                                                                            |
+| Camera  | Manual exposure         | ✓ Exposure time and ISO · ✕ Auto-exposure only                                                            |
 | Camera  | Focus locked            | ✓ At infinity · ✓ At the distance ("At 1.5 m") · ✓ Fixed-focus lens · ✕ Automatic · ? Can't be controlled |
 | Camera  | Stabilisation off       | ✓ Off · ✕ Always on · ? May be on                                                                         |
 | Camera  | Frame timing            | ✓ Start of exposure · ✕ Arrival time                                                                      |
@@ -297,7 +297,8 @@ what no platform can detect (edge enhancement, distortion correction).
 
 ### Settings
 
-The camera, then the frame rate (which depends on the camera), then IMU,
+The camera, then the frame rate and the exposure (which depend on the
+camera), then IMU,
 GPS, magnetometer and barometer, each on or off and on by default, then the
 laptops the phone is paired with (see Laptops). The magnetometer and the
 barometer show only where the device has them: many phones have no
@@ -310,8 +311,7 @@ The defaults: the camera and the frame rate chosen automatically (see below),
 at the sensor's aspect ratio with about 720 rows, focus fixed at infinity (on
 a main camera, at its hyperfocal distance where the phone reports one, so
 things from a metre or two on stay sharp), stabilisation off, and an exposure
-time of at most 10 ms (brighter images come from a higher ISO, not a longer
-exposure, which would blur them when the phone moves). The status page names
+time of 10 ms, fixed for each recording (see Exposure). The status page names
 the camera, so a recording made with another camera than intended doesn't go
 unnoticed.
 
@@ -467,11 +467,7 @@ The setting is two controls in one block, without a divider between them:
    (`color.segmented.thumb`, `size.segmented.inset` inside the track) with
    dark figures (`color.segmented.thumbText`), like a switch that is on. The
    thumb slides to a newly picked rate with `motion.segmented.thumb`.
-3. **A line below**, `space.segmented.below` under the control
-   (`typography.detail`, `color.text.tertiary`), with what a minute of
-   recording takes at the rate in use: "About 1.4 GB per minute". It shows
-   what the choice costs as it's made. The block ends `space.segmented.end`
-   above the next divider.
+   The block ends `space.segmented.end` above the next divider.
 
 While Automatic is on, the segmented control shows the rate the app picked but
 is greyed out (`opacity.disabledRow`) and takes no taps. Turning Automatic off
@@ -498,7 +494,8 @@ below):
 - The chosen segment keeps an outline (`size.segmented.outline`,
   `color.segmented.outline`) at the unavailable dimness: chosen, but not
   possible. The thumb sits on the rate actually in use.
-- A note above the size line says so, in `color.status.warning`: "60 fps isn't
+- A note `space.segmented.below` under the control says so
+  (`typography.detail`, `color.status.warning`): "60 fps isn't
   available on this camera. Recording at 50 fps."
 - When the camera can do the choice again, the note goes and the choice is
   used, with nothing to repair. Tapping any available rate, or turning
@@ -564,11 +561,12 @@ can't record".
 
 Per platform:
 
-- **Android:** with manual sensor control, every rate whose frame duration
-  lies between the recording stream's minimum frame duration (and the
-  preview's) and the sensor's maximum. Without it, only the fixed ranges the
-  camera lists for its auto-exposure, plus rates made from them by keeping
-  every n-th frame (10 from 30, 25 from 50). Country: network country, then
+- **Android:** with manual sensor control and an exposure time set (see
+  Exposure), every rate whose frame duration lies between the recording
+  stream's minimum frame duration (and the preview's) and the sensor's
+  maximum. With the camera's own auto-exposure (Automatic exposure, At start,
+  or no manual control), only the fixed ranges the camera lists for it, plus
+  rates made from them by keeping every n-th frame (10 from 30, 25 from 50). Country: network country, then
   SIM country, then locale.
 - **iOS:** the capture format's supported frame rate ranges. Country: the
   locale's region (iOS doesn't tell apps the network's country).
@@ -583,6 +581,80 @@ high-speed mode that feeds a video encoder, not the raw frames the recording
 needs, often only on the main camera and at few sizes. Exposure would be
 shorter than 8 ms, so indoor frames would be noisier, and between frames the
 IMU already fills in the motion.
+
+#### Exposure
+
+How bright the frames are, how much they blur when the phone moves, and who
+decides: the phone's own auto-exposure, or the app with an exposure time set
+here. The preview always runs as the recording will (without the fixing at
+its start), so what the main screen shows is what gets recorded.
+
+The setting is two controls in one block, like the frame rate's:
+
+1. **Automatic exposure**, a switch row, off by default. Its detail: "The
+   phone adjusts it, also while recording".
+2. **A segmented control** below it, built like the frame rate's, with four
+   segments: **At start**, **5 ms**, **10 ms** and **20 ms**; 10 ms by
+   default. While Automatic exposure is on, it is greyed out
+   (`opacity.disabledRow`), takes no taps and keeps the choice, which comes
+   back when the switch is turned off.
+
+| Choice             | During a recording                                                                                       |
+| ------------------ | -------------------------------------------------------------------------------------------------------- |
+| Automatic exposure | The phone's auto-exposure keeps adjusting: for recordings through changing light.                        |
+| At start           | The phone's auto-exposure picks it when recording starts; then it's fixed.                               |
+| 5 · 10 · 20 ms     | That exposure time; the ISO is picked when recording starts to match the light, then everything's fixed. |
+
+Fixed exposure keeps a scene equally bright from frame to frame, which
+feature tracking relies on. A short exposure time keeps frames sharp when the
+phone moves; the higher ISO it needs makes them noisier, which tracking copes
+with better than blur. A time longer than a frame leaves room for the sensor to read out: 20 ms at 50 fps records at 18 ms. With a time, only light so bright that even the
+lowest ISO can't make up for it shortens it, and only light too dim for the
+highest ISO darkens the frames.
+
+**Who decides, and the frame rate.** With Automatic exposure and At start,
+the phone's auto-exposure runs the camera, and it can only run at the frame
+rates it lists for itself (plus every n-th frame of one, as for cameras
+without manual control; see Frame rate). With a time, the app sets exposure
+and frame duration itself, so every rate the camera can do is possible. The
+frame rate control treats the others as rates the camera can't do; its
+note then says why: "25 fps needs an exposure time set. Recording at 30
+fps."
+
+**Flicker.** The phone's auto-exposure avoids it itself, by choosing exposure
+times that are whole periods of the lights' flicker. With a time, 10 and 20 ms
+are whole periods on a 50 Hz grid; otherwise, the frame rate (see Frame rate)
+keeps any bands still from frame to frame.
+
+A change takes effect at once in the preview; one that changes the frame rate
+restarts the camera, like a new rate. During a recording, it waits for the
+next one.
+
+**Without manual exposure** (see Capabilities), only the phone's
+auto-exposure is possible: Automatic exposure and At start. 5, 10 and 20 ms are
+dimmed like a frame rate the camera can't do. A time chosen before (a backup
+from another phone, another camera) keeps its outline, the thumb sits on At
+start, and a note under the control says so, as the frame rate's: "10 ms
+needs manual exposure, which this camera doesn't have. Fixing it at the
+start instead." Unlike the frame rate, it's not a warning elsewhere: the
+recording works, just less sharp.
+
+Per platform:
+
+- **Android:** Automatic exposure and At start run the camera's
+  auto-exposure (with its anti-flicker); At start locks it when recording
+  starts. A time turns auto-exposure off and sets exposure time, frame
+  duration and ISO. The app picks the ISO: it steers the middle of
+  the image to a middle grey, changing the ISO only once the frames show the
+  last change. When recording starts, it stops.
+- **iOS** and the **web:** to come.
+
+A fixed recording starts with the first frame taken fixed: frames still on
+their way from before are left out. A camera whose auto-exposure can't be
+locked (rare) adjusts throughout with At start, and the recording says so.
+
+`recording.yaml` records the choice (`exposure: automatic`, `at_start`, or the
+time in ms); every frame's exposure time and ISO are recorded anyway.
 
 #### Laptops
 
@@ -852,7 +924,7 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Web cards                          | Browser version: recordings are lower quality than with the Android app. · _Got it_ / Recording saved – download it to keep it · _Download_                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Safari                             | **Safari isn't supported yet** · This version of the app runs in Chrome, Edge and Firefox. · _Copy link_ / **This browser isn't supported yet** · This version of the app doesn't run on iPhone and iPad yet.                                                                                                                                                                                                                                                                                                                                                                       |
 | Settings, camera                   | Automatic camera · The widest back camera / Ultra-wide · Main · Telephoto · Front · Front ultra-wide · Front main · Back camera · Front camera / 108° · up to 60 fps / 27° · narrow view / None of the frame rates / Not on this device / The telephoto 3× isn't on this device. Recording with the ultra-wide. / The main camera can't record at any of the frame rates. Recording with the ultra-wide. / A narrow view gives tracking little to hold on to. / Camera · Front camera · the only one / None on this device / The cameras show here once the app may use the camera. |
-| Settings                           | IMU · Rotation and acceleration / GPS · Position / Magnetometer · Magnetic field / Barometer · Air pressure / Automatic frame rate · Best rate for this camera and the local lights / About N GB per minute / N fps isn't available on this camera. Recording at N fps.                                                                                                                                                                                                                                                                                                             |
+| Settings                           | IMU · Rotation and acceleration / GPS · Position / Magnetometer · Magnetic field / Barometer · Air pressure / Automatic frame rate · Best rate for this camera and the local lights / N fps isn't available on this camera. Recording at N fps. / N fps needs an exposure time set. Recording at N fps. / Automatic exposure · The phone adjusts it, also while recording / At start · 5 ms · 10 ms · 20 ms / N ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead.                                                                           |
 | Recordings                         | N recordings · N GB / Show folder / Share / Folder / Delete / Download / Not downloaded / No recordings yet. / Recording deleted · _Undo_ / On charge / On N laptops / Sending to charge · N %                                                                                                                                                                                                                                                                                                                                                                                      |
 | Laptops                            | Pair with charge? · _Pair_ / Waiting for charge… / Connect charge to this phone's hotspot / Paired with charge / Network access off – needed to pair with charge · _Allow_ / _Open settings_ / **Network access off** · Laptops can't fetch recordings. · _Allow_ / Laptops / Connected / Sending / Last seen 14:32 / Last seen 10 Nov / Not connected yet / Remove / No laptop yet · Point the camera at the code on the hub's page. / Notification: Sending to charge · N %                                                                                                       |
 

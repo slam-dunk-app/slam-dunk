@@ -34,7 +34,12 @@ import ch.vamr.core.Permissions
 import ch.vamr.core.Settings as AppSettings
 import ch.vamr.core.Timing
 import ch.vamr.core.FRAME_RATES
+import ch.vamr.core.ExposureChoice
+import ch.vamr.core.ExposureSetting
 import ch.vamr.core.FrameRateSetting
+import ch.vamr.core.choiceInUse
+import ch.vamr.core.key
+import ch.vamr.core.phoneExposes
 import ch.vamr.core.CameraSetting
 import ch.vamr.core.Facing
 import ch.vamr.core.cameraInUse
@@ -88,6 +93,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** The camera the recording in progress started with; set on the main thread. */
     @Volatile
     private var recordingChoice: CameraChoice? = null
+
+    /** The recording fixes its exposure; frames taken before that are left out (camera thread reads it). */
+    @Volatile private var fixedRecording = false
+    private val skippedUnfixed = java.util.concurrent.atomic.AtomicInteger()
 
     /** A camera is being released before another opens (main thread). */
     private var cameraClosing = false
@@ -185,6 +194,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             barometer = prefs.getBoolean(KEY_BAROMETER, true),
             frameRate = loadFrameRate(),
             camera = loadCamera(),
+            exposure = loadExposure(),
         )
         mutableStateOf(
             AppState(
@@ -214,7 +224,6 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         if (after === before) return
         state.value = after
         scanning = after.recording == null && after.page == null
-        camera?.protectHighlights = scanning
         effects(before, after)
         followCamera()
     }
@@ -261,6 +270,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     CameraSetting.Auto -> remove(KEY_CAMERA_ID).remove(KEY_CAMERA_NAME)
                     is CameraSetting.Chosen -> putString(KEY_CAMERA_ID, c.id).putString(KEY_CAMERA_NAME, c.name)
                 }
+                putBoolean(KEY_EXPOSURE_AUTO, after.settings.exposure.auto).putString(KEY_EXPOSURE_CHOICE, after.settings.exposure.choice.key)
             }
             applySensors()
         }
@@ -342,7 +352,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         get() = choiceFor(state.value.settings)
 
     /** The cameras as the state knows them, with the rates each can do now. */
-    private fun devices() = choices.map { it.device(availableRates(it)) }
+    private fun devices() = choices.map { it.device(availableRates(it), if (it.manualFrameDuration) availableAutoRates(it) else null) }
+
+    /** With [settings], the exposure time the app holds, in ns; null where the phone exposes. */
+    private fun heldExposureNs(c: CameraChoice, settings: AppSettings): Long? {
+        if (phoneExposes(settings.exposure, c.manualFrameDuration)) return null
+        return (settings.exposure.choice as? ExposureChoice.Time)?.let { it.ms * 1_000_000L }
+    }
 
     private fun openCamera() {
         if (!started || camera != null || cameraClosing) return
@@ -355,7 +371,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val fps = state.value.frameRate() ?: c.aeRates.lastOrNull() ?: 30
         // Callbacks from a camera that has since been replaced (main thread) are ignored.
         lateinit var cam: Camera
-        cam = Camera(cameraManager, c, fps, object : Camera.Listener {
+        cam = Camera(cameraManager, c, fps, heldExposureNs(c, state.value.settings), object : Camera.Listener {
             override fun onOpened() {
                 main.post { if (camera === cam) dispatch(Event.PermissionsChanged(camera = CameraAccess.GRANTED)) }
             }
@@ -377,7 +393,6 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             }
         })
         camera = cam
-        cam.protectHighlights = scanning
         cam.open(texture)
     }
 
@@ -391,7 +406,12 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         if (s.recording != null) return
         val want = choice ?: return
         val sameCamera = cam.choice.id == want.id
-        if (sameCamera && (s.frameRate() == null || cam.fps == s.frameRate())) return
+        val held = heldExposureNs(want, s.settings)
+        // Who exposes decides how the camera runs: switching restarts it, a new time doesn't.
+        if (sameCamera && (s.frameRate() == null || cam.fps == s.frameRate()) && cam.phoneExposes == (held == null)) {
+            held?.let(cam::setExposureTime)
+            return
+        }
         if (!sameCamera) {
             // What the last camera's results showed says nothing about this one.
             readoutMs = null
@@ -432,9 +452,16 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** The rates a camera can do: what it reports, less those that failed their check. */
     private fun availableRates(c: CameraChoice): List<Int> = c.frameRates.filter { it !in failedRates[c.id].orEmpty() }
 
+    /** Likewise while the camera's own auto-exposure runs it. */
+    private fun availableAutoRates(c: CameraChoice): List<Int> = c.autoRates.filter { it !in failedRates[c.id].orEmpty() }
+
+    /** The rates a camera can do with [settings]' exposure. */
+    private fun ratesFor(c: CameraChoice, settings: AppSettings): List<Int> =
+        if (c.manualFrameDuration && phoneExposes(settings.exposure, true)) availableAutoRates(c) else availableRates(c)
+
     /** The rate the camera runs at, or would with [settings]. */
     private fun rateNow(settings: AppSettings): Int =
-        camera?.fps ?: choiceFor(settings)?.let { rateInUse(settings.frameRate, availableRates(it), mains) } ?: DEFAULT_FPS
+        camera?.fps ?: choiceFor(settings)?.let { rateInUse(settings.frameRate, ratesFor(it, settings), mains) } ?: DEFAULT_FPS
 
     /**
      * The country the phone is in, for the power grid, as ISO 3166 alpha-2: the mobile network's,
@@ -454,6 +481,21 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         prefs.getString(KEY_FRAME_RATE, null)?.toIntOrNull()?.takeIf { it in FRAME_RATES }
             ?.let { FrameRateSetting.Manual(it) } ?: FrameRateSetting.Auto
 
+    private fun loadExposure(): ExposureSetting = ExposureSetting(
+        auto = prefs.getBoolean(KEY_EXPOSURE_AUTO, false),
+        choice = prefs.getString(KEY_EXPOSURE_CHOICE, null)?.let(ExposureChoice::parse) ?: ExposureChoice.Time(10),
+    )
+
+    /** As recording.yaml names it (behaviour.md, "Exposure"): automatic, at_start, or the time in ms. */
+    private fun exposureName(e: ExposureSetting, manual: Boolean, fixed: Boolean): Any = when {
+        // At start on a camera whose auto-exposure can't be locked adjusts throughout.
+        e.auto || !fixed -> "automatic"
+        else -> when (val c = choiceInUse(e, manual)) {
+            ExposureChoice.AtStart -> "at_start"
+            is ExposureChoice.Time -> c.ms
+        }
+    }
+
     private fun loadCamera(): CameraSetting {
         val id = prefs.getString(KEY_CAMERA_ID, null) ?: return CameraSetting.Auto
         val name = prefs.getString(KEY_CAMERA_NAME, null) ?: return CameraSetting.Auto
@@ -467,6 +509,12 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         if (r == null || from !== camera || from.choice.id != recordingChoice?.id) {
             // On the main screen, the feed is searched for a laptop's pairing code.
             if (r == null && scanning && from === camera) scanner.offer(frame.data, frame.width, frame.height)
+            frame.release()
+            return
+        }
+        // Frames still in flight from before the exposure was fixed aren't part of a fixed
+        // recording; should none ever come fixed, it records what it gets.
+        if (fixedRecording && !frame.exposureFixed && skippedUnfixed.incrementAndGet() <= MAX_UNFIXED_FRAMES) {
             frame.release()
             return
         }
@@ -498,6 +546,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val c = choices.firstOrNull { it.id == cameraId } ?: return
         recordingChoice = c
         val s = state.value
+        // Fixed from the first frame (behaviour.md, "Exposure"), unless automatic or it can't be.
+        skippedUnfixed.set(0)
+        fixedRecording = !s.settings.exposure.auto && camera?.canFix == true
+        if (fixedRecording) camera?.lockExposure(true)
         // The other sensors only on the camera's clock: known to be boot time, or converted to it.
         // While the camera's clock is still being determined (its first frames), the camera only.
         val oneClock = cameraClock == CameraClock.BOOT_TIME || cameraClock == CameraClock.CONVERTED
@@ -536,8 +588,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     "imu_rate" to if (measuredRate != null) "measured" else "nominal",
                     "magnetometer_sensor" to magnetometer.description(),
                     "barometer_sensor" to barometer.description(),
-                    "exposure_cap_s" to ch.vamr.slamdunk.capture.Exposure.MAX_EXPOSURE_NS / 1e9,
-                    "manual_exposure" to (c.hasManualSensor && ch.vamr.slamdunk.capture.Overrides.manualExposure),
+                    "exposure" to exposureName(s.settings.exposure, c.manualFrameDuration, fixedRecording),
+                    "manual_exposure" to (camera?.phoneExposes == false),
                     "stabilisation" to stabilisation(c).name.lowercase(),
                 ),
             ),
@@ -573,6 +625,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     }
 
     private fun stopRecording(id: String) {
+        fixedRecording = false
+        camera?.lockExposure(false)
         val c = recordingChoice
         recordingChoice = null
         val r = recorder ?: return
@@ -777,7 +831,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 height = c?.size?.height ?: 0,
                 fps = camera?.measuredFps()?.let { Math.round(it).toInt() } ?: rateNow(settings),
                 // The capability lines (behaviour.md, "Capabilities"): what the app could set.
-                manualExposure = camera?.manualExposure ?: c?.manualFrameDuration ?: false,
+                manualExposure = c?.manualFrameDuration ?: false,
                 focus = when {
                     c == null -> Measurements.Focus.UNKNOWN
                     c.fixedFocus -> Measurements.Focus.FIXED
@@ -825,6 +879,12 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         /** A manual camera choice: its id and name; neither for automatic. */
         private const val KEY_CAMERA_ID = "cameraId"
         private const val KEY_CAMERA_NAME = "cameraName"
+        /** Automatic exposure on, and the choice below it ("start" or the time in ms). */
+        private const val KEY_EXPOSURE_AUTO = "exposureAuto"
+
+        /** Frames left out at most while waiting for a fixed exposure: about a second. */
+        private const val MAX_UNFIXED_FRAMES = 30
+        private const val KEY_EXPOSURE_CHOICE = "exposureChoice"
         private const val DEFAULT_FPS = 30
 
         /** Below this share of the rate asked for, a rate counts as unavailable. */

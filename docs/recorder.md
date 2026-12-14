@@ -43,18 +43,22 @@ by row without its padding.
 | Distortion correction | Off, where the camera allows it. | The recorded distortion must match the reported (or calibrated) one. |
 | Edge enhancement | Off, where the camera allows it. | It creates false corners. |
 | White balance | Automatic until it settles, then locked. | It shifts the gray levels. |
-| Exposure | Our own auto-exposure (below), where the camera allows manual control; else the camera's, with the frame rate fixed at 30 fps. | |
+| Exposure | A setting (below): by default 10 ms, with the ISO picked when recording starts, then fixed. | Exposure changes alter what the tracker sees. |
 | Frame rate | 30 fps. | |
 
 **Exposure.** Phones' auto-exposure lets the exposure time grow to a whole
-frame (33 ms) in dim light, which blurs images whenever the phone moves. Ours
-keeps the exposure time at most **10 ms** and raises the sensitivity (ISO)
-instead: a noisy image tracks better than a blurred one. 10 ms also spans a
-whole number of 50 Hz flicker periods. It steers the image's mean brightness
-towards a target, smoothly, and starts from where the last session ended.
-Each frame's exposure time, ISO, focus distance and rolling-shutter readout
-go into `/camera/frame_metadata`. In very dark scenes, images come out dark
-rather than blurred.
+frame (33 ms) in dim light, which blurs images whenever the phone moves. So by
+default the app holds the exposure time at **10 ms** and picks the sensitivity
+(ISO) itself: a noisy image tracks better than a blurred one, and 10 ms spans
+a whole number of 50 Hz flicker periods. It steers the middle of the image to
+a middle grey, smoothly, and fixes the ISO when recording starts. The settings
+offer 5 and 20 ms too, At start (the phone's auto-exposure picks it when
+recording starts, then it's fixed) and Automatic exposure (the phone adjusts
+it throughout); with the phone's auto-exposure, only the frame rates it lists
+are possible. `recording.yaml` records which (`recorder.exposure`). Each
+frame's exposure time, ISO, focus distance and rolling-shutter readout go
+into `/camera/frame_metadata`. In very dark scenes, images come out dark
+rather than blurred. See `design/behaviour.md`, "Exposure".
 
 **Parameters from the phone.** `camera.device` in `recording.yaml` holds what
 the phone reports, converted to the recorded images:

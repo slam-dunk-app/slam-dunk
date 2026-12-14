@@ -199,6 +199,7 @@ export const T = {
     switchKnobOff: px("space.switchKnobOff"),
     switchKnobOn: px("space.switchKnobOn"),
     recordingRow: px("space.recordingRow"),
+    rowPaddingVertical: px("space.row.paddingVertical"),
     rowHighlightOutset: px("space.row.highlightOutset"),
     rowHighlightInset: px("space.row.highlightInset"),
     rowSwipeGap: px("space.row.swipeGap"),

@@ -5,6 +5,12 @@
  * the tools, so it depends on neither the browser nor Node.
  */
 
+import {
+  DEFAULT_EXPOSURE,
+  phoneExposes,
+  type ExposureChoice,
+  type ExposureSetting,
+} from "../core/exposure.ts";
 import type {
   Access,
   NetworkAccess,
@@ -48,12 +54,16 @@ export interface StateSpec {
   readonly recordings?: "fixtures" | "none";
   /** "auto" (the default) or a manual choice. */
   readonly frameRate?: FrameRateSetting;
+  /** Default: 10 ms, fixed. */
+  readonly exposure?: ExposureSetting;
   /** The device's cameras: a set of `fixtures.cameraSets`. Default: the profile's, else the fixture's. */
   readonly cameraSet?: string;
   /** "auto" (the default) or a manual choice. */
   readonly cameraChoice?: CameraSetting;
   /** The rates the camera in use can do. Default: the fixture's. */
   readonly frameRates?: readonly FrameRate[];
+  /** The rates the camera in use can do with the phone's auto-exposure; null for `frameRates`. */
+  readonly autoFrameRates?: readonly FrameRate[];
   readonly mainsHz?: MainsHz;
   /** A device from `fixtures.profiles`: what its camera and IMU can do. */
   readonly profile?: string;
@@ -119,6 +129,7 @@ export type TapTarget =
   | `toggle:${Toggle}`
   | `camera:${string}`
   | `fps:${FrameRate}`
+  | `exposure:${ExposureChoice}`
   | `select:${number}`
   | "pair"
   | "allowLocalNetwork"
@@ -205,9 +216,19 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
   // `frameRates` are those of the camera in use.
   const inUse = cameraInUse(cameraChoice, given);
   const cameras = given.map((c) =>
-    c.id === inUse?.id && spec.frameRates ? { ...c, frameRates: spec.frameRates } : c,
+    c.id === inUse?.id
+      ? {
+          ...c,
+          ...(spec.frameRates ? { frameRates: spec.frameRates } : {}),
+          ...(spec.autoFrameRates ? { autoFrameRates: spec.autoFrameRates } : {}),
+        }
+      : c,
   );
-  const frameRates = cameraInUse(cameraChoice, cameras)?.frameRates ?? [];
+  const used = cameraInUse(cameraChoice, cameras);
+  const exposure = spec.exposure ?? DEFAULT_EXPOSURE;
+  const manual = { ...fixture.camera, ...used?.capabilities }.manualExposure;
+  const frameRates =
+    (phoneExposes(exposure, manual) ? used?.autoFrameRates : undefined) ?? used?.frameRates ?? [];
   const mainsHz = spec.mainsHz ?? fixture.mainsHz;
   // The fixture's data rate is for its own frame rate; the camera records at the rate in use.
   const fps = rateInUse(frameRate, frameRates, mainsHz) ?? fixture.camera.fps;
@@ -255,6 +276,7 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
         magnetometer: spec.magnetometer ?? true,
         barometer: spec.barometer ?? true,
         frameRate,
+        exposure,
       },
       measurements: m,
       recordings,
@@ -355,7 +377,11 @@ export function validateScenarios(s: Scenarios): Scenarios {
     if (spec.cameraSet !== undefined && !(spec.cameraSet in s.fixtures.cameraSets)) {
       fail(path, `no camera set ${spec.cameraSet}`);
     }
-    const given: unknown[] = [spec.frameRate, ...(spec.frameRates ?? [])];
+    const given: unknown[] = [
+      spec.frameRate,
+      ...(spec.frameRates ?? []),
+      ...(spec.autoFrameRates ?? []),
+    ];
     for (const r of given) {
       if (r !== undefined && r !== "auto" && !(typeof r === "number" && isFrameRate(r))) {
         fail(path, `no frame rate ${JSON.stringify(r)}`);
@@ -363,7 +389,12 @@ export function validateScenarios(s: Scenarios): Scenarios {
     }
   };
   const sets = [s.fixtures.measurements.cameras, ...Object.values(s.fixtures.cameraSets)];
-  for (const c of sets.flat()) rates(`fixtures camera ${c.id}`, { frameRates: c.frameRates });
+  for (const c of sets.flat()) {
+    rates(`fixtures camera ${c.id}`, {
+      frameRates: c.frameRates,
+      ...(c.autoFrameRates ? { autoFrameRates: c.autoFrameRates } : {}),
+    });
+  }
   for (const [name, p] of Object.entries(s.fixtures.profiles)) {
     if (p.cameraSet !== undefined && !(p.cameraSet in s.fixtures.cameraSets)) {
       fail(`profile ${name}`, `no camera set ${p.cameraSet}`);
@@ -386,4 +417,4 @@ export function validateScenarios(s: Scenarios): Scenarios {
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|25|30|50|60)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|autoExposure|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|25|30|50|60)|exposure:(start|5|10|20)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;

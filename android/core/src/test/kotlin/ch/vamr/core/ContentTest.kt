@@ -95,7 +95,7 @@ class ContentTest {
         assertEquals(
             mapOf(
                 Sensor.CAMERA to listOf(
-                    listOf("Manual exposure", "YES", "Set by the app"),
+                    listOf("Manual exposure", "YES", "Exposure time and ISO"),
                     listOf("Focus locked", "YES", "At infinity"),
                     listOf("Stabilisation off", "YES", "Off"),
                     listOf("Frame timing", "YES", "Start of exposure"),
@@ -119,7 +119,7 @@ class ContentTest {
         val s = state(Scenarios.StateSpec(profile = "firefox-android"))
         assertEquals(
             listOf(
-                listOf("Manual exposure", "NO", "Automatic"),
+                listOf("Manual exposure", "NO", "Auto-exposure only"),
                 listOf("Focus locked", "UNKNOWN", "Can't be controlled"),
                 listOf("Stabilisation off", "UNKNOWN", "May be on"),
                 listOf("Frame timing", "NO", "Arrival time"),
@@ -281,5 +281,25 @@ class ContentTest {
             CameraChoiceView.NoAccess("The cameras show here once the app may use the camera."),
             cameraChoice(state(Scenarios.StateSpec(camera = CameraAccess.DENIED))),
         )
+    }
+
+    @Test
+    fun `a time without manual exposure gets a note`() {
+        assertNull(exposureNote(state()))
+        assertEquals(
+            "10 ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead.",
+            exposureNote(state(Scenarios.StateSpec(profile = "laptop"))),
+        )
+    }
+
+    @Test
+    fun `a frame rate that needs an exposure time says so`() {
+        val spec = Scenarios.StateSpec(
+            frameRate = FrameRateSetting.Manual(25),
+            frameRates = listOf(10, 25, 30),
+            autoFrameRates = listOf(10, 30),
+            exposure = ExposureSetting(true, ExposureChoice.Time(10)),
+        )
+        assertEquals("25 fps needs an exposure time set. Recording at 30 fps.", frameRateNote(state(spec)))
     }
 }

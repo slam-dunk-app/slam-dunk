@@ -89,6 +89,7 @@ export function themeProperties(): Record<string, string> {
     "--space-feed-message-button-vertical": px(sp.feedMessage.buttonPaddingVertical),
     "--space-feed-message-button-horizontal": px(sp.feedMessage.buttonPaddingHorizontal),
     "--space-recording-row": px(sp.recordingRow),
+    "--space-row-padding-vertical": px(sp.rowPaddingVertical),
     "--space-row-highlight-outset": px(sp.rowHighlightOutset),
     "--space-row-highlight-inset": px(sp.rowHighlightInset),
     "--space-status-dot-right": px(sp.statusDotRight),

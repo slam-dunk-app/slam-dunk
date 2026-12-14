@@ -26,8 +26,10 @@ import ch.vamr.core.Measurements
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.math.ln
+import ch.vamr.core.maxExposureMs
+import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.ln
 
 /** One image from the camera, on the dataset's clock (boot time), with its metadata. */
 class CapturedFrame(
@@ -39,6 +41,8 @@ class CapturedFrame(
     val rollingShutterReadoutS: Double,
     val iso: Float,
     val focusDistanceDiopters: Float,
+    /** Taken with the exposure fixed ([Camera.lockExposure]). */
+    val exposureFixed: Boolean,
     private val onRelease: (ByteArray) -> Unit,
 ) {
     private var released = false
@@ -69,8 +73,9 @@ enum class CameraClock {
 
 /**
  * The camera, configured for recording: fixed focus, stabilisation and distortion
- * correction off, at [fps] frames per second, and our own auto-exposure with exposure time capped at
- * [Exposure.MAX_EXPOSURE_NS] (see [Exposure]). Frames are copied out as 8-bit grayscale (the Y
+ * correction off, at [fps] frames per second. Exposure (behaviour.md, "Exposure"): the camera's own
+ * auto-exposure where [exposureTimeNs] is null, else that exposure time with the ISO from
+ * [IsoControl]; [lockExposure] fixes either. Frames are copied out as 8-bit grayscale (the Y
  * plane), in sensor orientation.
  *
  * All camera work happens on a thread of its own; [Listener] callbacks come on it too.
@@ -79,8 +84,10 @@ class Camera(
     private val manager: CameraManager,
     /** The camera it runs. */
     val choice: CameraChoice,
-    /** One of the choice's [CameraChoice.frameRates]. */
+    /** One of the rates the choice can do with this exposure. */
     val fps: Int,
+    /** The exposure time the app holds, in ns; null for the camera's own auto-exposure. */
+    exposureTimeNs: Long?,
     private val listener: Listener,
 ) {
     interface Listener {
@@ -95,7 +102,20 @@ class Camera(
         fun onClock(clock: CameraClock) {}
     }
 
-    private val capture = choice.capture(fps)
+    /** The camera's own auto-exposure runs it, and so its frame rate. */
+    val phoneExposes = exposureTimeNs == null || !choice.manualFrameDuration
+    private val capture = choice.capture(fps, phoneExposes)
+    private val iso = if (phoneExposes) {
+        null
+    } else {
+        IsoControl(choice.characteristics, exposureTimeNs!!, (maxExposureMs(fps) * 1e6).toLong())
+    }
+
+    /** The exposure can be fixed: by the app, or by locking the camera's auto-exposure. */
+    val canFix = !phoneExposes || choice.aeLockAvailable
+
+    /** What a request asked for: the app's ISO ([IsoControl.version]), and whether fixed. */
+    private data class Tag(val version: Int, val locked: Boolean)
     /** Frames from the camera, before keeping every n-th (camera thread). */
     private var sourceFrames = 0L
     /** Timestamps of the frames kept over the last few seconds, for [measuredFps]. */
@@ -115,7 +135,6 @@ class Camera(
     private var previewSurface: Surface? = null
     private val results = LinkedHashMap<Long, CaptureResult>()
     private val pending = LinkedHashMap<Long, PendingImage>()
-    private val exposure = Exposure(choice.characteristics)
     private var awbLocked = false
     private var framesSeen = 0
     private var clock = if (choice.timestampOnBootClock && Overrides.bootClock) CameraClock.BOOT_TIME else CameraClock.UNKNOWN
@@ -141,16 +160,21 @@ class Camera(
     var stabilisation = Measurements.Stabilisation.UNKNOWN
         private set
 
-    /**
-     * Exposes for the bright parts of the image rather than its mean: while the main screen looks
-     * for pairing codes, a code on a laptop screen in a dim room would otherwise burn out.
-     */
+    /** Exposure fixed as it is (a recording that started with it fixed): no more adjusting. */
     @Volatile
-    var protectHighlights = false
+    private var locked = false
 
-    /** The app sets exposure time and ISO itself. */
-    val manualExposure: Boolean
-        get() = exposure.manual != null
+    /** The exposure time the app holds, in ns (with [phoneExposes] off); applies at once. */
+    fun setExposureTime(ns: Long) = handler.post {
+        if (iso?.setTime(ns) == true) repeat()
+    }
+
+    /** Fixes the exposure as it is now, or lets it adjust again. */
+    fun lockExposure(on: Boolean) = handler.post {
+        if (locked == on) return@post
+        locked = on
+        repeat()
+    }
 
     private class PendingImage(val timeNs: Long, val data: ByteArray)
 
@@ -241,6 +265,8 @@ class Camera(
         b.addTarget(reader.surface)
         previewSurface?.let(b::addTarget)
         configure(b)
+        // Tagged with the exposure it asks for, to tell which frames show it.
+        b.setTag(Tag(iso?.version ?: 0, locked && canFix))
         try {
             s.setRepeatingRequest(b.build(), captureCallback, handler)
         } catch (e: Exception) {
@@ -276,16 +302,18 @@ class Camera(
         // White balance: automatic until it settles, then locked (it shifts the gray levels).
         b.set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
         b.set(CaptureRequest.CONTROL_AWB_LOCK, awbLocked)
-        // Exposure: ours where the camera allows manual control, otherwise the camera's own.
-        val manual = exposure.manual
-        if (manual != null) {
+        // Exposure: the time the app holds, with its ISO; or the camera's own auto-exposure,
+        // which avoids flicker itself, locked where it's fixed.
+        val held = iso
+        if (held != null) {
             b.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
-            set(CaptureRequest.SENSOR_EXPOSURE_TIME, manual.exposureNs)
-            set(CaptureRequest.SENSOR_SENSITIVITY, manual.iso)
+            set(CaptureRequest.SENSOR_EXPOSURE_TIME, held.timeNs)
+            set(CaptureRequest.SENSOR_SENSITIVITY, held.iso)
             b.set(CaptureRequest.SENSOR_FRAME_DURATION, 1_000_000_000L / capture.sourceFps)
         } else {
             b.set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
             b.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO)
+            b.set(CaptureRequest.CONTROL_AE_LOCK, locked)
         }
     }
 
@@ -299,7 +327,10 @@ class Camera(
             readoutMs = r.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW)?.let { it / 1e6 }
             observeStabilisation(result, physical)
             while (results.size > 16) results.remove(results.keys.first())
-            pending.remove(t)?.let { deliver(it.timeNs, it.data, r) }
+            pending.remove(t)?.let {
+                observeExposure(it.data, r)
+                deliver(it.timeNs, it.data, r)
+            }
             if (!awbLocked && result.get(CaptureResult.CONTROL_AWB_STATE) == CameraMetadata.CONTROL_AWB_STATE_CONVERGED && framesSeen > 30) {
                 awbLocked = true
                 repeat()
@@ -346,12 +377,26 @@ class Camera(
                 src.position(row * stride)
                 src.get(buffer, row * width, width)
             }
-            // The new exposure takes effect a few frames later; adjust every third frame.
-            if (framesSeen % 3 == 0 && exposure.observeFrame(buffer, width, height, protectHighlights)) repeat()
             val result = results[t]
-            if (result != null) deliver(t, buffer, result) else pending[t] = PendingImage(t, buffer)
+            if (result != null) {
+                observeExposure(buffer, result)
+                deliver(t, buffer, result)
+            } else {
+                pending[t] = PendingImage(t, buffer)
+            }
             while (pending.size > 4) pending.remove(pending.keys.first())?.let { pool.offer(it.data) }
         }
+    }
+
+    /**
+     * With a held time and not locked: adjusts the ISO to a frame taken with the last ISO asked
+     * for. A change reaches the frames several frames after it is asked for; adjusting on the
+     * frames before would overshoot, and swing between too dark and too bright.
+     */
+    private fun observeExposure(data: ByteArray, r: CaptureResult) {
+        val control = iso ?: return
+        if (locked || (r.request.tag as? Tag)?.version != control.version) return
+        if (control.observe(data, width, height)) repeat()
     }
 
     private fun deliver(sensorTimeNs: Long, data: ByteArray, r: CaptureResult) {
@@ -371,6 +416,7 @@ class Camera(
                 rollingShutterReadoutS = r.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW)?.let { it / 1e9 } ?: Double.NaN,
                 iso = r.get(CaptureResult.SENSOR_SENSITIVITY)?.toFloat() ?: Float.NaN,
                 focusDistanceDiopters = r.get(CaptureResult.LENS_FOCUS_DISTANCE) ?: Float.NaN,
+                exposureFixed = (r.request.tag as? Tag)?.locked == true,
                 onRelease = { pool.offer(it) },
             ),
         )
@@ -442,7 +488,7 @@ class Camera(
     fun close(then: (() -> Unit)? = null) {
         handler.post {
             closed = true
-            exposure.remember()
+            iso?.remember()
             runCatching { session?.close() }
             runCatching { device?.close() }
             session = null
@@ -470,105 +516,92 @@ class Camera(
 }
 
 /**
- * Our auto-exposure. Phones' own auto-exposure lets exposure times grow to a whole frame (33 ms)
- * in dim light, which blurs images whenever the phone moves. This one keeps the exposure time at
- * most [MAX_EXPOSURE_NS] and raises the sensitivity (ISO) instead: a noisy image tracks better than
- * a blurred one. 10 ms is also a whole number of flicker periods of 50 Hz lighting.
- *
- * It steers the mean brightness of the image towards [TARGET], smoothly so that consecutive frames
- * look alike. With highlights protected, it also keeps bright areas (a screen) from clipping.
- * Phones without manual sensor control keep their own auto-exposure.
+ * The ISO for an exposure time the app holds (behaviour.md, "Exposure"): it steers the middle of
+ * the image to a middle grey, smoothly so that consecutive frames look alike. Only where even the
+ * lowest ISO is too bright does the time get shorter. Each change is judged on a frame that shows
+ * it ([version] tags the requests).
  */
-class Exposure(characteristics: CameraCharacteristics) {
-    class Manual(val exposureNs: Long, val iso: Int)
+class IsoControl(
+    characteristics: CameraCharacteristics,
+    private var wantedNs: Long,
+    /** The longest exposure that fits in a frame at the rate in use. */
+    private val fitsNs: Long,
+) {
+    private val exposureRange = characteristics.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)!!
+    private val isoRange = characteristics.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)!!
 
-    private val canManual = Overrides.manualExposure && characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
-        ?.contains(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) == true
-    private val exposureRange = characteristics.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
-    private val isoRange = characteristics.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+    /** Exposure time × ISO, in ns: the brightness. */
+    private var product = lastProduct
 
-    /** Exposure time × ISO, in ns. */
-    private var product = 0.0
+    var timeNs = 0L
+        private set
+    var iso = 0
+        private set
 
-    var manual: Manual? = null
+    /** Counts the changes of [timeNs] and [iso]. */
+    var version = 0
         private set
 
     init {
-        // Ours from the first frame, starting where the last session ended (or at a typical
-        // indoor exposure), so no frame is ever exposed longer than the cap.
-        if (canManual && exposureRange != null && isoRange != null) manual = split(lastProduct)
+        split()
     }
 
-    /** Remembers where exposure ended, for the next session. */
+    /** Remembers the brightness, for the next camera. */
     fun remember() {
-        if (manual != null) lastProduct = product
+        lastProduct = product
     }
 
-    /** With our auto-exposure on: adjust to the frame's brightness. Returns true on change. */
-    fun observeFrame(y: ByteArray, width: Int, height: Int, protectHighlights: Boolean = false): Boolean {
-        val current = manual ?: return false
+    /** Holds another time; true if the exposure changed. */
+    fun setTime(ns: Long): Boolean {
+        wantedNs = ns
+        return split()
+    }
+
+    /** Adjusts to a frame (8-bit luma, rows [width] long). True if the exposure changed. */
+    fun observe(y: ByteArray, width: Int, height: Int): Boolean {
+        // The middle half in each direction, every 8th pixel of every 8th row.
         var sum = 0L
         var n = 0
-        var clipped = 0
-        var bright = 0
-        // Every 8th pixel of every 8th row: plenty for a mean.
-        var row = 0
-        while (row < height) {
-            var i = row * width
-            val end = i + width
+        var row = height / 4
+        while (row < height * 3 / 4) {
+            var i = row * width + width / 4
+            val end = row * width + width * 3 / 4
             while (i < end) {
-                val v = y[i].toInt() and 0xff
-                sum += v
-                if (v >= CLIPPED) clipped++
-                if (v >= BRIGHT) bright++
+                sum += y[i].toInt() and 0xff
                 n++
                 i += 8
             }
             row += 8
         }
+        if (n == 0) return false
         val mean = (sum.toDouble() / n).coerceAtLeast(1.0)
-        // Gray levels are roughly gamma 2.2 of light; move a third of the way per adjustment.
-        var error = ln(TARGET / mean) * 2.2
-        if (protectHighlights) {
-            // Clipped areas: darker, whatever the mean. Areas close to clipping: no brighter.
-            if (clipped > n * HIGHLIGHT_AREA) {
-                error = minOf(error, -0.5)
-            } else if (bright > n * HIGHLIGHT_AREA) {
-                error = minOf(error, 0.0)
-            }
-        }
-        if (kotlin.math.abs(error) < 0.08) return false
-        // Far off (e.g. just started): bigger steps.
-        product *= exp(error.coerceIn(-2.0, 2.0) / if (kotlin.math.abs(error) > 0.7) 1.5 else 3.0)
-        val next = split(product)
-        if (next.exposureNs == current.exposureNs && next.iso == current.iso) return false
-        manual = next
+        // Gray levels are roughly gamma 2.2 of light; move a third of the way per change, further
+        // when far off (just started, the light changed a lot).
+        val error = ln(TARGET / mean) * 2.2
+        if (abs(error) < 0.08) return false
+        product *= exp(error.coerceIn(-2.0, 2.0) / if (abs(error) > 0.7) 1.5 else 3.0)
+        return split()
+    }
+
+    /** The time and ISO for [product]: the time held, or shorter at the lowest ISO. */
+    private fun split(): Boolean {
+        val minIso = isoRange.lower
+        val maxNs = minOf(wantedNs, fitsNs).coerceIn(exposureRange.lower, exposureRange.upper)
+        product = product.coerceIn(exposureRange.lower.toDouble() * minIso, maxNs.toDouble() * isoRange.upper)
+        val t = (product / minIso).toLong().coerceIn(exposureRange.lower, maxNs)
+        val i = Math.round(product / t).toInt().coerceIn(minIso, isoRange.upper)
+        if (t == timeNs && i == iso) return false
+        timeNs = t
+        iso = i
+        version++
         return true
     }
 
-    private fun split(target: Double): Manual {
-        val minE = exposureRange!!.lower
-        val maxE = minOf(exposureRange.upper, MAX_EXPOSURE_NS)
-        val minIso = isoRange!!.lower
-        val maxIso = isoRange.upper
-        product = target.coerceIn(minE.toDouble() * minIso, maxE.toDouble() * maxIso)
-        // Longest exposure (up to the cap) at the lowest ISO; then raise the ISO.
-        val e = (product / minIso).toLong().coerceIn(minE, maxE)
-        val iso = Math.round(product / e).toInt().coerceIn(minIso, maxIso)
-        return Manual(e, iso)
-    }
-
-    companion object {
-        const val MAX_EXPOSURE_NS = 10_000_000L
+    private companion object {
+        /** A middle grey. */
         const val TARGET = 110.0
 
-        /** Gray levels that count as clipped, and as close to it, when protecting highlights. */
-        private const val CLIPPED = 245
-        private const val BRIGHT = 215
-
-        /** The share of the image that has to be that bright to matter (a small specular glint doesn't). */
-        private const val HIGHLIGHT_AREA = 0.002
-
-        private var lastProduct = 10_000_000.0 * 400
+        /** Where the last camera's brightness ended (a typical indoor one at first). */
+        var lastProduct = 10_000_000.0 * 400
     }
 }

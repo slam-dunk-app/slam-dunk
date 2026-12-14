@@ -189,7 +189,7 @@ fun capabilities(s: AppState): Map<Sensor?, List<Capability>> {
     val c = s.cameraCapabilities()
     val camera = if (p.camera == CameraAccess.GRANTED && s.cameraUsable()) {
         listOf(
-            line("exposure", "Manual exposure", c.manualExposure, "Set by the app", "Automatic"),
+            line("exposure", "Manual exposure", c.manualExposure, "Exposure time and ISO", "Auto-exposure only"),
             when (c.focus) {
                 Measurements.Focus.LOCKED -> Capability(
                     "focus", "Focus locked", Has.YES,
@@ -249,8 +249,10 @@ object Text {
         Setting.MAGNETOMETER to SettingText("Magnetometer", "Magnetic field"),
         Setting.BAROMETER to SettingText("Barometer", "Air pressure"),
         Setting.AUTO_FRAME_RATE to SettingText("Automatic frame rate", "Best rate for this camera and the local lights"),
+        Setting.AUTO_EXPOSURE to SettingText("Automatic exposure", "The phone adjusts it, also while recording"),
     )
     const val FRAME_RATE_GROUP = "Frame rate"
+    const val EXPOSURE_GROUP = "Exposure"
     const val CAMERA_GROUP = "Camera"
     /** The camera setting where there's nothing to choose. */
     const val CAMERA = "Camera"
@@ -377,19 +379,39 @@ fun cameraChoice(s: AppState): CameraChoiceView {
 fun cameraLabel(o: CameraOption): String =
     "${o.name}, ${o.detail}${if (o.chosenButUnavailable) ", chosen, not available" else ""}"
 
-/** "About 1.4 GB per minute": what a minute takes at the rate in use. */
-fun perMinute(m: Measurements): String = "About ${formatSize(jsRound(m.dataRate * 60))} per minute"
-
 /** The note while a manual choice can't be used on this camera, else null. */
 fun frameRateNote(s: AppState): String? {
     val chosen = unavailableChoice(s.settings.frameRate, s.cameraRates()) ?: return null
     val used = s.frameRate() ?: return null
+    // Possible with an exposure time, but not while the phone's auto-exposure runs the camera.
+    if (s.camera()?.frameRates?.contains(chosen) == true) return "$chosen fps needs an exposure time set. Recording at $used fps."
     return "$chosen fps isn't available on this camera. Recording at $used fps."
 }
 
 /** What a screen reader says for a rate of the frame rate control. */
 fun frameRateLabel(fps: Int, chosenButUnavailable: Boolean): String =
     "$fps frames per second${if (chosenButUnavailable) ", chosen, not available on this camera" else ""}"
+
+/** The note while a time is chosen that the camera can't do, else null. */
+fun exposureNote(s: AppState): String? {
+    val chosen = unavailableExposure(s.settings.exposure, s.cameraCapabilities().manualExposure) ?: return null
+    return "${chosen.ms} ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead."
+}
+
+/** The text of a segment of the exposure control. */
+fun exposureSegment(c: ExposureChoice): String = when (c) {
+    ExposureChoice.AtStart -> "At start"
+    is ExposureChoice.Time -> "${c.ms} ms"
+}
+
+/** What a screen reader says for a segment of the exposure control. */
+fun exposureLabel(c: ExposureChoice, chosenButUnavailable: Boolean): String {
+    val name = when (c) {
+        ExposureChoice.AtStart -> "Set by the phone at the start"
+        is ExposureChoice.Time -> "${c.ms} milliseconds"
+    }
+    return "$name${if (chosenButUnavailable) ", chosen, not available on this camera" else ""}"
+}
 
 fun recordingsSummary(list: List<Recording>): String {
     if (list.isEmpty()) return ""

@@ -36,24 +36,37 @@ data class CameraChoice(
     val kind: Kind = Kind.MAIN,
     /** The rates of [FRAME_RATES] this camera can record at [size] (behaviour.md, "Frame rate"). */
     val frameRates: List<Int> = emptyList(),
-    /** True if the frame duration is ours to set (manual sensor control, our auto-exposure). */
+    /** True if exposure and frame duration can be ours to set (manual sensor control). */
     val manualFrameDuration: Boolean = false,
-    /** The fixed rates the camera's own auto-exposure offers, for cameras without manual control. */
+    /** The fixed rates the camera's own auto-exposure offers. */
     val aeRates: List<Int> = emptyList(),
 ) {
+    /**
+     * The rates of [FRAME_RATES] while the camera's own auto-exposure runs it: listed, or made from
+     * a listed rate by keeping every n-th frame. Without manual control, [frameRates].
+     */
+    val autoRates: List<Int>
+        get() = FRAME_RATES.filter { fps -> aeRates.any { it % fps == 0 } }
+
     /** The design's id for it: "0", or "0/3" for a physical camera behind logical camera 0. */
     val id: String
         get() = physicalId?.let { "$logicalId/$it" } ?: logicalId
 
-    /** As the state knows it, with the rates it can do now. */
-    fun device(frameRates: List<Int>) = DeviceCamera(id, facing, horizontalFovDeg, main, frameRates)
+    /** Its auto-exposure can be locked (At start, behaviour.md "Exposure"). */
+    val aeLockAvailable: Boolean
+        get() = characteristics.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true
+
+    /** As the state knows it, with the rates it can do now (and with its own auto-exposure). */
+    fun device(frameRates: List<Int>, autoFrameRates: List<Int>? = null) =
+        DeviceCamera(id, facing, horizontalFovDeg, main, frameRates, autoFrameRates = autoFrameRates)
 
     /**
-     * How the camera runs to deliver [fps]: at that rate, or, without manual control, at a rate its
-     * auto-exposure offers that [fps] divides, keeping every n-th frame.
+     * How the camera runs to deliver [fps]: at that rate, or, while its own auto-exposure runs it
+     * ([phoneExposes], or no manual control), at a rate that auto-exposure offers that [fps]
+     * divides, keeping every n-th frame.
      */
-    fun capture(fps: Int): Capture {
-        if (manualFrameDuration || fps in aeRates) return Capture(fps, 1)
+    fun capture(fps: Int, phoneExposes: Boolean): Capture {
+        if ((manualFrameDuration && !phoneExposes) || fps in aeRates) return Capture(fps, 1)
         val source = aeRates.filter { it % fps == 0 }.minOrNull() ?: return Capture(fps, 1)
         return Capture(source, source / fps)
     }

@@ -36,11 +36,14 @@ class Scenarios(text: String) {
         val selected: Int? = null,
         val noRecordings: Boolean = false,
         val frameRate: FrameRateSetting = FrameRateSetting.Auto,
+        val exposure: ExposureSetting = ExposureSetting(),
         /** The device's cameras: a set of `fixtures.cameraSets`; null for the profile's, else the fixture's. */
         val cameraSet: String? = null,
         val cameraChoice: CameraSetting = CameraSetting.Auto,
         /** The rates the camera in use can do; null for the fixture's. */
         val frameRates: List<Int>? = null,
+        /** The rates the camera in use can do with the phone's auto-exposure; null for [frameRates]. */
+        val autoFrameRates: List<Int>? = null,
         /** Null for the fixture's. */
         val mainsHz: Int? = null,
         /**
@@ -148,8 +151,12 @@ class Scenarios(text: String) {
         val given = spec.cameraSet?.let { cameraSet(it, "state") } ?: fixture.cameras
         // `frameRates` are those of the camera in use.
         val inUse = cameraInUse(spec.cameraChoice, given)
-        val cameras = given.map { if (it.id == inUse?.id && spec.frameRates != null) it.copy(frameRates = spec.frameRates) else it }
-        val frameRates = cameraInUse(spec.cameraChoice, cameras)?.frameRates.orEmpty()
+        val cameras = given.map {
+            if (it.id != inUse?.id) it else it.copy(frameRates = spec.frameRates ?: it.frameRates, autoFrameRates = spec.autoFrameRates ?: it.autoFrameRates)
+        }
+        val used = cameraInUse(spec.cameraChoice, cameras)
+        val manual = used?.capabilities?.manualExposure ?: fixture.camera.manualExposure
+        val frameRates = (if (phoneExposes(spec.exposure, manual)) used?.autoFrameRates else null) ?: used?.frameRates.orEmpty()
         val mainsHz = spec.mainsHz ?: fixture.mainsHz
         // The fixture's data rate is for its own frame rate; the camera records at the rate in use.
         val fps = rateInUse(spec.frameRate, frameRates, mainsHz) ?: fixture.camera.fps
@@ -182,7 +189,7 @@ class Scenarios(text: String) {
         }
         return AppState(
             permissions = Permissions(spec.camera, spec.motion, spec.location, spec.localNetwork),
-            settings = Settings(spec.imu, spec.gps, spec.magnetometer, spec.barometer, spec.frameRate, spec.cameraChoice),
+            settings = Settings(spec.imu, spec.gps, spec.magnetometer, spec.barometer, spec.frameRate, spec.cameraChoice, spec.exposure),
             measurements = m,
             recordings = recordings,
             recording = spec.recordingFor?.let {
@@ -243,9 +250,17 @@ class Scenarios(text: String) {
             frameRate = s["frameRate"]?.jsonPrimitive?.let {
                 if (it.content == "auto") FrameRateSetting.Auto else FrameRateSetting.Manual(it.int)
             } ?: FrameRateSetting.Auto,
+            exposure = s["exposure"]?.jsonObject?.let {
+                val choice = it["choice"]?.jsonPrimitive?.content ?: "10"
+                ExposureSetting(
+                    it["auto"]?.jsonPrimitive?.boolean ?: false,
+                    ExposureChoice.parse(choice) ?: error("scenarios.json: no exposure $choice"),
+                )
+            } ?: ExposureSetting(),
             cameraSet = s["cameraSet"]?.jsonPrimitive?.content?.also { cameraSet(it, o.str("name")) },
             cameraChoice = s["cameraChoice"]?.jsonObject?.let { CameraSetting.Chosen(it.str("id"), it.str("name")) } ?: CameraSetting.Auto,
             frameRates = s["frameRates"]?.let { s.rates("frameRates") },
+            autoFrameRates = s["autoFrameRates"]?.let { s.rates("autoFrameRates") },
             mainsHz = s["mainsHz"]?.jsonPrimitive?.int,
             profile = s["profile"]?.jsonPrimitive?.content?.also { require(it in profiles) { "scenarios.json: no profile $it" } },
             laptops = s["laptops"]?.jsonArray.orEmpty().map { l ->
@@ -315,6 +330,7 @@ class Scenarios(text: String) {
                 fovDeg = o.nullableNum("fovDeg"),
                 main = o["main"]?.jsonPrimitive?.boolean ?: false,
                 frameRates = o.rates("frameRates"),
+                autoFrameRates = o["autoFrameRates"]?.let { o.rates("autoFrameRates") },
                 capabilities = o["capabilities"]?.jsonObject?.let { c ->
                     CapabilityPatch(
                         manualExposure = c["manualExposure"]?.jsonPrimitive?.boolean,

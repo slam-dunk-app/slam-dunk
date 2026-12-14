@@ -55,6 +55,11 @@ data class DeviceCamera(
     val frameRates: List<Int>,
     /** Where it differs from what the device's cameras can do in general. */
     val capabilities: CapabilityPatch? = null,
+    /**
+     * The rates it can do while the phone's own auto-exposure runs it (behaviour.md, "Exposure");
+     * null for [frameRates].
+     */
+    val autoFrameRates: List<Int>? = null,
 )
 
 /** What the user asked for: [Auto], or one camera. */

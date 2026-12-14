@@ -26,6 +26,7 @@ import {
   type CameraSetting,
 } from "./cameras.ts";
 import { rateInUse, type FrameRate, type FrameRateSetting, type MainsHz } from "./frame-rate.ts";
+import { phoneExposes, type ExposureChoice, type ExposureSetting } from "./exposure.ts";
 
 export type PageId = "status" | "recordings" | "settings";
 export type DropId = PageId | "shutter";
@@ -64,17 +65,22 @@ export interface Settings {
   readonly barometer: boolean;
   /** What the user asked for; the rate in use may differ (see frame-rate.ts). */
   readonly frameRate: FrameRateSetting;
+  /** Who decides the exposure, and how (see exposure.ts). */
+  readonly exposure: ExposureSetting;
 }
 
 /** The settings that are switches. */
-export type Toggle = "autoCamera" | "autoFrameRate" | "imu" | "gps" | "magnetometer" | "barometer";
+export type Toggle =
+  "autoCamera" | "autoFrameRate" | "autoExposure" | "imu" | "gps" | "magnetometer" | "barometer";
 
 export const toggleOn = (on: Settings, t: Toggle): boolean =>
   t === "autoCamera"
     ? on.camera === "auto"
     : t === "autoFrameRate"
       ? on.frameRate === "auto"
-      : on[t];
+      : t === "autoExposure"
+        ? on.exposure.auto
+        : on[t];
 
 /** A frame of a recording, used as its thumbnail: a crop of a feed image. */
 export interface Thumbnail {
@@ -285,6 +291,8 @@ export type AppEvent =
   | { readonly type: "pickCamera"; readonly id: string }
   /** Tap on a rate of the frame rate control: a manual choice. */
   | { readonly type: "pickFrameRate"; readonly rate: FrameRate }
+  /** Tap on a segment of the exposure control. */
+  | { readonly type: "pickExposure"; readonly choice: ExposureChoice }
   | { readonly type: "selectRecording"; readonly id: string }
   | { readonly type: "deleteRecording"; readonly id: string }
   /** Bring back the recording deleted last, while its undo card is up. */
@@ -379,7 +387,12 @@ export const cameraCapabilities = (s: AppState): CameraCapabilities => ({
 });
 
 /** The rates the camera in use can do. */
-export const cameraRates = (s: AppState): readonly FrameRate[] => camera(s)?.frameRates ?? [];
+export function cameraRates(s: AppState): readonly FrameRate[] {
+  const c = camera(s);
+  if (!c) return [];
+  const phone = phoneExposes(s.settings.exposure, cameraCapabilities(s).manualExposure);
+  return phone ? (c.autoFrameRates ?? c.frameRates) : c.frameRates;
+}
 
 /** Whether the platform's back does something here; if not, it leaves the app as usual. */
 export const handlesBack = (s: AppState): boolean => pageOpen(s);
@@ -500,6 +513,10 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
             : "auto";
         return { ...s, settings: { ...s.settings, camera: choice } };
       }
+      if (e.setting === "autoExposure") {
+        const exposure = { ...s.settings.exposure, auto: !s.settings.exposure.auto };
+        return { ...s, settings: { ...s.settings, exposure } };
+      }
       if (e.setting !== "autoFrameRate") {
         return { ...s, settings: { ...s.settings, [e.setting]: !s.settings[e.setting] } };
       }
@@ -528,11 +545,28 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
         ? s
         : { ...s, settings: { ...s.settings, frameRate: e.rate } };
 
+    case "pickExposure": {
+      // Only while automatic is off, and a time only with manual exposure.
+      const on = s.settings.exposure;
+      const manual = cameraCapabilities(s).manualExposure;
+      if (on.auto || on.choice === e.choice || (e.choice !== "start" && !manual)) return s;
+      return { ...s, settings: { ...s.settings, exposure: { ...on, choice: e.choice } } };
+    }
+
     case "frameRatesChanged": {
       const used = camera(s);
       if (!used) return s;
       const cameras = s.measurements.cameras.map((c) =>
-        c.id === used.id ? { ...c, frameRates: e.frameRates } : c,
+        c.id === used.id
+          ? {
+              ...c,
+              frameRates: e.frameRates,
+              // A rate that fails fails with either exposure.
+              ...(c.autoFrameRates
+                ? { autoFrameRates: c.autoFrameRates.filter((r) => e.frameRates.includes(r)) }
+                : {}),
+            }
+          : c,
       );
       return { ...s, measurements: { ...s.measurements, cameras } };
     }
