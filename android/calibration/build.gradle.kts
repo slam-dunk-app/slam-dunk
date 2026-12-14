@@ -17,7 +17,15 @@ android {
     }
 
     testOptions {
-        unitTests.all { it.useJUnitPlatform() }
+        unitTests.all {
+            it.useJUnitPlatform {
+                // Tests on a run from a phone, or that only print comparisons, run when the
+                // environment variable they read is set. Otherwise they'd be skipped, and CI takes
+                // a skipped test for a broken setup.
+                val asked = listOf("CALIBRATION_RECORDING", "VAMR_RUN", "VAMR_REAL_DATA", "VAMR_EXPERIMENTS").any { name -> System.getenv(name) != null }
+                if (!asked) excludeTags("on-demand")
+            }
+        }
     }
 }
 

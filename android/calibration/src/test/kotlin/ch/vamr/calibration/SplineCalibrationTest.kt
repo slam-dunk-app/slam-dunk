@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.Tag
 
 /**
  * The spline calibration against a simulated phone like the Pixel 9 Pro the app was tried on:
@@ -217,6 +218,7 @@ class SplineCalibrationTest {
      * Compares variants over several seeds: run with VAMR_EXPERIMENTS=1. Prints mean absolute
      * errors; the numbers in the report on Kalibr come from here.
      */
+    @Tag("on-demand")
     @Test
     fun experiments() {
         assumeTrue(System.getenv("VAMR_EXPERIMENTS") != null)
@@ -268,6 +270,7 @@ class SplineCalibrationTest {
      * VAMR_REAL_DATA names the folder holding them. Prints what the fit finds against the phone's
      * own rotation.
      */
+    @Tag("on-demand")
     @Test
     fun `real recording`() {
         val folder = System.getenv("VAMR_REAL_DATA")?.let(::File)

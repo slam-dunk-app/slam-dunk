@@ -3,6 +3,7 @@ package ch.vamr.calibration
 import ch.vamr.dataset.ImuSample
 import java.io.File
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.Tag
 import kotlin.test.Test
 
 /**
@@ -18,6 +19,7 @@ import kotlin.test.Test
  *     CALIBRATION_RECORDING=/path/to/dump ./gradlew :calibration:testDebugUnitTest --tests '*Recording*' -i
  */
 class ImuAlignmentRecordingTest {
+    @Tag("on-demand")
     @Test
     fun `aligns recorded runs`() {
         val folders = System.getenv("CALIBRATION_RECORDING")?.split(File.pathSeparator)?.map(::File)?.filter { File(it, "frames.csv").exists() && File(it, "imu.csv").exists() }

@@ -6,6 +6,7 @@ import ch.vamr.dataset.RecordingInfo.Distortion
 import java.io.File
 import kotlin.test.Test
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.Tag
 
 /**
  * The fast and the Kalibr-faithful fits, and variants of the faithful one, on a calibration run
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
  * one line per variant; asserts nothing.
  */
 class KalibrRunTest {
+    @Tag("on-demand")
     @Test
     fun `fits on a saved run`() {
         val dir = System.getenv("VAMR_RUN")?.let(::File)
