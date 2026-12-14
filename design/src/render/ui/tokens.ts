@@ -23,4 +23,5 @@ export const timing = (): Timing => ({
   reofferAfter: T.motion.pairing.reofferAfter,
   confirmWithin: T.motion.pairing.confirmWithin,
   allowWithin: T.motion.pairing.allowWithin,
+  openedOfferFor: T.motion.pairing.openedOfferFor,
 });

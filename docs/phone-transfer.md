@@ -26,11 +26,20 @@ Measured on a Pixel 9a (Android 17) and a ThinkPad T470: 63-70 MB/s, so a
 
 ## Pairing
 
-The hub's page shows a QR code. It holds:
+The hub's page shows a QR code. It holds a link:
 
 ```
-vamr://pair?v=1&hub=<hub id>&name=<laptop name>&key=<pairing key>
+https://vamr-team.github.io/pair#v=1&hub=<hub id>&name=<laptop name>&key=<pairing key>
 ```
+
+Scanned with the phone's camera app, the link opens SLAM Dunk where it's
+installed: the site vouches for the app (Android App Links,
+`/.well-known/assetlinks.json` with the app's package and signing
+certificates). Where it isn't, the browser opens the page, which offers the
+download and, in case the link didn't reach an installed app, "Open in SLAM
+Dunk" (`vamr://pair?<the same fields>`). The fields are after the `#`, which a
+browser never sends, so the key doesn't leave the phone. The app's own scanner
+reads the same code, and also takes `vamr://pair?…`.
 
 - `hub`: the hub's id, 16 hex digits, fixed for a library.
 - `name`: the laptop's name, to show on the phone.

@@ -684,7 +684,14 @@ upload: the laptop joins the phone's hotspot and fetches them from the app.
 How the two talk is in `docs/phone-transfer.md`. Here is what the user sees.
 
 **Pairing.** The hub's page shows a QR code. The user points the phone at it,
-on the main screen, as a camera app does with any code.
+on the main screen, as a camera app does with any code. The code is a link,
+so the phone's camera app works too: it opens the app where it's installed,
+and the page to download it where not (docs/phone-transfer.md).
+
+- A link that opens the app offers its code at once, like one in the feed, but
+  over a page (which closes) or a card that waits to be dismissed. It stays for
+  `motion.pairing.openedOfferFor`, as no code in view keeps it. Not while
+  recording. A laptop already connected gets "Paired with charge" instead.
 
 - The app looks for a pairing code in the feed while the main screen shows the
   feed, nothing is recorded and no page is open. It ignores every other code.

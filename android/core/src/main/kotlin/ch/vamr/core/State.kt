@@ -177,6 +177,11 @@ data class Card(
     val kind: Kind? = null,
     /** The laptop a pairing card is about. */
     val laptop: LaptopCode? = null,
+    /**
+     * The code came from a link opened in another app, not from the feed: the card offering it
+     * stays for motion.pairing.openedOfferFor, as no code in view keeps it.
+     */
+    val opened: Boolean = false,
 ) {
     enum class Kind { PAIR, WAITING, HOTSPOT, PAIRED, LOCAL_NETWORK }
 
@@ -306,6 +311,9 @@ sealed interface Event {
     /** The feed shows a laptop's pairing code (the app looks a few times a second). */
     data class CodeSeen(val laptop: LaptopCode) : Event
 
+    /** A pairing link opened the app: the hub's code, scanned with the phone's camera app. */
+    data class CodeOpened(val laptop: LaptopCode) : Event
+
     /** Pair on the pairing card. The app asks the system for network access first. */
     data object Pair : Event
 
@@ -341,6 +349,8 @@ data class Timing(
     val confirmWithin: Double,
     /** After asking for network access to pair, allowing it this long after still pairs. */
     val allowWithin: Double,
+    /** A code from an opened link is offered this long. */
+    val openedOfferFor: Double,
 )
 
 data class Context(
@@ -614,6 +624,21 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         }
     }
 
+    is Event.CodeOpened -> {
+        // The user asked for this: it's offered at once, over a page or a card waiting to be
+        // dismissed. Not while recording.
+        if (s.recording != null) return s
+        // The page closes, but a deleted recording can still come back until the undo window ends.
+        val shown = if (s.page != null) s.copy(page = null) else s
+        val card = shown.card
+        // Pair was tapped already: waiting for the laptop goes on.
+        if (card?.pairing == true && card.laptop?.id == e.laptop.id) return shown
+        if (shown.laptops.firstOrNull { it.id == e.laptop.id }?.connected == true) {
+            return withCard(shown, Level.WARNING, Text.pairedText(e.laptop.name), ctx, false, Card.Kind.PAIRED, e.laptop)
+        }
+        offer(shown, e.laptop, ctx, opened = true)
+    }
+
     Event.Pair -> {
         val laptop = s.card?.takeIf { it.kind == Card.Kind.PAIR }?.laptop
         if (laptop == null) {
@@ -622,7 +647,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
             startPairing(s, laptop, ctx)
         } else {
             // Without access, nothing is paired until it's allowed: the app asks the system meanwhile.
-            askAccess(s.copy(pendingPair = PendingPair(laptop, ctx.now)), laptop, ctx)
+            askAccess(s.copy(pendingPair = PendingPair(laptop, ctx.now)), laptop, ctx, s.card?.opened == true)
         }
     }
 
@@ -692,7 +717,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
             if (laptop != null && ctx.now - card.shownAt >= ctx.timing.confirmWithin) {
                 next = withCard(next, Level.WARNING, Text.hotspotText(laptop.name), ctx, true, Card.Kind.HOTSPOT, laptop)
             }
-        } else if (card != null && !card.sticky && ctx.now - card.shownAt >= ctx.timing.cardAutoDismiss) {
+        } else if (card != null && !card.sticky && ctx.now - card.shownAt >= if (card.opened) ctx.timing.openedOfferFor else ctx.timing.cardAutoDismiss) {
             next = next.copy(card = null)
         }
         val deleted = s.deleted
@@ -705,20 +730,20 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
  * Offers a laptop's code: Pair, or, when only the app's settings can allow network access, the
  * card that says so (behaviour.md, "Laptops").
  */
-private fun offer(s: AppState, laptop: LaptopCode, ctx: Context): AppState {
+private fun offer(s: AppState, laptop: LaptopCode, ctx: Context, opened: Boolean = false): AppState {
     // Another laptop's code: what was asked for before doesn't pair any more.
     val next = if (s.pendingPair?.laptop?.id == laptop.id) s else s.copy(pendingPair = null)
     val access = next.permissions.localNetwork
     return if (access == NetworkAccess.BLOCKED || (access == NetworkAccess.DENIED && next.pendingPair != null)) {
-        askAccess(next, laptop, ctx)
+        askAccess(next, laptop, ctx, opened)
     } else {
-        withCard(next, Level.WARNING, Text.pairText(laptop.name), ctx, false, Card.Kind.PAIR, laptop)
+        withCard(next, Level.WARNING, Text.pairText(laptop.name), ctx, false, Card.Kind.PAIR, laptop, opened)
     }
 }
 
 /** Network access is off: the card asks for it, to pair with the laptop. */
-private fun askAccess(s: AppState, laptop: LaptopCode, ctx: Context): AppState =
-    withCard(s, Level.WARNING, Text.localNetworkText(laptop.name), ctx, false, Card.Kind.LOCAL_NETWORK, laptop)
+private fun askAccess(s: AppState, laptop: LaptopCode, ctx: Context, opened: Boolean = false): AppState =
+    withCard(s, Level.WARNING, Text.localNetworkText(laptop.name), ctx, false, Card.Kind.LOCAL_NETWORK, laptop, opened)
 
 /**
  * Pair tapped with network access: the app keeps a new key, and the two are paired once the
@@ -745,7 +770,7 @@ private fun followAccess(changed: AppState, ctx: Context): AppState {
     val laptop = card?.laptop
     if (card == null || laptop == null || !card.offers || pending?.laptop?.id == laptop.id) return s
     val wanted = if (access == NetworkAccess.BLOCKED) Card.Kind.LOCAL_NETWORK else Card.Kind.PAIR
-    return if (card.kind == wanted) s else offer(s, laptop, ctx)
+    return if (card.kind == wanted) s else offer(s, laptop, ctx, card.opened)
 }
 
 private fun close(s: AppState, ctx: Context): AppState =
@@ -815,4 +840,5 @@ private fun withCard(
     sticky: Boolean,
     kind: Card.Kind? = null,
     laptop: LaptopCode? = null,
-): AppState = s.copy(card = Card(s.nextId, level, text, ctx.now, sticky, kind, laptop), nextId = s.nextId + 1)
+    opened: Boolean = false,
+): AppState = s.copy(card = Card(s.nextId, level, text, ctx.now, sticky, kind, laptop, opened), nextId = s.nextId + 1)

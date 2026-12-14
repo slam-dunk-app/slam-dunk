@@ -178,6 +178,11 @@ export interface Card {
   readonly recordingId?: string;
   /** The laptop a pairing card is about. */
   readonly laptop?: { readonly id: string; readonly name: string };
+  /**
+   * The code came from a link opened in another app, not from the feed: the card offering it
+   * stays for motion.pairing.openedOfferFor, as no code in view keeps it.
+   */
+  readonly opened?: boolean;
 }
 
 /** What only the web version has. Null in the native apps. */
@@ -294,6 +299,8 @@ export type AppEvent =
   | { readonly type: "writeFailed" }
   /** The feed shows a laptop's pairing code (the apps look a few times a second). */
   | { readonly type: "codeSeen"; readonly laptop: { readonly id: string; readonly name: string } }
+  /** A pairing link opened the app: the hub's code, scanned with the phone's camera app. */
+  | { readonly type: "codeOpened"; readonly laptop: { readonly id: string; readonly name: string } }
   /** Pair on the pairing card. The apps ask for local network access first. */
   | { readonly type: "pair" }
   /** Allow on the local network card or pinned card. */
@@ -332,6 +339,8 @@ export interface Timing {
   readonly confirmWithin: number;
   /** After asking for network access to pair, allowing it this long after still pairs. */
   readonly allowWithin: number;
+  /** A code from an opened link is offered this long. */
+  readonly openedOfferFor: number;
 }
 
 export const pageOpen = (s: AppState): boolean => s.page?.phase === "open";
@@ -600,13 +609,35 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       return offer(next, e.laptop, ctx.now);
     }
 
+    case "codeOpened": {
+      // The user asked for this: it's offered at once, over a page or a card waiting to be
+      // dismissed. Not while recording, and the web has no laptops.
+      if (s.web || s.recording) return s;
+      // The page closes, but a deleted recording can still come back until the undo window ends.
+      const shown = s.page ? { ...s, page: null } : s;
+      // Pair was tapped already: waiting for the laptop goes on.
+      if (pairingCard(shown.card) && shown.card?.laptop?.id === e.laptop.id) return shown;
+      if (shown.laptops.find((l) => l.id === e.laptop.id)?.connected) {
+        return withCard(shown, "warning", pairedText(e.laptop.name), ctx.now, false, {
+          kind: "paired",
+          laptop: e.laptop,
+        });
+      }
+      return offer(shown, e.laptop, ctx.now, true);
+    }
+
     case "pair": {
       const laptop = s.card?.kind === "pair" ? s.card.laptop : undefined;
       if (!laptop) return s;
       // Without access, nothing is paired until it's allowed: the apps ask the system meanwhile.
       return s.permissions.localNetwork === "granted"
         ? startPairing(s, laptop, ctx.now)
-        : askAccess({ ...s, pendingPair: { laptop, at: ctx.now } }, laptop, ctx.now);
+        : askAccess(
+            { ...s, pendingPair: { laptop, at: ctx.now } },
+            laptop,
+            ctx.now,
+            s.card?.opened,
+          );
     }
 
     case "allowLocalNetwork": {
@@ -686,7 +717,12 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
             laptop: card.laptop,
           });
         }
-      } else if (card && !card.sticky && ctx.now - card.shownAt >= ctx.timing.cardAutoDismiss) {
+      } else if (
+        card &&
+        !card.sticky &&
+        ctx.now - card.shownAt >=
+          (card.opened ? ctx.timing.openedOfferFor : ctx.timing.cardAutoDismiss)
+      ) {
         next = { ...next, card: null };
       }
       if (s.deleted && ctx.now - s.deleted.at >= ctx.timing.undoWindow) next = forget(next);
@@ -712,20 +748,25 @@ interface LaptopCode {
  * Offers a laptop's code: Pair, or, when only the app's settings can allow network access, the
  * card that says so (behaviour.md, "Laptops").
  */
-function offer(s: AppState, laptop: LaptopCode, now: number): AppState {
+function offer(s: AppState, laptop: LaptopCode, now: number, opened = false): AppState {
   // Another laptop's code: what was asked for before doesn't pair any more.
   const next = s.pendingPair?.laptop.id === laptop.id ? s : { ...s, pendingPair: null };
   const access = next.permissions.localNetwork;
   return access === "blocked" || (access === "denied" && next.pendingPair)
-    ? askAccess(next, laptop, now)
-    : withCard(next, "warning", pairText(laptop.name), now, false, { kind: "pair", laptop });
+    ? askAccess(next, laptop, now, opened)
+    : withCard(next, "warning", pairText(laptop.name), now, false, {
+        kind: "pair",
+        laptop,
+        ...(opened ? { opened } : {}),
+      });
 }
 
 /** Network access is off: the card asks for it, to pair with the laptop. */
-function askAccess(s: AppState, laptop: LaptopCode, now: number): AppState {
+function askAccess(s: AppState, laptop: LaptopCode, now: number, opened = false): AppState {
   return withCard(s, "warning", localNetworkText(laptop.name), now, false, {
     kind: "localNetwork",
     laptop,
+    ...(opened ? { opened } : {}),
   });
 }
 
@@ -769,7 +810,7 @@ function followAccess(s: AppState, ctx: Context): AppState {
   const laptop = card?.laptop;
   if (!card || !laptop || !offerCard(card) || pending?.laptop.id === laptop.id) return s;
   const wanted = access === "blocked" ? "localNetwork" : "pair";
-  return card.kind === wanted ? s : offer(s, laptop, ctx.now);
+  return card.kind === wanted ? s : offer(s, laptop, ctx.now, card.opened);
 }
 
 function close(s: AppState, ctx: Context): AppState {
@@ -875,7 +916,7 @@ function withCard(
   text: string,
   now: number,
   sticky: boolean,
-  extra: Pick<Card, "kind" | "recordingId" | "laptop"> = {},
+  extra: Pick<Card, "kind" | "recordingId" | "laptop" | "opened"> = {},
 ): AppState {
   return {
     ...s,

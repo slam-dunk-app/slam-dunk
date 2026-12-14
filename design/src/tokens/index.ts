@@ -303,6 +303,7 @@ export const T = {
       reofferAfter: ms("motion.pairing.reofferAfter"),
       confirmWithin: ms("motion.pairing.confirmWithin"),
       allowWithin: ms("motion.pairing.allowWithin"),
+      openedOfferFor: ms("motion.pairing.openedOfferFor"),
     },
     pressScale: num("motion.press.scale"),
   },

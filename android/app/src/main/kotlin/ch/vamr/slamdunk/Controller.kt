@@ -158,6 +158,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         }
     }
 
+    /** A pairing link opened the app (the hub's code, scanned with the camera app): offer it. */
+    fun opened(link: String) {
+        val code = Pairings.parse(link) ?: return
+        codes[code.hub] = code
+        dispatch(Event.CodeOpened(LaptopCode(code.hub, code.name)))
+    }
+
     val state = run {
         val settings = AppSettings(prefs.getBoolean(KEY_IMU, true), prefs.getBoolean(KEY_GPS, true), loadFrameRate(), loadCamera())
         mutableStateOf(
@@ -802,6 +809,6 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         /** Space left for the system: a recording stops before the storage is completely full. */
         const val RESERVE_BYTES = 300_000_000L
 
-        val TIMING = Timing(Tokens.motion.page.closeDuration, Tokens.motion.card.autoDismiss, Tokens.motion.recordings.undoWindow, Tokens.motion.pairing.reofferAfter, Tokens.motion.pairing.confirmWithin, Tokens.motion.pairing.allowWithin)
+        val TIMING = Timing(Tokens.motion.page.closeDuration, Tokens.motion.card.autoDismiss, Tokens.motion.recordings.undoWindow, Tokens.motion.pairing.reofferAfter, Tokens.motion.pairing.confirmWithin, Tokens.motion.pairing.allowWithin, Tokens.motion.pairing.openedOfferFor)
     }
 }

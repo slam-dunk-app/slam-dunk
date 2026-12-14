@@ -29,10 +29,27 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|density|fontScale"
             android:exported="true"
+            android:launchMode="singleTask"
             android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- The hub's pairing code, scanned with the camera app (docs/phone-transfer.md):
+                 vamr-team.github.io vouches for this app (.well-known/assetlinks.json), so the
+                 link opens it, and its download page where it isn't installed. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="vamr-team.github.io" android:path="/pair" />
+            </intent-filter>
+            <!-- The same, from that page's "Open in SLAM Dunk" where the link didn't open the app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="vamr" android:host="pair" />
             </intent-filter>
         </activity>
 

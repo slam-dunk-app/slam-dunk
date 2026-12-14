@@ -74,6 +74,9 @@ class MainActivity : ComponentActivity() {
             c.localNetworkAskable = { !blocked(LOCAL_NETWORK) }
             controller = c
             askOnFirstLaunch()
+            // Not again when the activity is recreated with the link it was opened with.
+            val handled = savedInstanceState?.getString(HANDLED_LINK)
+            if (intent.dataString != handled) openLink(intent) else handledLink = handled
         }
         val host = ScreenHost(
             renderer = renderer,
@@ -99,6 +102,29 @@ class MainActivity : ComponentActivity() {
             }
             TouchTargets { RecorderScreen(state, host) }
         }
+    }
+
+    // The app runs as one task (singleTask): a link opened later comes here.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openLink(intent)
+    }
+
+    /** The link offered last: a recreated activity gets it again as its intent. */
+    private var handledLink: String? = null
+
+    /** A pairing link (docs/phone-transfer.md) offers its code like one in the feed. */
+    private fun openLink(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        val link = intent.dataString ?: return
+        handledLink = link
+        controller?.opened(link)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(HANDLED_LINK, handledLink)
     }
 
     override fun onStart() {
@@ -199,6 +225,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+        const val HANDLED_LINK = "handledLink"
     }
 
     private fun openAppSettings() {

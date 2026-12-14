@@ -305,9 +305,10 @@ function renderPairing(i: PhonesInfo): void {
   const answered = !["starting", "no-network-info", "offline", "searching"].includes(status.state);
   const onHotspot = answered || (status.state === "searching" && !!status.hotspot);
   const steps: [IconName, string, boolean][] = [
-    ["phone", "Install SLAM Dunk on your Android phone.", answered || paired],
-    ["hotspot", "Turn on its hotspot, and connect this laptop to it.", onHotspot || paired],
-    ["camera", "Open the app, point the camera at this code and tap Pair.", paired],
+    // The code is a link: the camera app opens it in SLAM Dunk, or at its download page.
+    ["camera", "Scan this code with your Android phone's camera. It opens SLAM Dunk, or the page to get it.", answered || paired],
+    ["hotspot", "Turn on the phone's hotspot, and connect this laptop to it.", onHotspot || paired],
+    ["phone", "Tap Pair in SLAM Dunk.", paired],
   ];
   const current = steps.findIndex(([, , done]) => !done);
   $("pairing-steps").replaceChildren(
