@@ -112,7 +112,7 @@ class Camera(
     }
 
     /** The exposure can be fixed: by the app, or by locking the camera's auto-exposure. */
-    val canFix = !phoneExposes || choice.aeLockAvailable
+    val canFix = choice.canFix(phoneExposes)
 
     /** What a request asked for: the app's ISO ([IsoControl.version]), and whether fixed. */
     private data class Tag(val version: Int, val locked: Boolean)
@@ -169,9 +169,9 @@ class Camera(
         if (iso?.setTime(ns) == true) repeat()
     }
 
-    /** Fixes the exposure as it is now, or lets it adjust again. */
-    fun lockExposure(on: Boolean) = handler.post {
-        if (locked == on) return@post
+    /** Fixes the exposure as it is now, or lets it adjust again; [again] asks once more. */
+    fun lockExposure(on: Boolean, again: Boolean = false) = handler.post {
+        if (locked == on && !again) return@post
         locked = on
         repeat()
     }

@@ -56,6 +56,9 @@ data class CameraChoice(
     val aeLockAvailable: Boolean
         get() = characteristics.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true
 
+    /** The exposure can be fixed: by the app, or by locking its auto-exposure where that runs. */
+    fun canFix(phoneExposes: Boolean) = manualFrameDuration && !phoneExposes || aeLockAvailable
+
     /** As the state knows it, with the rates it can do now (and with its own auto-exposure). */
     fun device(frameRates: List<Int>, autoFrameRates: List<Int>? = null) =
         DeviceCamera(id, facing, horizontalFovDeg, main, frameRates, autoFrameRates = autoFrameRates)

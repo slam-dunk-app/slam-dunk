@@ -393,6 +393,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             }
         })
         camera = cam
+        // A fixed recording that started while the camera restarted.
+        if (state.value.recording != null && fixedRecording) cam.lockExposure(true)
         cam.open(texture)
     }
 
@@ -513,8 +515,12 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             return
         }
         // Frames still in flight from before the exposure was fixed aren't part of a fixed
-        // recording; should none ever come fixed, it records what it gets.
-        if (fixedRecording && !frame.exposureFixed && skippedUnfixed.incrementAndGet() <= MAX_UNFIXED_FRAMES) {
+        // recording, nor any other unfixed frame: should the fixing not show, it's asked again.
+        if (fixedRecording && !frame.exposureFixed) {
+            if (skippedUnfixed.incrementAndGet() % MAX_UNFIXED_FRAMES == 0) {
+                Log.w(TAG, "exposure not fixed after ${skippedUnfixed.get()} frames: asking again")
+                from.lockExposure(true, again = true)
+            }
             frame.release()
             return
         }
@@ -548,7 +554,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val s = state.value
         // Fixed from the first frame (behaviour.md, "Exposure"), unless automatic or it can't be.
         skippedUnfixed.set(0)
-        fixedRecording = !s.settings.exposure.auto && camera?.canFix == true
+        // From the setting and the camera recorded, not the camera open now: it may be restarting
+        // (openCamera fixes the new one).
+        val phone = phoneExposes(s.settings.exposure, c.manualFrameDuration)
+        fixedRecording = !s.settings.exposure.auto && c.canFix(phone)
         if (fixedRecording) camera?.lockExposure(true)
         // The other sensors only on the camera's clock: known to be boot time, or converted to it.
         // While the camera's clock is still being determined (its first frames), the camera only.
@@ -589,7 +598,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     "magnetometer_sensor" to magnetometer.description(),
                     "barometer_sensor" to barometer.description(),
                     "exposure" to exposureName(s.settings.exposure, c.manualFrameDuration, fixedRecording),
-                    "manual_exposure" to (camera?.phoneExposes == false),
+                    "manual_exposure" to !phone,
                     "stabilisation" to stabilisation(c).name.lowercase(),
                 ),
             ),
@@ -882,7 +891,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         /** Automatic exposure on, and the choice below it ("start" or the time in ms). */
         private const val KEY_EXPOSURE_AUTO = "exposureAuto"
 
-        /** Frames left out at most while waiting for a fixed exposure: about a second. */
+        /** Unfixed frames in a fixed recording before the fixing is asked for again: about a second. */
         private const val MAX_UNFIXED_FRAMES = 30
         private const val KEY_EXPOSURE_CHOICE = "exposureChoice"
         private const val DEFAULT_FPS = 30
