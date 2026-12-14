@@ -8,7 +8,7 @@
   "additionalProperties": false,
   "properties": {
     "format": {"const": "vamr-dataset"},
-    "format_version": {"const": 3},
+    "format_version": {"const": 4},
     "device": {
       "type": "object",
       "additionalProperties": false,

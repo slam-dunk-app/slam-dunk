@@ -129,6 +129,6 @@ data class RecordingInfo(
 
     companion object {
         const val FORMAT_NAME = "vamr-dataset"
-        const val FORMAT_VERSION = 3
+        const val FORMAT_VERSION = 4
     }
 }

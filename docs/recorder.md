@@ -56,7 +56,8 @@ offer 5 and 20 ms too, At start (the phone's auto-exposure picks it when
 recording starts, then it's fixed) and Automatic exposure (the phone adjusts
 it throughout); with the phone's auto-exposure, only the frame rates it lists
 are possible. `recording.yaml` records which (`recorder.exposure`). Each
-frame's exposure time, ISO, focus distance and rolling-shutter readout go
+frame's exposure time, ISO (with any gain the phone adds after the
+sensor), focus distance and rolling-shutter readout go
 into `/camera/frame_metadata`. In very dark scenes, images come out dark
 rather than blurred. See `design/behaviour.md`, "Exposure".
 

@@ -33,6 +33,8 @@ class FrameSample(
     val rollingShutterReadoutS: Double = Double.NaN,
     val iso: Float = Float.NaN,
     val focusDistanceDiopters: Float = Float.NaN,
+    /** Gain the image processor adds after the sensor; 1 = none. */
+    val postRawGain: Float = Float.NaN,
     val release: () -> Unit = {},
 ) : Sample(timeNs) {
     override val order = 1
@@ -229,7 +231,7 @@ class SampleMerger(
                         writer.image(sample.timeNs, sample.data, sample.offset, sample.rowStride, sample.width, sample.height, metadataFollows = true)
                         writer.frameMetadata(
                             sample.timeNs, sample.exposureTimeS, sample.rollingShutterReadoutS,
-                            sample.iso, sample.focusDistanceDiopters,
+                            sample.iso, sample.focusDistanceDiopters, sample.postRawGain,
                         )
                     }
                 }

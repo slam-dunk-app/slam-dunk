@@ -33,7 +33,7 @@ class Synthetic(
         for (y in 0 until height) for (x in 0 until width) data[y * rowStride + x] = pixel(i, x, y).toByte()
         // Padding the writer must skip.
         for (y in 0 until height) for (x in width until rowStride) data[y * rowStride + x] = 0x7f
-        return FrameSample(t, data, 0, rowStride, width, height, 0.008, 0.012, 100f, 0f)
+        return FrameSample(t, data, 0, rowStride, width, height, 0.008, 0.012, 100f, 0f, 1.25f)
     }
 
     fun pixel(i: Int, x: Int, y: Int) = (x + 2 * y + i) and 0xff
