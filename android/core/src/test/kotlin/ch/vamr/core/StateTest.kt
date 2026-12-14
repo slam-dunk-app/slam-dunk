@@ -125,6 +125,17 @@ class StateTest {
     }
 
     @Test
+    fun `a recording whose exposure can't be fixed stops and is discarded`() {
+        val before = state()
+        val s = run(before, 0 to Event.TapShutter, 3_000 to Event.ExposureNotFixed)
+        assertNull(s.recording)
+        assertEquals(before.recordings, s.recordings)
+        assertEquals(before.measurements.freeBytes, s.measurements.freeBytes)
+        assertEquals(Level.ERROR, s.card?.level)
+        assertEquals("Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure.", s.card?.text)
+    }
+
+    @Test
     fun `leaving the app when not recording changes nothing`() {
         val before = state()
         assertEquals(before, run(before, 0 to Event.AppClosed))

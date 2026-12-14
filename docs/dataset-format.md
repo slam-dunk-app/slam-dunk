@@ -1,6 +1,6 @@
 # Dataset format
 
-Version 3.
+Version 4.
 
 Every recording we process, whichever phone app made it, is in this format.
 Calibration, the SLAM backends and evaluation only read this format, so a new
@@ -58,7 +58,7 @@ Only `format` and `format_version` are required.
 
 ```yaml
 format: vamr-dataset
-format_version: 2
+format_version: 4
 
 device:                         # who recorded it; for diagnosis only
   model: Google Pixel 9a
@@ -200,8 +200,12 @@ float64 exposure_time_s            # exposure time of this frame
 float64 rolling_shutter_readout_s  # time from first to last image row
 float32 iso                        # sensor sensitivity (ISO)
 float32 focus_distance_diopters    # 1 / focus distance in m; 0 = infinity
+float32 post_raw_gain              # gain the image processor adds after the sensor; 1 = none
 ```
 
+`iso` is what the sensor reports; some phones' auto-exposure brightens the
+image further after the sensor (Android's `CONTROL_POST_RAW_SENSITIVITY_BOOST`),
+and `post_raw_gain` is that factor. The total gain is `iso × post_raw_gain`.
 Unknown values are NaN. MCAP stores the message definition in the file, so
 tools that don't know the type (e.g. Lichtblick) can still read it.
 
@@ -265,6 +269,14 @@ extras, and nothing in the pipeline relies on them.
 - ROS tools that publish or print `/camera/frame_metadata` need the
   `vamr_msgs` package built. Backends don't use that topic; play only the
   topics they need (`ros2 bag play --topics ...`).
+
+## Changes from version 3
+
+- `/camera/frame_metadata` gains `post_raw_gain`, appended after the other
+  fields.
+- Tools read version 4 only. A version 3 dataset becomes a valid version 4
+  dataset by changing `format_version` to 4 in `recording.yaml`; its frame
+  metadata has no `post_raw_gain`, which reads as unknown.
 
 ## Changes from version 2
 

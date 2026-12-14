@@ -3,7 +3,7 @@
 from importlib.resources import files
 
 FORMAT_NAME = "vamr-dataset"
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
 
 METADATA_FILE = "recording.yaml"
 BAG_DIR = "bag"
@@ -51,6 +51,7 @@ float64 exposure_time_s            # exposure time of this frame
 float64 rolling_shutter_readout_s  # time from first to last image row
 float32 iso                        # sensor sensitivity (ISO)
 float32 focus_distance_diopters    # 1 / focus distance in m; 0 = infinity
+float32 post_raw_gain              # gain the image processor adds after the sensor; 1 = none
 """
 
 

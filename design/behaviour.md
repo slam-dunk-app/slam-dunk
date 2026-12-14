@@ -123,8 +123,9 @@ There are three kinds of problem:
    the problem once. It goes away after `motion.card.autoDismiss`, or earlier
    when dismissed.
 3. **Fails during recording** (storage full, camera lost, writing failed,
-   the user left the app). The recording stops
-   cleanly and keeps everything recorded so far. An **error card** says what
+   the user left the app, an exposure that couldn't be fixed). The recording
+   stops cleanly and keeps everything recorded so far (an exposure that
+   couldn't be fixed leaves nothing worth keeping; see Exposure). An **error card** says what
    happened and how much was saved, e.g. "Recording stopped: storage full.
    42 s saved." It stays until dismissed.
 
@@ -650,8 +651,12 @@ Per platform:
 - **iOS** and the **web:** to come.
 
 A fixed recording starts with the first frame taken fixed: frames still on
-their way from before are left out. A camera whose auto-exposure can't be
-locked (rare) adjusts throughout with At start, and the recording says so.
+their way from before are left out. Should none come within 3 s (a camera
+that doesn't apply the fixing), the recording stops and is deleted, since it
+has no images, and an error card says what to do: "Recording stopped:
+couldn't fix the exposure. Nothing saved. Try Automatic exposure." A camera
+whose auto-exposure can't be locked (rare) adjusts throughout with At start,
+and the recording says so.
 
 `recording.yaml` records the choice (`exposure: automatic`, `at_start`, or the
 time in ms); every frame's exposure time and ISO are recorded anyway.
@@ -918,7 +923,7 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Pinned / card: storage low         | **Storage almost full** · About N min of recording left. — card: "N min of storage left"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Pinned / card: kept (web)          | **Recordings may be cleared** · The browser may delete them before they're downloaded. · _Allow_ / _Install_ — card: "The browser may clear recordings – keep them"                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Pinned / card: storage full        | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Error cards                        | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved.                                                                                                                                                                                                                                                                                                                                                                                        |
+| Error cards                        | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved. / Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure.                                                                                                                                                                                                                                                                                                 |
 | Status rows                        | Healthy · No access · In use · Unsupported · None of the frame rates · Missing · None on this device · None · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · Not recorded · No position · No fix yet · ≈ N min left · N GB free                                                                                                                                                                                                                                                                              |
 | Capabilities                       | Manual exposure · Focus locked · Stabilisation off · Frame timing · Rolling-shutter readout · Raw sensors · Sample timing · Kept until downloaded; values as in Capabilities                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Web cards                          | Browser version: recordings are lower quality than with the Android app. · _Got it_ / Recording saved – download it to keep it · _Download_                                                                                                                                                                                                                                                                                                                                                                                                                                         |

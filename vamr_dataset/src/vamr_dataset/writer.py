@@ -209,6 +209,7 @@ class DatasetWriter:
         rolling_shutter_readout_s: float = _NAN,
         iso: float = _NAN,
         focus_distance_diopters: float = _NAN,
+        post_raw_gain: float = _NAN,
     ) -> None:
         """Add the metadata of the image with timestamp t_ns. Unknown: NaN."""
         msg = _FrameMetadata(
@@ -217,6 +218,7 @@ class DatasetWriter:
             rolling_shutter_readout_s=float(rolling_shutter_readout_s),
             iso=float(iso),
             focus_distance_diopters=float(focus_distance_diopters),
+            post_raw_gain=float(post_raw_gain),
         )
         self._write(FRAME_METADATA_TOPIC, FRAME_METADATA_MSGTYPE, t_ns, msg)
 

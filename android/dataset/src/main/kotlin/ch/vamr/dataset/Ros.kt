@@ -42,13 +42,14 @@ enum class Topic(
     FRAME_METADATA(
         "/camera/frame_metadata",
         "vamr_msgs/msg/FrameMetadata",
-        "RIHS01_3f4b1cd4f64a1dd231de98441daeafad90829a00e12de7bf68b4336eb5ca88f1",
+        "RIHS01_5057d41b5bf87e9a717d8af941818587f7a01dd2bedaebb381a77489fc284528",
         """
         std_msgs/Header header
         float64 exposure_time_s
         float64 rolling_shutter_readout_s
         float32 iso
         float32 focus_distance_diopters
+        float32 post_raw_gain
         """.trimIndent() + "\n" + Schemas.HEADER + Schemas.TIME,
     ),
     GPS(

@@ -41,6 +41,8 @@ class CapturedFrame(
     val rollingShutterReadoutS: Double,
     val iso: Float,
     val focusDistanceDiopters: Float,
+    /** Gain the image processor adds after the sensor; 1 = none, NaN if the camera doesn't say. */
+    val postRawGain: Float,
     /** Taken with the exposure fixed ([Camera.lockExposure]). */
     val exposureFixed: Boolean,
     private val onRelease: (ByteArray) -> Unit,
@@ -416,6 +418,8 @@ class Camera(
                 rollingShutterReadoutS = r.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW)?.let { it / 1e9 } ?: Double.NaN,
                 iso = r.get(CaptureResult.SENSOR_SENSITIVITY)?.toFloat() ?: Float.NaN,
                 focusDistanceDiopters = r.get(CaptureResult.LENS_FOCUS_DISTANCE) ?: Float.NaN,
+                // In ISO units, 100 = none (Android's post-RAW sensitivity boost).
+                postRawGain = r.get(CaptureResult.CONTROL_POST_RAW_SENSITIVITY_BOOST)?.let { it / 100f } ?: Float.NaN,
                 exposureFixed = (r.request.tag as? Tag)?.locked == true,
                 onRelease = { pool.offer(it) },
             ),

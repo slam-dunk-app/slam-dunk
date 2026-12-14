@@ -91,13 +91,21 @@ class DatasetWriter(
     }
 
     /** Metadata of the image with the same timestamp. Unknown values are NaN. */
-    fun frameMetadata(timeNs: Long, exposureTimeS: Double, rollingShutterReadoutS: Double, iso: Float, focusDistanceDiopters: Float) {
+    fun frameMetadata(
+        timeNs: Long,
+        exposureTimeS: Double,
+        rollingShutterReadoutS: Double,
+        iso: Float,
+        focusDistanceDiopters: Float,
+        postRawGain: Float = Float.NaN,
+    ) {
         mcap.message(Topic.FRAME_METADATA, timeNs) {
             header(timeNs, CAMERA_FRAME)
             f64(exposureTimeS)
             f64(rollingShutterReadoutS)
             f32(iso)
             f32(focusDistanceDiopters)
+            f32(postRawGain)
         }
     }
 

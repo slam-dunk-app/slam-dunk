@@ -61,7 +61,7 @@ class Recorder(
         }
         val sample = FrameSample(
             f.timeNs, f.data, 0, f.width, f.width, f.height,
-            f.exposureTimeS, f.rollingShutterReadoutS, f.iso, f.focusDistanceDiopters,
+            f.exposureTimeS, f.rollingShutterReadoutS, f.iso, f.focusDistanceDiopters, f.postRawGain,
         ) { f.release() }
         if (async.offer(sample)) {
             if (firstFrameNs == Long.MIN_VALUE) firstFrameNs = f.timeNs

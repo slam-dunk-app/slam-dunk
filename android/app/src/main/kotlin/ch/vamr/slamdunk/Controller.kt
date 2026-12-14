@@ -98,6 +98,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     @Volatile private var fixedRecording = false
     private val skippedUnfixed = java.util.concurrent.atomic.AtomicInteger()
 
+    /** When the fixed recording started, and whether a fixed frame has come since (camera thread). */
+    @Volatile private var fixingSinceMs = 0L
+    @Volatile private var fixedFrameSeen = false
+
+    /** The recording stopped without a fixed frame: it has no images, so it's deleted. */
+    private val discardRecording = java.util.concurrent.atomic.AtomicBoolean()
+
     /** A camera is being released before another opens (main thread). */
     private var cameraClosing = false
 
@@ -517,13 +524,19 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         // Frames still in flight from before the exposure was fixed aren't part of a fixed
         // recording, nor any other unfixed frame: should the fixing not show, it's asked again.
         if (fixedRecording && !frame.exposureFixed) {
-            if (skippedUnfixed.incrementAndGet() % MAX_UNFIXED_FRAMES == 0) {
+            // None fixed in time: the recording stops, with nothing saved (behaviour.md, "Exposure").
+            val waited = android.os.SystemClock.elapsedRealtime() - fixingSinceMs
+            if (!fixedFrameSeen && waited > FIXING_TIMEOUT_MS && discardRecording.compareAndSet(false, true)) {
+                Log.e(TAG, "exposure not fixed after $waited ms: recording stops")
+                main.post { if (state.value.recording != null) dispatch(Event.ExposureNotFixed) }
+            } else if (skippedUnfixed.incrementAndGet() % MAX_UNFIXED_FRAMES == 0) {
                 Log.w(TAG, "exposure not fixed after ${skippedUnfixed.get()} frames: asking again")
                 from.lockExposure(true, again = true)
             }
             frame.release()
             return
         }
+        fixedFrameSeen = true
         // A thumbnail from about half a second in, once the exposure has settled.
         if (recordingFrames.incrementAndGet() == 15) thumbnail.set(makeThumbnail(frame))
         r.frame(frame)
@@ -554,6 +567,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val s = state.value
         // Fixed from the first frame (behaviour.md, "Exposure"), unless automatic or it can't be.
         skippedUnfixed.set(0)
+        fixedFrameSeen = false
+        discardRecording.set(false)
+        fixingSinceMs = android.os.SystemClock.elapsedRealtime()
         // From the setting and the camera recorded, not the camera open now: it may be restarting
         // (openCamera fixes the new one).
         val phone = phoneExposes(s.settings.exposure, c.manualFrameDuration)
@@ -642,8 +658,15 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         recorder = null
         recentRate = null
         val thumb = thumbnail.getAndSet(null)
+        val discard = discardRecording.get()
         io.execute {
             val result = runCatching { r.finish({ imu.lastSampleNs }, emptyMap()) }.getOrNull()
+            if (discard) {
+                storage.trash(id)
+                storage.purge(id)
+                refreshRecordings()
+                return@execute
+            }
             if (result == null) {
                 // Writing failed: keep what reached the disk.
                 storage.recoverUnfinished()
@@ -890,6 +913,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         private const val KEY_CAMERA_NAME = "cameraName"
         /** Automatic exposure on, and the choice below it ("start" or the time in ms). */
         private const val KEY_EXPOSURE_AUTO = "exposureAuto"
+
+        /** How long a fixed recording waits for its first fixed frame before it stops. */
+        private const val FIXING_TIMEOUT_MS = 3000L
 
         /** Unfixed frames in a fixed recording before the fixing is asked for again: about a second. */
         private const val MAX_UNFIXED_FRAMES = 30

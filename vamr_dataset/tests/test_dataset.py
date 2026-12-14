@@ -93,7 +93,7 @@ def test_message_definition_copy_matches_ros_package():
     ],
 )
 def test_invalid_recordings(change, expected):
-    doc = {"format": "vamr-dataset", "format_version": 3}
+    doc = {"format": "vamr-dataset", "format_version": 4}
     doc.update(change)
     problems = validate_recording(doc)
     assert problems and any(expected in p for p in problems), problems
@@ -116,14 +116,16 @@ def test_full_roundtrip(tmp_path):
                 w.add_imu(t, (0.0, 0.0, 0.0), GRAVITY)
             else:
                 w.add_image(t, IMG)
-                w.add_frame_metadata(t, exposure_time_s=0.004, focus_distance_diopters=0.0)
+                w.add_frame_metadata(
+                    t, exposure_time_s=0.004, focus_distance_diopters=0.0, post_raw_gain=1.3
+                )
         w.add_gps(GOOD_CAM[-1], 47.37, 8.54, 400.0)
 
     report = check_dataset(out)
     assert report.ok and not report.warnings, report.format()
 
     meta = load_yaml(out / METADATA_FILE)
-    assert meta["format"] == "vamr-dataset" and meta["format_version"] == 3
+    assert meta["format"] == "vamr-dataset" and meta["format_version"] == 4
     assert "image_size" not in meta["camera"]
     assert meta["camera"]["facing"] == "back"
     assert meta["imu"] == {"rate_hz": 200, "bias_corrected": False}
@@ -138,6 +140,7 @@ def test_full_roundtrip(tmp_path):
         assert msg.exposure_time_s == pytest.approx(0.004)
         assert math.isnan(msg.rolling_shutter_readout_s)  # not given: NaN
         assert msg.focus_distance_diopters == 0.0
+        assert msg.post_raw_gain == pytest.approx(1.3)
     # zstd-compressed MCAP chunks
     assert b"zstd" in (out / BAG_DIR / "bag.mcap").read_bytes()
 
@@ -165,7 +168,7 @@ def test_writer_rejects_invalid_recording_before_writing(tmp_path):
 
 def test_minimal_recording_yaml(tmp_path):
     out = write(tmp_path / "ds", GOOD_CAM)
-    assert load_yaml(out / METADATA_FILE) == {"format": "vamr-dataset", "format_version": 3}
+    assert load_yaml(out / METADATA_FILE) == {"format": "vamr-dataset", "format_version": 4}
     assert check_dataset(out).ok
 
 
@@ -266,7 +269,7 @@ def test_long_exposure_warns(tmp_path):
 
 @pytest.mark.parametrize(
     "version, expected",
-    [(1, "Convert the recording again"), (2, "change format_version to 3")],
+    [(1, "Convert the recording again"), (2, "change format_version to 4"), (3, "change format_version to 4")],
 )
 def test_older_dataset_is_rejected(tmp_path, version, expected):
     out = write(tmp_path / "ds", GOOD_CAM)
@@ -296,7 +299,7 @@ def test_missing_metadata_and_cli_exit_code(tmp_path, capsys):
     ],
 )
 def test_non_finite_recording_values_are_rejected(camera, imu):
-    doc = {"format": "vamr-dataset", "format_version": 3, "camera": {**camera}}
+    doc = {"format": "vamr-dataset", "format_version": 4, "camera": {**camera}}
     if imu is not None:
         doc["imu"] = imu
     problems = validate_recording(doc)
@@ -305,14 +308,14 @@ def test_non_finite_recording_values_are_rejected(camera, imu):
 
 def test_non_finite_values_are_rejected_from_yaml_text():
     doc = YAML(typ="safe").load(
-        "format: vamr-dataset\nformat_version: 3\n"
+        "format: vamr-dataset\nformat_version: 4\n"
         "camera: {rolling_shutter_readout_s: .nan}\n"
     )
     assert any("camera.rolling_shutter_readout_s" in p for p in validate_recording(doc))
 
 
 def test_extra_may_contain_anything():
-    doc = {"format": "vamr-dataset", "format_version": 3, "extra": {"x": float("nan")}}
+    doc = {"format": "vamr-dataset", "format_version": 4, "extra": {"x": float("nan")}}
     assert validate_recording(doc) == []
 
 

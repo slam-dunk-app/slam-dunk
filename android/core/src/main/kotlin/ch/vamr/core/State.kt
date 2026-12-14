@@ -320,6 +320,12 @@ sealed interface Event {
     /** Writing the recording failed for another reason than a full storage. */
     data object WriteFailed : Event
 
+    /**
+     * A recording with a fixed exposure got no frame taken with it in time (behaviour.md,
+     * "Exposure"): it has no images, so it stops and is discarded.
+     */
+    data object ExposureNotFixed : Event
+
     /** New measurements from the sensors and the storage. */
     data class Measured(val measurements: Measurements) : Event
 
@@ -636,6 +642,10 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
     Event.AppClosed -> stopRecording(s, ctx, "Recording stopped: app closed.")
 
     Event.WriteFailed -> stopRecording(s, ctx, "Recording stopped: can't write to storage.")
+    Event.ExposureNotFixed -> s.recording?.let { r ->
+        val discarded = s.copy(recording = null, measurements = s.measurements.copy(freeBytes = r.startFree))
+        withCard(discarded, Level.ERROR, Text.EXPOSURE_NOT_FIXED, ctx, true)
+    } ?: s
 
     is Event.Measured -> if (e.measurements == s.measurements) s else s.copy(measurements = e.measurements)
 

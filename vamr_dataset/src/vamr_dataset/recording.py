@@ -26,11 +26,13 @@ def validate_recording(doc: Any) -> list[str]:
         return ["recording.yaml is not a mapping"]
     if doc.get("format") != FORMAT_NAME:
         return [f"format is {doc.get('format')!r}, expected {FORMAT_NAME!r}"]
-    if doc.get("format_version") == 2:
-        # Version 3 only adds optional fields and topics.
+    if doc.get("format_version") in (2, 3):
+        # Versions 3 and 4 only add optional fields and topics; frame metadata without
+        # post_raw_gain reads as unknown.
         return [
-            "format_version is 2; this tool reads version 3. Version 3 only adds "
-            "optional fields, so change format_version to 3 in recording.yaml."
+            f"format_version is {doc['format_version']}; this tool reads version 4. "
+            "Version 4 only adds optional fields, so change format_version to 4 in "
+            "recording.yaml."
         ]
     if doc.get("format_version") != FORMAT_VERSION:
         return [

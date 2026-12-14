@@ -701,6 +701,8 @@ export const TEXT = {
   pageTitle: { status: "Status", settings: "Settings", recordings: "Recordings" },
   frameRateGroup: "Frame rate",
   exposureGroup: "Exposure",
+  exposureNotFixed:
+    "Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure.",
   cameraGroup: "Camera",
   showFolder: "Show folder",
   share: "Share",
