@@ -165,6 +165,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         dispatch(Event.CodeOpened(LaptopCode(code.hub, code.name)))
     }
 
+    /**
+     * Whether the system may still show its local network dialog; set by the activity, which
+     * knows. Asked only while the permission is missing.
+     * Declared before [state], whose initial value already asks it.
+     */
+    var localNetworkAskable: () -> Boolean = { true }
+
     val state = run {
         val settings = AppSettings(prefs.getBoolean(KEY_IMU, true), prefs.getBoolean(KEY_GPS, true), loadFrameRate(), loadCamera())
         mutableStateOf(
@@ -635,12 +642,6 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         dispatch(Event.AllowLocalNetwork)
         ask { refreshPermissions() }
     }
-
-    /**
-     * Whether the system may still show its local network dialog; set by the activity, which
-     * knows. Asked only while the permission is missing.
-     */
-    var localNetworkAskable: () -> Boolean = { true }
 
     /**
      * Whether laptops may reach the phone: the local network permission where Android has one,
