@@ -47,7 +47,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import ch.vamr.core.Access
+import ch.vamr.core.NetworkAccess
 import ch.vamr.core.AppState
 import ch.vamr.core.laptopDetail
 import ch.vamr.core.Capability
@@ -334,12 +334,16 @@ private fun SettingsPage(
     }
 }
 
+/** What asks for network access: the system's dialog, or the app's settings once only they can. */
+internal fun allowText(access: NetworkAccess): String = if (access == NetworkAccess.BLOCKED) Text.OPEN_SETTINGS else Text.ALLOW
+
 /** The paired laptops, the last block of settings (behaviour.md, "Settings", "Laptops"). */
 @Composable
 private fun Laptops(s: AppState, wallNow: Long, actions: PageActions) {
     Box(Modifier.fillMaxWidth().height(Tokens.size.divider.dp).background(Tokens.color.divider.color))
     Column(Modifier.semantics { contentDescription = Text.LAPTOPS_GROUP }) {
-        if (s.permissions.localNetwork == Access.DENIED) {
+        // Only paired laptops need it; a code in view says so on its own card.
+        if (s.permissions.localNetwork != NetworkAccess.GRANTED && s.laptops.isNotEmpty()) {
             Box(Modifier.padding(vertical = Tokens.space.page.rowGap.dp)) {
                 Pin(
                     Issue(
@@ -347,7 +351,7 @@ private fun Laptops(s: AppState, wallNow: Long, actions: PageActions) {
                         detail = Text.localNetworkPin.detail, action = null, card = null,
                     ),
                     actions,
-                    trailing = { PrimaryButton(Text.ALLOW) { actions.allowLocalNetwork() } },
+                    trailing = { PrimaryButton(allowText(s.permissions.localNetwork)) { actions.allowLocalNetwork() } },
                 )
             }
         }

@@ -659,11 +659,11 @@ export const TEXT = {
   downloadCard: "Recording saved – download it to keep it",
   pair: "Pair",
   allow: "Allow",
+  openSettings: "Open settings",
   remove: "Remove",
   laptopsGroup: "Laptops",
-  localNetworkCard: "Local network not allowed – laptops can't fetch recordings",
   localNetworkPin: {
-    title: "Local network not allowed",
+    title: "Network access off",
     detail: "Laptops can't fetch recordings.",
   },
   noLaptop: { name: "No laptop yet", detail: "Point the camera at the code on the hub's page." },
@@ -682,6 +682,8 @@ export const pairText = (laptop: string): string => `Pair with ${laptop}?`;
 export const pairedText = (laptop: string): string => `Paired with ${laptop}`;
 export const waitingText = (laptop: string): string => `Waiting for ${laptop}…`;
 export const hotspotText = (laptop: string): string => `Connect ${laptop} to this phone's hotspot`;
+export const localNetworkText = (laptop: string): string =>
+  `Network access off – needed to pair with ${laptop}`;
 
 /** A paired laptop's row in settings: "Connected", "Last seen 14:32", … */
 export function laptopDetail(s: AppState, l: Laptop, now: number): string {

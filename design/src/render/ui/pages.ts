@@ -213,8 +213,10 @@ function settings(s: AppState, ctx: PageContext): HTMLElement {
 
 /** The paired laptops (behaviour.md, "Settings", "Laptops"). Not on the web. */
 function laptops(s: AppState, ctx: PageContext): HTMLElement {
+  // Only paired laptops need it; a code in view says so on its own card.
   const denied =
-    s.permissions.localNetwork === "denied" &&
+    s.permissions.localNetwork !== "granted" &&
+    s.laptops.length > 0 &&
     h(
       "div",
       { class: "pin", "data-key": "pin-local-network" },
@@ -228,7 +230,7 @@ function laptops(s: AppState, ctx: PageContext): HTMLElement {
       h(
         "button",
         { type: "button", class: "action", "data-action": "allowLocalNetwork" },
-        TEXT.allow,
+        s.permissions.localNetwork === "blocked" ? TEXT.openSettings : TEXT.allow,
       ),
     );
   const rows = s.laptops.length

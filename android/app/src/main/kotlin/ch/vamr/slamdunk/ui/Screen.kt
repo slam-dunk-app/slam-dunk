@@ -535,7 +535,7 @@ private fun CardView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
         BasicText(card.text, Modifier.weight(1f), style = Tokens.typography.card.style())
         when (card.kind) {
             Card.Kind.PAIR -> PrimaryButton(Text.PAIR) { if (visible) host.pair() }
-            Card.Kind.LOCAL_NETWORK -> PrimaryButton(Text.ALLOW) { if (visible) host.allowLocalNetwork() }
+            Card.Kind.LOCAL_NETWORK -> PrimaryButton(allowText(s.permissions.localNetwork)) { if (visible) host.allowLocalNetwork() }
             else -> Box(
                 Modifier
                     .size(Tokens.size.dismissTarget.dp)

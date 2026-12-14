@@ -632,23 +632,112 @@ class StateTest {
         assertEquals(Card.Kind.WAITING, s.card?.kind)
     }
 
+    private val allowed = Event.PermissionsChanged(localNetwork = NetworkAccess.GRANTED)
+    private val blocked = Event.PermissionsChanged(localNetwork = NetworkAccess.BLOCKED)
+
     @Test
-    fun `without local network access, pairing asks for it, then waits for the laptop`() {
-        var s = run(state(Scenarios.StateSpec(localNetwork = Access.DENIED)), 0 to seen, 500 to Event.Pair)
-        assertEquals(1, s.laptops.size)
+    fun `without network access, Pair keeps no key - the card asks for access`() {
+        // The system's dialog was refused: Pair goes on to the card.
+        val s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.DENIED)), 0 to seen, 500 to Event.Pair)
+        assertEquals(emptyList<Laptop>(), s.laptops)
         assertEquals(Card.Kind.LOCAL_NETWORK, s.card?.kind)
+        assertEquals(charge, s.card?.laptop)
+        assertEquals(charge, s.pendingPair?.laptop)
+        assertEquals("Network access off – needed to pair with charge", s.card?.text)
         assertEquals(Overall.OK, overall(s))
-        s = run(s, 800 to Event.AllowLocalNetwork)
-        assertEquals(Access.GRANTED, s.permissions.localNetwork)
+    }
+
+    @Test
+    fun `access allowed after Pair - pairing goes on at once`() {
+        var s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.DENIED)), 0 to seen, 500 to Event.Pair)
+        s = run(s, 800 to allowed)
+        assertEquals(1, s.laptops.size)
         assertEquals(Card.Kind.WAITING, s.card?.kind)
         assertEquals(charge, s.card?.laptop)
     }
 
     @Test
-    fun `the app reports access allowed - the pairing goes on the same way`() {
-        var s = run(state(Scenarios.StateSpec(localNetwork = Access.DENIED)), 0 to seen, 500 to Event.Pair)
-        s = run(s, 800 to Event.PermissionsChanged(localNetwork = Access.GRANTED))
+    fun `where only the app's settings can allow access, the code's card says so at once`() {
+        val dismiss = Tokens.motion.card.autoDismiss
+        var s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.BLOCKED)), 0 to seen)
+        assertEquals(Card.Kind.LOCAL_NETWORK, s.card?.kind)
+        assertEquals(charge, s.card?.laptop)
+        assertNull(s.pendingPair)
+        // It stays while the code is in view, like the card offering it.
+        s = run(s, (dismiss + 500) to seen)
+        assertEquals(Card.Kind.LOCAL_NETWORK, s.card?.kind)
+        // Open settings, allowed there, back in the app: paired without another tap.
+        s = run(s, (dismiss + 600) to Event.AllowLocalNetwork, (dismiss + 700) to allowed)
         assertEquals(Card.Kind.WAITING, s.card?.kind)
+        assertEquals(1, s.laptops.size)
+    }
+
+    @Test
+    fun `back from the settings without access - the card still asks`() {
+        var s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.BLOCKED)), 0 to seen, 500 to Event.AllowLocalNetwork)
+        s = run(s, 800 to blocked)
+        assertEquals(Card.Kind.LOCAL_NETWORK, s.card?.kind)
+        assertEquals(charge, s.pendingPair?.laptop)
+        assertEquals(emptyList<Laptop>(), s.laptops)
+    }
+
+    @Test
+    fun `access allowed elsewhere while the code is offered - the card offers Pair again`() {
+        var s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.BLOCKED)), 0 to seen)
+        s = run(s, 500 to allowed)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+        assertEquals(emptyList<Laptop>(), s.laptops)
+    }
+
+    @Test
+    fun `access lost for good while Pair is offered - the card asks for it instead`() {
+        var s = run(state(), 0 to seen)
+        s = run(s, 500 to blocked)
+        assertEquals(Card.Kind.LOCAL_NETWORK, s.card?.kind)
+        assertNull(s.pendingPair)
+    }
+
+    @Test
+    fun `access allowed after the card has gone still pairs, for a while`() {
+        val within = Tokens.motion.pairing.allowWithin
+        val gone = 500 + Tokens.motion.card.autoDismiss + 100
+        // A slow answer: the card went meanwhile.
+        var s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.DENIED)), 0 to seen, 500 to Event.Pair, gone to Event.Tick)
+        assertNull(s.card)
+        s = run(s, within to allowed)
+        assertEquals(Card.Kind.WAITING, s.card?.kind)
+        assertEquals(charge, s.card?.laptop)
+        // Much later, it doesn't any more.
+        s = run(
+            state(Scenarios.StateSpec(localNetwork = NetworkAccess.DENIED)),
+            0 to seen, 500 to Event.Pair, (500 + within) to Event.Tick, (600 + within) to allowed,
+        )
+        assertNull(s.card)
+        assertEquals(emptyList<Laptop>(), s.laptops)
+    }
+
+    @Test
+    fun `back from the settings after too long - nothing is paired, even before time is counted`() {
+        // The app counts no time while away: the answer arrives before any tick.
+        var s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.BLOCKED)), 0 to seen, 500 to Event.AllowLocalNetwork)
+        s = update(s, allowed, context(600 + Tokens.motion.pairing.allowWithin))
+        assertNull(s.pendingPair)
+        assertEquals(emptyList<Laptop>(), s.laptops)
+        assertTrue(s.card?.kind != Card.Kind.WAITING)
+    }
+
+    @Test
+    fun `another laptop's code offered - what was asked for before doesn't pair`() {
+        val gone = 500 + Tokens.motion.card.autoDismiss + 100
+        var s = run(
+            state(Scenarios.StateSpec(localNetwork = NetworkAccess.DENIED)),
+            0 to seen, 500 to Event.Pair, gone to Event.Tick, (gone + 100) to Event.CodeSeen(LaptopCode("hub2", "other")),
+        )
+        assertNull(s.pendingPair)
+        s = run(s, (gone + 200) to allowed)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+        assertEquals("hub2", s.card?.laptop?.id)
+        assertEquals(emptyList<Laptop>(), s.laptops)
     }
 
     @Test

@@ -306,12 +306,18 @@
     },
     {
       "name": "local-network-card",
-      "description": "Pair tapped without local network access: the card asks for it.",
+      "description": "Pair tapped, network access refused in the system's dialog: the card asks for it, nothing is paired yet.",
       "state": { "localNetwork": "denied" },
       "actions": [
         { "at": 200, "event": "code", "laptop": "charge" },
         { "at": 800, "event": "tap", "target": "pair" }
       ]
+    },
+    {
+      "name": "local-network-settings-card",
+      "description": "A laptop's code in view, but only the app's settings can allow network access: the card says so at once, with Open settings.",
+      "state": { "localNetwork": "blocked" },
+      "actions": [{ "at": 500, "event": "code", "laptop": "charge" }]
     },
     {
       "name": "storage-full",
@@ -531,7 +537,7 @@
     },
     {
       "name": "settings-local-network",
-      "description": "A laptop is paired but local network access was denied: the pinned card with Allow.",
+      "description": "A laptop is paired but network access was denied: the pinned card with Allow.",
       "state": { "page": "settings", "localNetwork": "denied", "laptops": [{ "name": "charge" }] }
     },
     { "name": "recordings", "description": "Recordings page.", "state": { "page": "recordings" } },

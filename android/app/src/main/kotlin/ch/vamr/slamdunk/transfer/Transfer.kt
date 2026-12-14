@@ -62,6 +62,9 @@ object Transfer {
         server = PhoneServer(pairings, phoneName(), { storage.root }, { storage.list().map { PhoneServer.Listed(it.id, it.startedAt) } }, events)
     }
 
+    /** Whether the system refused the phone's server its socket: the app's network access is off. */
+    val refused: Boolean get() = server.refused
+
     /** The activity is visible (resumed) or not. */
     fun visible(on: Boolean) {
         visible = on

@@ -29,6 +29,7 @@ import ch.vamr.core.Context as StateContext
 import ch.vamr.core.Event
 import ch.vamr.core.LocationAccess
 import ch.vamr.core.Measurements
+import ch.vamr.core.NetworkAccess
 import ch.vamr.core.Permissions
 import ch.vamr.core.Settings as AppSettings
 import ch.vamr.core.Timing
@@ -196,6 +197,19 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         // Nothing is sent while recording (behaviour.md, "Laptops").
         if ((before.recording == null) != (after.recording == null)) transfer.recording = after.recording != null
         for (gone in before.laptops.map { it.id } - after.laptops.map { it.id }.toSet()) transfer.remove(gone)
+        // The state started pairing (with network access): the key the user tapped on goes to the
+        // transfer. Never one seen later: another code with the same id could have replaced it.
+        val card = after.card
+        // The request lapsed or went to another laptop: its code is never used later.
+        if (before.pendingPair != null && after.pendingPair == null && card?.kind != ch.vamr.core.Card.Kind.WAITING) chosen = null
+        if (card?.kind == ch.vamr.core.Card.Kind.WAITING && card.id != before.card?.id) {
+            val code = chosen?.takeIf { it.hub == card.laptop?.id }
+            chosen = null
+            if (code != null) {
+                transfer.pair(code)
+                main.post { dispatch(Event.LaptopsChanged(transfer.laptops())) }
+            }
+        }
         val r = after.recording
         if (before.recording == null && r != null) startRecording(r.id, r.cameraId)
         if (before.recording != null && r == null) stopRecording(before.recording!!.id)
@@ -584,33 +598,60 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         override fun onReceived(laptop: String, recording: String) = dispatch(Event.RecordingFetched(recording, laptop))
     }
 
+    /** The code the user tapped Pair, Allow or Open settings on; paired once the state says so. */
+    private var chosen: Pairings.Code? = null
+
     /**
-     * Pair on the pairing card: asks for local network access where Android needs it ([ask] runs
-     * the system's dialog and calls back), then pairs with the code the card offers.
+     * Pair on the pairing card. With network access, the state pairs at once. Without it, the
+     * state keeps the request and the card asks for access, and where the system can still ask,
+     * [ask] runs its dialog: allowing it pairs (see [effects]), however long the answer takes.
      */
     fun pair(ask: (then: () -> Unit) -> Unit) {
         val laptop = state.value.card?.takeIf { it.kind == ch.vamr.core.Card.Kind.PAIR }?.laptop ?: return
-        val code = codes[laptop.id] ?: return
-        val finish = {
-            transfer.pair(code)
-            dispatch(Event.PermissionsChanged(localNetwork = localNetworkAccess()))
-            dispatch(Event.Pair)
-            dispatch(Event.LaptopsChanged(transfer.laptops()))
+        chosen = codes[laptop.id] ?: return
+        refreshPermissions()
+        dispatch(Event.Pair)
+        if (state.value.card?.kind == ch.vamr.core.Card.Kind.LOCAL_NETWORK && localNetworkAccess() == NetworkAccess.DENIED) {
+            ask { refreshPermissions() }
         }
-        if (localNetworkAccess() == ch.vamr.core.Access.GRANTED) finish() else ask(finish)
     }
 
-    fun localNetworkAccess(): ch.vamr.core.Access =
-        if (Build.VERSION.SDK_INT < LOCAL_NETWORK_SDK ||
-            context.checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
-        ) {
-            ch.vamr.core.Access.GRANTED
-        } else {
-            ch.vamr.core.Access.DENIED
+    /**
+     * Allow or Open settings on a network access card or the pinned card. [ask] runs the system's
+     * dialog, or opens the app's settings when only they can allow it.
+     */
+    fun allowLocalNetwork(ask: (then: () -> Unit) -> Unit) {
+        state.value.card?.takeIf { it.kind == ch.vamr.core.Card.Kind.LOCAL_NETWORK }?.laptop?.let { laptop ->
+            // Pressed on the card offering a code: that code, unless Pair chose one still waiting.
+            if (chosen?.hub != laptop.id || state.value.pendingPair?.laptop?.id != laptop.id) chosen = codes[laptop.id]
         }
+        dispatch(Event.AllowLocalNetwork)
+        ask { refreshPermissions() }
+    }
 
-    /** Whether Android has a local network permission to ask for. */
-    val localNetworkAsked: Boolean get() = Build.VERSION.SDK_INT >= LOCAL_NETWORK_SDK
+    /**
+     * Whether the system may still show its local network dialog; set by the activity, which
+     * knows. Asked only while the permission is missing.
+     */
+    var localNetworkAskable: () -> Boolean = { true }
+
+    /**
+     * Whether laptops may reach the phone: the local network permission where Android has one,
+     * and network access at all. Android 17 lets the user turn INTERNET off too, and then the
+     * phone's server can't even open its socket. Only the app's settings turn that back on.
+     */
+    fun localNetworkAccess(): NetworkAccess = when {
+        context.checkSelfPermission(android.Manifest.permission.INTERNET) != PackageManager.PERMISSION_GRANTED ||
+            transfer.refused -> NetworkAccess.BLOCKED
+        localNetworkPermitted() -> NetworkAccess.GRANTED
+        localNetworkAskable() -> NetworkAccess.DENIED
+        else -> NetworkAccess.BLOCKED
+    }
+
+    /** The local network permission alone: granted, or Android doesn't have it. */
+    fun localNetworkPermitted(): Boolean =
+        Build.VERSION.SDK_INT < LOCAL_NETWORK_SDK ||
+            context.checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
 
     // Recordings page
 
@@ -761,6 +802,6 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         /** Space left for the system: a recording stops before the storage is completely full. */
         const val RESERVE_BYTES = 300_000_000L
 
-        val TIMING = Timing(Tokens.motion.page.closeDuration, Tokens.motion.card.autoDismiss, Tokens.motion.recordings.undoWindow, Tokens.motion.pairing.reofferAfter, Tokens.motion.pairing.confirmWithin)
+        val TIMING = Timing(Tokens.motion.page.closeDuration, Tokens.motion.card.autoDismiss, Tokens.motion.recordings.undoWindow, Tokens.motion.pairing.reofferAfter, Tokens.motion.pairing.confirmWithin, Tokens.motion.pairing.allowWithin)
     }
 }

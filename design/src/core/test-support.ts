@@ -21,6 +21,7 @@ export const context = (now: number): Context => ({
     undoWindow: T.motion.recordings.undoWindow,
     reofferAfter: T.motion.pairing.reofferAfter,
     confirmWithin: T.motion.pairing.confirmWithin,
+    allowWithin: T.motion.pairing.allowWithin,
   },
 });
 

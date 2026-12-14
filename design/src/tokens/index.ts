@@ -302,6 +302,7 @@ export const T = {
     pairing: {
       reofferAfter: ms("motion.pairing.reofferAfter"),
       confirmWithin: ms("motion.pairing.confirmWithin"),
+      allowWithin: ms("motion.pairing.allowWithin"),
     },
     pressScale: num("motion.press.scale"),
   },

@@ -7,6 +7,7 @@
 
 import type {
   Access,
+  NetworkAccess,
   AppState,
   CameraAccess,
   LocationAccess,
@@ -57,8 +58,8 @@ export interface StateSpec {
   readonly web?: WebSpec;
   /** Paired laptops (native apps), oldest pairing first. */
   readonly laptops?: readonly LaptopSpec[];
-  /** Local network access (default granted). */
-  readonly localNetwork?: Access;
+  /** Network access (default granted). */
+  readonly localNetwork?: NetworkAccess;
   /** A fixture recording (by index) being sent to a laptop (by index). */
   readonly sending?: {
     readonly recording: number;
@@ -281,6 +282,7 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
             }
           : null,
       codeSeen: null,
+      pendingPair: null,
     },
     now,
   );

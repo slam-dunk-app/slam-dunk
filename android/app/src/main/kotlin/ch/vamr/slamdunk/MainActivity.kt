@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
         } else {
             val c = Controller(applicationContext, renderer)
             renderer.onCameraTexture = c::onCameraTexture
+            c.localNetworkAskable = { !blocked(LOCAL_NETWORK) }
             controller = c
             askOnFirstLaunch()
         }
@@ -82,7 +83,7 @@ class MainActivity : ComponentActivity() {
             delete = { id -> controller?.delete(id) ?: scenario?.dispatch(ch.vamr.core.Event.DeleteRecording(id)) },
             showFolder = { id -> controller?.storage?.showFolder(id) },
             pair = { controller?.pair(::askLocalNetwork) ?: scenario?.dispatch(ch.vamr.core.Event.Pair) },
-            allowLocalNetwork = { if (controller != null) askLocalNetwork {} else scenario?.dispatch(ch.vamr.core.Event.AllowLocalNetwork) },
+            allowLocalNetwork = { controller?.allowLocalNetwork(::askLocalNetwork) ?: scenario?.allowLocalNetwork() },
             removeLaptop = { id -> (controller?.let { it::dispatch } ?: scenario?.let { it::dispatch })?.invoke(ch.vamr.core.Event.RemoveLaptop(id)) },
             now = { System.nanoTime() / 1e6 },
             wallNow = { scenario?.wallNow() ?: System.currentTimeMillis() },
@@ -109,6 +110,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (controller != null) ch.vamr.slamdunk.transfer.Transfer.visible(true)
+        // The server just tried to listen: whether the system let it shows network access at once.
+        controller?.refreshPermissions()
     }
 
     override fun onPause() {
@@ -163,28 +166,39 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Local network access, for laptops to fetch recordings: the system's dialog while it may
-     * still ask, the app's settings after that. [then] runs once it's answered.
+     * Network access, for laptops to pair and fetch recordings: the system's dialog while it may
+     * still ask, the app's settings once only they can allow it (the dialog refused for good, or
+     * network access as a whole off, which has no dialog). [then] runs once the dialog is
+     * answered, or right away when the settings open: the app reports what was allowed there
+     * once it's back.
      */
     private fun askLocalNetwork(then: () -> Unit) {
-        val permission = "android.permission.ACCESS_LOCAL_NETWORK"
-        if (askedTwice(permission)) {
+        if (controller?.localNetworkAccess() == ch.vamr.core.NetworkAccess.DENIED) {
+            asked(LOCAL_NETWORK)
+            afterLocalNetwork = then
+            localNetworkPermission.launch(LOCAL_NETWORK)
+        } else {
             openAppSettings()
             then()
-        } else {
-            afterLocalNetwork = then
-            localNetworkPermission.launch(permission)
         }
     }
 
-    private fun askedTwice(permission: String): Boolean {
-        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
-        val key = "asked:$permission"
-        val count = prefs.getInt(key, 0)
+    /** The system shows its dialog at most twice; after that only the app's settings can grant. */
+    private fun askedTwice(permission: String): Boolean = blocked(permission).also { asked(permission) }
+
+    private fun blocked(permission: String): Boolean {
+        val count = getSharedPreferences("settings", MODE_PRIVATE).getInt("asked:$permission", 0)
         // Before the first answer the rationale flag is false too; count our own requests.
-        val blocked = count >= 1 && !shouldShowRequestPermissionRationale(permission)
-        prefs.edit { putInt(key, count + 1) }
-        return blocked
+        return count >= 1 && !shouldShowRequestPermissionRationale(permission)
+    }
+
+    private fun asked(permission: String) {
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        prefs.edit { putInt("asked:$permission", prefs.getInt("asked:$permission", 0) + 1) }
+    }
+
+    private companion object {
+        const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
 
     private fun openAppSettings() {

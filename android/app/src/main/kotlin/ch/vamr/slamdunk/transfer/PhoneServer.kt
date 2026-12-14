@@ -91,6 +91,13 @@ class PhoneServer(
         @Volatile var reportedAt = 0L
     }
 
+    /**
+     * The system refused the app a socket (EPERM, EACCES): its network access is off. Laptops
+     * can't reach the phone until it's allowed again.
+     */
+    @Volatile var refused = false
+        private set
+
     @Synchronized
     fun start() {
         if (socket != null) return
@@ -101,11 +108,25 @@ class PhoneServer(
             }
         } catch (e: IOException) {
             Log.w(TAG, "can't listen on $PORT: $e")
+            refused = deniedBySystem(e)
             return
         }
+        refused = false
         socket = s
         Thread({ accept(s) }, "phone-server-accept").start()
         Log.i(TAG, "listening on $PORT")
+    }
+
+    private fun deniedBySystem(e: Throwable): Boolean {
+        var t: Throwable? = e
+        while (t != null) {
+            val errno = (t as? android.system.ErrnoException)?.errno
+            if (errno == android.system.OsConstants.EPERM || errno == android.system.OsConstants.EACCES) return true
+            // Socket creation reports it only in the message: "socket failed: EPERM (...)".
+            if (t.message?.let { "EPERM" in it || "EACCES" in it } == true) return true
+            t = t.cause
+        }
+        return false
     }
 
     @Synchronized

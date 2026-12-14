@@ -441,7 +441,9 @@ export class Screen {
             : card.kind === "pair"
               ? TEXT.pair
               : card.kind === "localNetwork"
-                ? TEXT.allow
+                ? s.permissions.localNetwork === "blocked"
+                  ? TEXT.openSettings
+                  : TEXT.allow
                 : null;
       this.#cardDismiss.hidden = offer !== null;
       this.#cardAction.hidden = offer === null;

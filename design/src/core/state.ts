@@ -11,6 +11,7 @@ import {
   hotspotText,
   issues,
   pairedText,
+  localNetworkText,
   pairText,
   storageFull,
   TEXT,
@@ -30,6 +31,11 @@ export type PageId = "status" | "recordings" | "settings";
 export type DropId = PageId | "shutter";
 export type CameraAccess = "granted" | "denied" | "busy";
 export type Access = "granted" | "denied";
+/**
+ * Network access, which laptops need to fetch recordings and to pair: "denied" while the system
+ * can still ask (its dialog), "blocked" once only the app's settings can allow it.
+ */
+export type NetworkAccess = Access | "blocked";
 /** Location also has a system-wide switch, separate from the app's permission. */
 export type LocationAccess = Access | "off";
 export type Sensor = "camera" | "imu" | "gps";
@@ -37,10 +43,11 @@ export type Level = "warning" | "error";
 
 export interface Permissions {
   /**
-   * Local network access, which laptops need to fetch recordings (Android 17 and later). Granted
+   * Network access, which laptops need to fetch recordings: the local network permission
+   * (Android 17 and later), and network access at all, which the user can turn off too. Granted
    * where the platform doesn't ask for it.
    */
-  readonly localNetwork: Access;
+  readonly localNetwork: NetworkAccess;
   readonly camera: CameraAccess;
   /** Motion sensors (IMU). */
   readonly motion: Access;
@@ -162,7 +169,8 @@ export interface Card {
   /**
    * A card with a button in place of the cross: "intro" is the web's first-time card (Got it),
    * "download" offers the recording that just stopped (Download), "pair" a laptop's code (Pair),
-   * "localNetwork" asks for local network access (Allow). The pairing cards with a cross:
+   * "localNetwork" asks for network access to pair (Allow, or Open settings once only the app's
+   * settings can allow it). The pairing cards with a cross:
    * "waiting" for the laptop to reach the phone, "hotspot" when it hasn't, "paired" once it has.
    */
   readonly kind?: "intro" | "download" | "pair" | "waiting" | "hotspot" | "paired" | "localNetwork";
@@ -235,6 +243,16 @@ export interface AppState {
   readonly laptops: readonly Laptop[];
   readonly sending: Sending | null;
   readonly codeSeen: CodeSeen | null;
+  /**
+   * Pair, Allow or Open settings tapped without network access: allowing it pairs with this
+   * laptop, within motion.pairing.allowWithin, even once the card has gone.
+   */
+  readonly pendingPair: PendingPair | null;
+}
+
+export interface PendingPair {
+  readonly laptop: LaptopCode;
+  readonly at: number;
 }
 
 export type AppEvent =
@@ -312,6 +330,8 @@ export interface Timing {
   readonly reofferAfter: number;
   /** After Pair, the laptop is waited for this long before the hotspot card. */
   readonly confirmWithin: number;
+  /** After asking for network access to pair, allowing it this long after still pairs. */
+  readonly allowWithin: number;
 }
 
 export const pageOpen = (s: AppState): boolean => s.page?.phase === "open";
@@ -541,7 +561,7 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
         : { ...s, card: null };
 
     case "permissionsChanged": {
-      const next: AppState = localNetworkAllowed(
+      const next: AppState = followAccess(
         { ...s, permissions: { ...s.permissions, ...e.permissions } },
         ctx,
       );
@@ -568,7 +588,7 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
         s.codeSeen?.laptopId === e.laptop.id && ctx.now - s.codeSeen.at < ctx.timing.reofferAfter;
       const next: AppState = { ...s, codeSeen: { laptopId: e.laptop.id, at: ctx.now } };
       // The card offering this code stays while the code is in view.
-      if (s.card?.kind === "pair" && s.card.laptop?.id === e.laptop.id) {
+      if (offerCard(s.card) && s.card?.laptop?.id === e.laptop.id) {
         return { ...next, card: { ...s.card, shownAt: ctx.now } };
       }
       // Pair was tapped: the code stays on the hub until the laptop has reached the phone.
@@ -577,39 +597,24 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       if (again || s.web || s.recording || s.page || s.card?.sticky || paired?.connected) {
         return next;
       }
-      return withCard(next, "warning", pairText(e.laptop.name), ctx.now, false, {
-        kind: "pair",
-        laptop: e.laptop,
-      });
+      return offer(next, e.laptop, ctx.now);
     }
 
     case "pair": {
       const laptop = s.card?.kind === "pair" ? s.card.laptop : undefined;
       if (!laptop) return s;
-      const known = s.laptops.some((l) => l.id === laptop.id);
-      // A new key: paired once the laptop has reached the phone with it.
-      const fresh = { ...laptop, connected: false, lastSeen: null };
-      const laptops = known
-        ? s.laptops.map((l) => (l.id === laptop.id ? fresh : l))
-        : [...s.laptops, fresh];
-      const next = { ...s, laptops };
+      // Without access, nothing is paired until it's allowed: the apps ask the system meanwhile.
       return s.permissions.localNetwork === "granted"
-        ? waitFor(next, laptop, ctx.now)
-        : withCard(next, "warning", TEXT.localNetworkCard, ctx.now, false, {
-            kind: "localNetwork",
-            laptop,
-          });
+        ? startPairing(s, laptop, ctx.now)
+        : askAccess({ ...s, pendingPair: { laptop, at: ctx.now } }, laptop, ctx.now);
     }
 
-    case "allowLocalNetwork":
-      // The mock is granted at once; the apps ask the system and report with permissionsChanged.
-      return localNetworkAllowed(
-        {
-          ...s,
-          permissions: { ...s.permissions, localNetwork: "granted" },
-        },
-        ctx,
-      );
+    case "allowLocalNetwork": {
+      // The apps then ask the system, or open the app's settings, and report the answer with
+      // permissionsChanged; the mock and the scenarios report it granted right away.
+      const laptop = s.card?.kind === "localNetwork" ? s.card.laptop : undefined;
+      return laptop ? { ...s, pendingPair: { laptop, at: ctx.now } } : s;
+    }
 
     case "removeLaptop": {
       if (!s.laptops.some((l) => l.id === e.id)) return s;
@@ -669,6 +674,9 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       if (s.page?.phase === "closing" && ctx.now - s.page.since >= ctx.timing.closeDuration) {
         next = { ...next, page: null };
       }
+      if (s.pendingPair && ctx.now - s.pendingPair.at >= ctx.timing.allowWithin) {
+        next = { ...next, pendingPair: null };
+      }
       const card = s.card;
       if (card?.kind === "waiting") {
         // Still not there: it's probably not on the phone's hotspot.
@@ -691,16 +699,77 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
 const pairingCard = (card: Card | null): boolean =>
   card?.kind === "waiting" || card?.kind === "hotspot";
 
-/** Pair tapped, local network allowed: waiting for the laptop to reach the phone. */
-function waitFor(s: AppState, laptop: { id: string; name: string }, now: number): AppState {
-  return withCard(s, "warning", waitingText(laptop.name), now, false, { kind: "waiting", laptop });
+/** The cards that offer a laptop's code: they stay while it's in view. */
+const offerCard = (card: Card | null): boolean =>
+  card?.kind === "pair" || card?.kind === "localNetwork";
+
+interface LaptopCode {
+  readonly id: string;
+  readonly name: string;
 }
 
-/** Local network access allowed from the card that asked for it: the pairing goes on. */
-function localNetworkAllowed(s: AppState, ctx: Context): AppState {
+/**
+ * Offers a laptop's code: Pair, or, when only the app's settings can allow network access, the
+ * card that says so (behaviour.md, "Laptops").
+ */
+function offer(s: AppState, laptop: LaptopCode, now: number): AppState {
+  // Another laptop's code: what was asked for before doesn't pair any more.
+  const next = s.pendingPair?.laptop.id === laptop.id ? s : { ...s, pendingPair: null };
+  const access = next.permissions.localNetwork;
+  return access === "blocked" || (access === "denied" && next.pendingPair)
+    ? askAccess(next, laptop, now)
+    : withCard(next, "warning", pairText(laptop.name), now, false, { kind: "pair", laptop });
+}
+
+/** Network access is off: the card asks for it, to pair with the laptop. */
+function askAccess(s: AppState, laptop: LaptopCode, now: number): AppState {
+  return withCard(s, "warning", localNetworkText(laptop.name), now, false, {
+    kind: "localNetwork",
+    laptop,
+  });
+}
+
+/**
+ * Pair tapped with network access: the app keeps a new key, and the two are paired once the
+ * laptop has reached the phone with it. Meanwhile, waiting for the laptop.
+ */
+function startPairing(s: AppState, laptop: LaptopCode, now: number): AppState {
+  const known = s.laptops.some((l) => l.id === laptop.id);
+  const fresh = { ...laptop, connected: false, lastSeen: null };
+  const laptops = known
+    ? s.laptops.map((l) => (l.id === laptop.id ? fresh : l))
+    : [...s.laptops, fresh];
+  return withCard(
+    { ...s, laptops, pendingPair: null },
+    "warning",
+    waitingText(laptop.name),
+    now,
+    false,
+    {
+      kind: "waiting",
+      laptop,
+    },
+  );
+}
+
+/**
+ * Network access changed. Allowed after the user asked to pair: pairing, even if the card has
+ * gone meanwhile. Otherwise a card offering a code offers what the access allows now.
+ */
+function followAccess(s: AppState, ctx: Context): AppState {
+  const access = s.permissions.localNetwork;
+  // Checked here too: no time passes for the app while it's away in the system's settings.
+  const pending =
+    s.pendingPair && ctx.now - s.pendingPair.at < ctx.timing.allowWithin ? s.pendingPair : null;
+  if (pending && access === "granted" && !s.recording) {
+    return startPairing(s, pending.laptop, ctx.now);
+  }
+  if (s.pendingPair && !pending) s = { ...s, pendingPair: null };
   const card = s.card;
-  if (card?.kind !== "localNetwork" || s.permissions.localNetwork !== "granted") return s;
-  return card.laptop ? waitFor(s, card.laptop, ctx.now) : { ...s, card: null };
+  const laptop = card?.laptop;
+  if (!card || !laptop || !offerCard(card) || pending?.laptop.id === laptop.id) return s;
+  const wanted = access === "blocked" ? "localNetwork" : "pair";
+  return card.kind === wanted ? s : offer(s, laptop, ctx.now);
 }
 
 function close(s: AppState, ctx: Context): AppState {

@@ -113,10 +113,16 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
             "delete" -> s.page?.selected?.let { dispatch(Event.DeleteRecording(it)) }
             "undo" -> dispatch(Event.UndoDelete)
             "pair" -> dispatch(Event.Pair)
-            "allowLocalNetwork" -> dispatch(Event.AllowLocalNetwork)
+            "allowLocalNetwork" -> allowLocalNetwork()
             "remove" -> s.laptops.getOrNull(arg!!.toInt())?.let { dispatch(Event.RemoveLaptop(it.id)) }
             else -> {} // share, folder: nothing to show in a scenario
         }
+    }
+
+    /** Allow on a network access card: in a scenario, the system allows it at once. */
+    fun allowLocalNetwork() {
+        dispatch(Event.AllowLocalNetwork)
+        dispatch(Event.PermissionsChanged(localNetwork = ch.vamr.core.NetworkAccess.GRANTED))
     }
 
     private companion object {

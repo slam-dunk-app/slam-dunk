@@ -251,10 +251,10 @@ object Text {
     const val STOP_RECORDING = "Stop recording"
     const val PAIR = "Pair"
     const val ALLOW = "Allow"
+    const val OPEN_SETTINGS = "Open settings"
     const val REMOVE = "Remove"
     const val LAPTOPS_GROUP = "Laptops"
-    const val LOCAL_NETWORK_CARD = "Local network not allowed – laptops can't fetch recordings"
-    val localNetworkPin = SettingText("Local network not allowed", "Laptops can't fetch recordings.")
+    val localNetworkPin = SettingText("Network access off", "Laptops can't fetch recordings.")
     val noLaptop = SettingText("No laptop yet", "Point the camera at the code on the hub's page.")
 
     /** The pairing card's text. */
@@ -262,6 +262,7 @@ object Text {
     fun pairedText(laptop: String) = "Paired with $laptop"
     fun waitingText(laptop: String) = "Waiting for $laptop…"
     fun hotspotText(laptop: String) = "Connect $laptop to this phone's hotspot"
+    fun localNetworkText(laptop: String) = "Network access off – needed to pair with $laptop"
 
     /** The notification while a laptop fetches a recording in the background. */
     fun sendingNotification(laptop: String, fraction: Double) = "Sending to $laptop · ${jsRound(fraction * 100)} %"

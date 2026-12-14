@@ -586,9 +586,12 @@ the recordings lose their mark for it. The laptop is told the next time it
 calls (see Laptops, "Unpairing"). With no laptop paired, one row says
 how to pair: "No laptop yet · Point the camera at the code on the hub's page."
 
-Without local network access (see Laptops), the block starts with a pinned
-card, like a problem on the status page but without changing the status dot:
-"**Local network not allowed** · Laptops can't fetch recordings. · _Allow_".
+Without network access (see Laptops) and with a laptop paired, the block
+starts with a pinned card, like a problem on the status page but without
+changing the status dot: "**Network access off** · Laptops can't fetch
+recordings. · _Allow_", or _Open settings_ once only the app's settings can
+allow it. With no laptop paired it isn't shown: nothing needs the access yet,
+and a pairing code in view says so on its own card.
 
 ### Recordings
 
@@ -695,11 +698,15 @@ on the main screen, as a camera app does with any code.
   code was last seen, or when a page opens. It doesn't replace a card that
   waits to be dismissed. Once the card has gone, the same code is offered
   again only after it has been out of view for `motion.pairing.reofferAfter`.
-- **Pair** first asks for local network access, where the platform needs it
-  (Android 17 and later). Then the app keeps the laptop's key, but the two
-  are paired only once the laptop has reached the phone with it, which needs
-  the laptop on the phone's hotspot. That is also when the hub stops showing
-  the code, so both say "paired" at the same moment.
+- Pairing needs network access: the local network permission, where the
+  platform has one (Android 17 and later), and network access at all, which
+  the user can turn off for the app as well. Without it, the laptop can't
+  reach the phone, so nothing is paired until it's allowed (see below).
+- **Pair** first asks the system for access, where it's missing and the
+  system can still ask (its dialog). Then the app keeps the laptop's key, but
+  the two are paired only once the laptop has reached the phone with it, which
+  needs the laptop on the phone's hotspot. That is also when the hub stops
+  showing the code, so both say "paired" at the same moment.
 - Meanwhile the card says "Waiting for charge…", with the laptop badge and the
   cross. It doesn't go by itself, and the code still in view isn't offered
   again. Once the laptop reaches the phone, the card turns into "Paired with
@@ -711,10 +718,20 @@ on the main screen, as a camera app does with any code.
   phone, the two are paired, and if this card is still there it turns into
   "Paired with charge". Settings lists the laptop as "Not connected yet" until
   then. Pairing again with a laptop that shows a new code waits the same way.
-- If local network access is denied, the card says "Local network not allowed
-  – laptops can't fetch recordings" with **Allow**, and the key is kept: after
-  **Allow**, the card turns into "Waiting for charge…". Settings shows the same
-  with its pinned card.
+- If the dialog is refused, the card says "Network access off – needed to
+  pair with charge" with **Allow**, which asks again, and no key is kept yet.
+- If only the app's settings can allow access (the system won't ask any more,
+  or network access as a whole is off), the code's card says so at once,
+  instead of offering **Pair**: "Network access off – needed to pair with
+  charge" with **Open settings**, so leaving the app is no surprise. Like the
+  card offering the code, it stays while the code is in view.
+- Once the user tapped **Pair**, **Allow** or **Open settings**, allowing
+  access pairs at once: back in the app, the card turns into "Waiting for
+  charge…" without another tap, even if the card had gone meanwhile, as long
+  as it's within `motion.pairing.allowWithin` and no other laptop's code was
+  offered since. It pairs with the very code the user tapped on. Back without
+  access, the card stays as it was. Access allowed some other way while the
+  code is offered turns the card back into "Pair with charge?".
 
 **Unpairing** works the same from either side.
 
@@ -822,7 +839,7 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Settings, camera                   | Automatic camera · The widest back camera / Ultra-wide · Main · Telephoto · Front · Front ultra-wide · Front main · Back camera · Front camera / 108° · up to 60 fps / 27° · narrow view / None of the frame rates / Not on this device / The telephoto 3× isn't on this device. Recording with the ultra-wide. / The main camera can't record at any of the frame rates. Recording with the ultra-wide. / A narrow view gives tracking little to hold on to. / Camera · Front camera · the only one / None on this device / The cameras show here once the app may use the camera. |
 | Settings                           | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / Automatic frame rate · Best rate for this camera and the local lights / About N GB per minute / N fps isn't available on this camera. Recording at N fps.                                                                                                                                                                                                                                                                                                                                                 |
 | Recordings                         | N recordings · N GB / Show folder / Share / Folder / Delete / Download / Not downloaded / No recordings yet. / Recording deleted · _Undo_ / On charge / On N laptops / Sending to charge · N %                                                                                                                                                                                                                                                                                                                                                                                      |
-| Laptops                            | Pair with charge? · _Pair_ / Waiting for charge… / Connect charge to this phone's hotspot / Paired with charge / Local network not allowed – laptops can't fetch recordings · _Allow_ / **Local network not allowed** · Laptops can't fetch recordings. · _Allow_ / Laptops / Connected / Sending / Last seen 14:32 / Last seen 10 Nov / Not connected yet / Remove / No laptop yet · Point the camera at the code on the hub's page. / Notification: Sending to charge · N %                                                                                                       |
+| Laptops                            | Pair with charge? · _Pair_ / Waiting for charge… / Connect charge to this phone's hotspot / Paired with charge / Network access off – needed to pair with charge · _Allow_ / _Open settings_ / **Network access off** · Laptops can't fetch recordings. · _Allow_ / Laptops / Connected / Sending / Last seen 14:32 / Last seen 10 Nov / Not connected yet / Remove / No laptop yet · Point the camera at the code on the hub's page. / Notification: Sending to charge · N %                                                                                                       |
 
 Sizes use decimal units (MB, GB), as phones show storage. Times are local and
 24-hour.

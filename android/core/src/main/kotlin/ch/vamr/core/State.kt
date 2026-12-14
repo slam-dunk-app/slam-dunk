@@ -24,6 +24,12 @@ enum class Access { GRANTED, DENIED }
 /** Location also has a system-wide switch, separate from the app's permission. */
 enum class LocationAccess { GRANTED, DENIED, OFF }
 
+/**
+ * Network access, which laptops need to fetch recordings and to pair: DENIED while the system can
+ * still ask (its dialog), BLOCKED once only the app's settings can allow it.
+ */
+enum class NetworkAccess { GRANTED, DENIED, BLOCKED }
+
 enum class Sensor { CAMERA, IMU, GPS }
 
 enum class Level { WARNING, ERROR }
@@ -36,8 +42,11 @@ data class Permissions(
     /** Motion sensors (IMU). Android has no permission for them; kept for the design's sake. */
     val motion: Access = Access.GRANTED,
     val location: LocationAccess = LocationAccess.GRANTED,
-    /** Local network access, which laptops need to fetch recordings (Android 17 and later). */
-    val localNetwork: Access = Access.GRANTED,
+    /**
+     * Network access, which laptops need to fetch recordings: the local network permission
+     * (Android 17 and later), and network access at all, which the user can turn off too.
+     */
+    val localNetwork: NetworkAccess = NetworkAccess.GRANTED,
 )
 
 /** What the user turned on and chose. The camera is always recorded. */
@@ -161,8 +170,9 @@ data class Card(
     val sticky: Boolean,
     /**
      * A card that offers something in place of the cross, or isn't a problem: PAIR offers a
-     * laptop's code, LOCAL_NETWORK asks for access; WAITING for the laptop to reach the phone,
-     * HOTSPOT when it hasn't, PAIRED once it has.
+     * laptop's code, LOCAL_NETWORK asks for network access to pair (Allow, or Open settings once
+     * only the app's settings can allow it); WAITING for the laptop to reach the phone, HOTSPOT
+     * when it hasn't, PAIRED once it has.
      */
     val kind: Kind? = null,
     /** The laptop a pairing card is about. */
@@ -172,6 +182,9 @@ data class Card(
 
     /** Between Pair and the laptop reaching the phone. */
     val pairing: Boolean get() = kind == Kind.WAITING || kind == Kind.HOTSPOT
+
+    /** Offers a laptop's code: stays while it's in view. */
+    val offers: Boolean get() = kind == Kind.PAIR || kind == Kind.LOCAL_NETWORK
 }
 
 data class Page(
@@ -218,7 +231,14 @@ data class AppState(
     val laptops: List<Laptop> = emptyList(),
     val sending: Sending? = null,
     val codeSeen: CodeSeen? = null,
+    /**
+     * Pair, Allow or Open settings tapped without network access: allowing it pairs with this
+     * laptop, within motion.pairing.allowWithin, even once the card has gone.
+     */
+    val pendingPair: PendingPair? = null,
 )
+
+data class PendingPair(val laptop: LaptopCode, val at: Double)
 
 sealed interface Event {
     /** Tap on a drop on the main screen, or on the close button it became. */
@@ -266,7 +286,7 @@ sealed interface Event {
         val camera: CameraAccess? = null,
         val motion: Access? = null,
         val location: LocationAccess? = null,
-        val localNetwork: Access? = null,
+        val localNetwork: NetworkAccess? = null,
     ) : Event
 
     data object StorageFull : Event
@@ -286,10 +306,13 @@ sealed interface Event {
     /** The feed shows a laptop's pairing code (the app looks a few times a second). */
     data class CodeSeen(val laptop: LaptopCode) : Event
 
-    /** Pair on the pairing card. The app asks for local network access first. */
+    /** Pair on the pairing card. The app asks the system for network access first. */
     data object Pair : Event
 
-    /** Allow on the local network card or pinned card. */
+    /**
+     * Allow or Open settings on the network access card or pinned card. The app then asks the
+     * system, or opens its settings, and reports the answer with PermissionsChanged.
+     */
     data object AllowLocalNetwork : Event
 
     /** Remove on a laptop in settings. */
@@ -316,6 +339,8 @@ data class Timing(
     val reofferAfter: Double,
     /** After Pair, the laptop is waited for this long before the hotspot card. */
     val confirmWithin: Double,
+    /** After asking for network access to pair, allowing it this long after still pairs. */
+    val allowWithin: Double,
 )
 
 data class Context(
@@ -542,10 +567,8 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
             s
         } else if (next.recording != null && !next.canRecord()) {
             stopRecording(next, ctx, "Recording stopped: camera lost.")
-        } else if (next.card?.kind == Card.Kind.LOCAL_NETWORK && next.permissions.localNetwork == Access.GRANTED) {
-            localNetworkAllowed(next, ctx)
         } else {
-            next
+            followAccess(next, ctx)
         }
     }
 
@@ -578,7 +601,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         val next = s.copy(codeSeen = CodeSeen(e.laptop.id, ctx.now))
         val card = s.card
         // The card offering this code stays while the code is in view.
-        if (card?.kind == Card.Kind.PAIR && card.laptop?.id == e.laptop.id) {
+        if (card?.offers == true && card.laptop?.id == e.laptop.id) {
             return next.copy(card = card.copy(shownAt = ctx.now))
         }
         // Pair was tapped: the code stays on the hub until the laptop has reached the phone.
@@ -587,7 +610,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         if (again || s.recording != null || s.page != null || s.card?.sticky == true || paired?.connected == true) {
             next
         } else {
-            withCard(next, Level.WARNING, Text.pairText(e.laptop.name), ctx, false, Card.Kind.PAIR, e.laptop)
+            offer(next, e.laptop, ctx)
         }
     }
 
@@ -595,22 +618,19 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         val laptop = s.card?.takeIf { it.kind == Card.Kind.PAIR }?.laptop
         if (laptop == null) {
             s
+        } else if (s.permissions.localNetwork == NetworkAccess.GRANTED) {
+            startPairing(s, laptop, ctx)
         } else {
-            // A new key: paired once the laptop has reached the phone with it.
-            val fresh = Laptop(laptop.id, laptop.name)
-            val known = s.laptops.any { it.id == laptop.id }
-            val laptops = if (known) s.laptops.map { if (it.id == laptop.id) fresh else it } else s.laptops + fresh
-            val next = s.copy(laptops = laptops)
-            if (s.permissions.localNetwork == Access.GRANTED) {
-                waitFor(next, laptop, ctx)
-            } else {
-                withCard(next, Level.WARNING, Text.LOCAL_NETWORK_CARD, ctx, false, Card.Kind.LOCAL_NETWORK, laptop)
-            }
+            // Without access, nothing is paired until it's allowed: the app asks the system meanwhile.
+            askAccess(s.copy(pendingPair = PendingPair(laptop, ctx.now)), laptop, ctx)
         }
     }
 
-    // The mock is granted at once; the app asks the system and reports with PermissionsChanged.
-    Event.AllowLocalNetwork -> localNetworkAllowed(s.copy(permissions = s.permissions.copy(localNetwork = Access.GRANTED)), ctx)
+    // The app then asks the system, or opens its settings; scenarios report it granted right away.
+    Event.AllowLocalNetwork -> {
+        val laptop = s.card?.takeIf { it.kind == Card.Kind.LOCAL_NETWORK }?.laptop
+        if (laptop != null) s.copy(pendingPair = PendingPair(laptop, ctx.now)) else s
+    }
 
     is Event.RemoveLaptop -> if (s.laptops.none { it.id == e.id }) {
         s
@@ -663,6 +683,8 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         if (page?.phase == Page.Phase.CLOSING && ctx.now - page.since >= ctx.timing.closeDuration) {
             next = next.copy(page = null)
         }
+        val pending = s.pendingPair
+        if (pending != null && ctx.now - pending.at >= ctx.timing.allowWithin) next = next.copy(pendingPair = null)
         val card = s.card
         if (card?.kind == Card.Kind.WAITING) {
             // Still not there: it's probably not on the phone's hotspot.
@@ -679,15 +701,51 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
     }
 }
 
-/** Pair tapped, local network allowed: waiting for the laptop to reach the phone. */
-private fun waitFor(s: AppState, laptop: LaptopCode, ctx: Context): AppState =
-    withCard(s, Level.WARNING, Text.waitingText(laptop.name), ctx, false, Card.Kind.WAITING, laptop)
+/**
+ * Offers a laptop's code: Pair, or, when only the app's settings can allow network access, the
+ * card that says so (behaviour.md, "Laptops").
+ */
+private fun offer(s: AppState, laptop: LaptopCode, ctx: Context): AppState {
+    // Another laptop's code: what was asked for before doesn't pair any more.
+    val next = if (s.pendingPair?.laptop?.id == laptop.id) s else s.copy(pendingPair = null)
+    val access = next.permissions.localNetwork
+    return if (access == NetworkAccess.BLOCKED || (access == NetworkAccess.DENIED && next.pendingPair != null)) {
+        askAccess(next, laptop, ctx)
+    } else {
+        withCard(next, Level.WARNING, Text.pairText(laptop.name), ctx, false, Card.Kind.PAIR, laptop)
+    }
+}
 
-/** Local network access allowed from the card that asked for it: the pairing goes on. */
-private fun localNetworkAllowed(s: AppState, ctx: Context): AppState {
+/** Network access is off: the card asks for it, to pair with the laptop. */
+private fun askAccess(s: AppState, laptop: LaptopCode, ctx: Context): AppState =
+    withCard(s, Level.WARNING, Text.localNetworkText(laptop.name), ctx, false, Card.Kind.LOCAL_NETWORK, laptop)
+
+/**
+ * Pair tapped with network access: the app keeps a new key, and the two are paired once the
+ * laptop has reached the phone with it. Meanwhile, waiting for the laptop.
+ */
+private fun startPairing(s: AppState, laptop: LaptopCode, ctx: Context): AppState {
+    val fresh = Laptop(laptop.id, laptop.name)
+    val known = s.laptops.any { it.id == laptop.id }
+    val laptops = if (known) s.laptops.map { if (it.id == laptop.id) fresh else it } else s.laptops + fresh
+    return withCard(s.copy(laptops = laptops, pendingPair = null), Level.WARNING, Text.waitingText(laptop.name), ctx, false, Card.Kind.WAITING, laptop)
+}
+
+/**
+ * Network access changed. Allowed after the user asked to pair: pairing, even if the card has
+ * gone meanwhile. Otherwise a card offering a code offers what the access allows now.
+ */
+private fun followAccess(changed: AppState, ctx: Context): AppState {
+    val access = changed.permissions.localNetwork
+    // Checked here too: no time passes for the app while it's away in the system's settings.
+    val pending = changed.pendingPair?.takeIf { ctx.now - it.at < ctx.timing.allowWithin }
+    val s = if (changed.pendingPair != null && pending == null) changed.copy(pendingPair = null) else changed
+    if (pending != null && access == NetworkAccess.GRANTED && s.recording == null) return startPairing(s, pending.laptop, ctx)
     val card = s.card
-    if (card?.kind != Card.Kind.LOCAL_NETWORK || s.permissions.localNetwork != Access.GRANTED) return s
-    return card.laptop?.let { waitFor(s, it, ctx) } ?: s.copy(card = null)
+    val laptop = card?.laptop
+    if (card == null || laptop == null || !card.offers || pending?.laptop?.id == laptop.id) return s
+    val wanted = if (access == NetworkAccess.BLOCKED) Card.Kind.LOCAL_NETWORK else Card.Kind.PAIR
+    return if (card.kind == wanted) s else offer(s, laptop, ctx)
 }
 
 private fun close(s: AppState, ctx: Context): AppState =

@@ -47,7 +47,7 @@ class Scenarios(text: String) {
         val profile: String? = null,
         /** Paired laptops, oldest pairing first. */
         val laptops: List<LaptopSpec> = emptyList(),
-        val localNetwork: Access = Access.GRANTED,
+        val localNetwork: NetworkAccess = NetworkAccess.GRANTED,
         /** A fixture recording (by index) being sent to a laptop (by index). */
         val sending: SendingSpec? = null,
         /** For each fixture recording (by index), the laptops (by index) that have it. */
@@ -243,7 +243,7 @@ class Scenarios(text: String) {
                 val lo = l.jsonObject
                 LaptopSpec(lo.str("name"), lo["connected"]?.jsonPrimitive?.boolean ?: false, lo.nullableNum("lastSeenMinutesAgo"))
             },
-            localNetwork = enum("localNetwork", Access.entries.toTypedArray()) ?: Access.GRANTED,
+            localNetwork = enum("localNetwork", NetworkAccess.entries.toTypedArray()) ?: NetworkAccess.GRANTED,
             sending = s["sending"]?.jsonObject?.let { SendingSpec(it.num("recording").toInt(), it.num("laptop").toInt(), it.num("fraction")) },
             onLaptops = s["onLaptops"]?.jsonArray.orEmpty().map { list -> list.jsonArray.map { it.jsonPrimitive.int } },
         )

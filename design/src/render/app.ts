@@ -319,7 +319,9 @@ export class App {
         break;
       }
       case "allowLocalNetwork":
+        // The apps ask the system, or open the app's settings; here it's allowed at once.
         this.dispatch({ type: "allowLocalNetwork" });
+        this.dispatch({ type: "permissionsChanged", permissions: { localNetwork: "granted" } });
         break;
       case "remove":
         this.dispatch({ type: "removeLaptop", id: arg });
