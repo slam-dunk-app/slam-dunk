@@ -582,6 +582,55 @@ class StateTest {
         assertEquals(Card.Kind.PAIR, s.card?.kind)
     }
 
+    private val opened = Event.CodeOpened(charge)
+
+    @Test
+    fun `a pairing link offers the code at once, over a page, and longer than a code in view`() {
+        val auto = Tokens.motion.card.autoDismiss
+        val within = Tokens.motion.pairing.openedOfferFor
+        var s = run(state(Scenarios.StateSpec(page = PageId.SETTINGS)), 0 to opened)
+        assertNull(s.page)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+        assertEquals("Pair with charge?", s.card?.text)
+        assertEquals(charge, s.card?.laptop)
+        assertTrue(within > auto)
+        s = run(s, (auto + 100) to Event.Tick)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+        s = run(s, within to Event.Tick)
+        assertNull(s.card)
+    }
+
+    @Test
+    fun `a pairing link keeps a deleted recording's undo window`() {
+        var s = state(spec(page = PageId.RECORDINGS))
+        val id = s.recordings[0].id
+        s = run(s, 0 to Event.DeleteRecording(id), 200 to opened)
+        assertNull(s.page)
+        assertEquals(id, s.deleted?.recording?.id)
+        assertNull(run(s, UNDO to Event.Tick).deleted)
+    }
+
+    @Test
+    fun `a pairing link isn't offered while recording`() {
+        assertNull(run(state(Scenarios.StateSpec(recordingFor = 5.0)), 0 to opened).card)
+    }
+
+    @Test
+    fun `a pairing link says so when only the settings can allow network access`() {
+        val s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.BLOCKED)), 0 to opened)
+        assertEquals(Card.Kind.LOCAL_NETWORK, s.card?.kind)
+        assertEquals(charge, s.card?.laptop)
+        assertTrue(s.card?.opened == true)
+    }
+
+    @Test
+    fun `a pairing link of a connected laptop says it's paired`() {
+        var s = run(state(), 0 to seen, 500 to Event.Pair, reaches(600))
+        s = run(s, 60_000 to opened)
+        assertEquals(Card.Kind.PAIRED, s.card?.kind)
+        assertEquals("Paired with charge", s.card?.text)
+    }
+
     private fun reaches(at: Number) = at to Event.LaptopsChanged(listOf(Laptop("hub1", "charge", connected = true, lastSeen = 1)))
 
     @Test

@@ -16,7 +16,10 @@ import java.security.SecureRandom
 class Pairings(context: Context) {
     data class Laptop(val id: String, val name: String, val key: ByteArray, val pairedAt: Long, val lastSeen: Long?)
 
-    /** A pairing code from the hub's QR code: `vamr://pair?v=1&hub=…&name=…&key=…`. */
+    /**
+     * A pairing code from the hub's QR code, `https://vamr-team.github.io/pair#v=1&hub=…&name=…&key=…`,
+     * or the same as `vamr://pair?v=1&…` (docs/phone-transfer.md).
+     */
     data class Code(val hub: String, val name: String, val key: ByteArray)
 
     private val file = File(context.filesDir, "pairings.json")
@@ -135,10 +138,18 @@ class Pairings(context: Context) {
         /** How long a removed laptop's key is kept to tell it so. */
         const val KEEP_REMOVED_MS = 30L * 24 * 3600 * 1000
 
-        /** The code a QR code holds, or null if it's another kind of code. */
+        /** The pairing link: opens the app where it's installed, its download page where not. */
+        const val LINK = "https://vamr-team.github.io/pair#"
+        private const val SCHEME = "vamr://pair?"
+
+        /** The code a QR code or a link holds, or null if it's another kind of code. */
         fun parse(text: String): Code? {
-            if (!text.startsWith("vamr://pair?")) return null
-            val uri = runCatching { Uri.parse(text) }.getOrNull() ?: return null
+            val fields = when {
+                text.startsWith(LINK) -> text.substring(LINK.length)
+                text.startsWith(SCHEME) -> text.substring(SCHEME.length)
+                else -> return null
+            }
+            val uri = runCatching { Uri.parse(SCHEME + fields) }.getOrNull() ?: return null
             if (uri.getQueryParameter("v") != PROTOCOL.toString()) return null
             val hub = uri.getQueryParameter("hub")?.takeIf { it.matches(Regex("[0-9a-f]{16}")) } ?: return null
             val name = uri.getQueryParameter("name")?.takeIf { it.isNotBlank() }?.take(64) ?: return null

@@ -633,6 +633,49 @@ describe("laptops", () => {
     expect(s.card?.kind).toBe("pair");
   });
 
+  const opened = { type: "codeOpened", laptop: charge } as const;
+
+  it("a pairing link offers the code at once, over a page, and longer than a code in view", () => {
+    const AUTO = T.motion.card.autoDismiss;
+    const FOR = T.motion.pairing.openedOfferFor;
+    let s = run(state({ page: "settings" }), [[0, opened]]);
+    expect(s.page).toBeNull();
+    expect(s.card).toMatchObject({ kind: "pair", text: "Pair with charge?", laptop: charge });
+    expect(FOR).toBeGreaterThan(AUTO);
+    s = run(s, [[AUTO + 100, { type: "tick" }]]);
+    expect(s.card?.kind).toBe("pair");
+    s = run(s, [[FOR, { type: "tick" }]]);
+    expect(s.card).toBeNull();
+  });
+
+  it("a pairing link keeps a deleted recording's undo window", () => {
+    let s = state({ page: "recordings" });
+    const id = s.recordings[0]?.id ?? "";
+    s = run(s, [
+      [0, { type: "deleteRecording", id }],
+      [200, opened],
+    ]);
+    expect(s.page).toBeNull();
+    expect(s.deleted?.recording.id).toBe(id);
+    expect(run(s, [[UNDO, { type: "tick" }]]).deleted).toBeNull();
+  });
+
+  it("a pairing link isn't offered while recording or on the web", () => {
+    expect(run(state({ recordingFor: 5 }), [[0, opened]]).card).toBeNull();
+    expect(run(state({ web: {} }), [[0, opened]]).card).toBeNull();
+  });
+
+  it("a pairing link says so when only the settings can allow network access", () => {
+    const s = run(state({ localNetwork: "blocked" }), [[0, opened]]);
+    expect(s.card).toMatchObject({ kind: "localNetwork", laptop: charge, opened: true });
+  });
+
+  it("a pairing link of a connected laptop says it's paired", () => {
+    let s = run(state(), [[0, seen], [500, { type: "pair" }], reaches(600)]);
+    s = run(s, [[60_000, opened]]);
+    expect(s.card).toMatchObject({ kind: "paired", text: "Paired with charge" });
+  });
+
   const reaches = (at: number, lastSeen = 1): [number, AppEvent] => [
     at,
     { type: "laptopsChanged", laptops: [{ id: "hub1", connected: true, lastSeen }] },
