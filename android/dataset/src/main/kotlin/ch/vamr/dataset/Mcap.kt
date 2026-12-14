@@ -165,7 +165,8 @@ class McapWriter(
         channels[topic]?.let { return it }
         val id = channels.size + 1
         channels[topic] = id
-        // Schema id = channel id: one channel per type.
+        // Schema id = channel id. Topics of the same type (the magnetometer's two) each get their
+        // own copy of the schema, which MCAP allows.
         schemaRecord(chunk, id, topic)
         channelRecord(chunk, id, topic)
         return id

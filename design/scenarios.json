@@ -58,6 +58,8 @@
         "sampleTiming": "sample"
       },
       "gps": { "accuracyM": 4, "intervalS": 1 },
+      "magnetometer": { "rateHz": 100 },
+      "barometer": { "rateHz": 25 },
       "freeBytes": 23000000000,
       "storageKept": true,
       "dataRate": 14000000,
@@ -73,7 +75,9 @@
           "stabilisation": "unknown",
           "readoutMs": null
         },
-        "imu": { "rateHz": 60, "raw": false, "rounded": true }
+        "imu": { "rateHz": 60, "raw": false, "rounded": true },
+        "magnetometer": null,
+        "barometer": null
       },
       "firefox-android": {
         "cameraSet": "web-phone",
@@ -85,6 +89,8 @@
           "readoutMs": null
         },
         "imu": { "rateHz": 10, "raw": false, "sampleTiming": "arrival" },
+        "magnetometer": null,
+        "barometer": null,
         "storageKept": false
       },
       "laptop": {
@@ -98,7 +104,12 @@
         },
         "imu": { "available": false, "rateHz": 0, "onCameraClock": false },
         "gps": { "accuracyM": 40, "intervalS": 1 },
+        "magnetometer": null,
+        "barometer": null,
         "freeBytes": 120000000000
+      },
+      "no-barometer": {
+        "barometer": null
       }
     },
     "cameraSets": {
@@ -517,6 +528,11 @@
       "name": "settings-gps-off",
       "description": "Settings page with GPS off.",
       "state": { "page": "settings", "gps": false }
+    },
+    {
+      "name": "settings-no-barometer",
+      "description": "Settings on a phone without a barometer: its switch isn't shown. The magnetometer is off.",
+      "state": { "page": "settings", "magnetometer": false, "profile": "no-barometer" }
     },
     {
       "name": "settings-laptops",

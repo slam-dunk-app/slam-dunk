@@ -210,21 +210,26 @@ cards.
 1. **Active problems, pinned on top** until they are solved, even after their
    card has gone. Each one is a card with a badge, a title, a detail and its
    one fix, if there is one (Grant access, Retry, Allow, Change).
-2. **One row each for camera, IMU, GPS and storage.** Each row shows only the
-   measured numbers that tell whether the data will be good:
+2. **One row each for camera, IMU, GPS, magnetometer, barometer and
+   storage.** The magnetometer and barometer rows only where the device has
+   them, like their switches. Each row shows only the measured numbers that
+   tell whether the data will be good:
 
-| Row     | Healthy                                           | Detail                                     |
-| ------- | ------------------------------------------------- | ------------------------------------------ |
-| Camera  | check mark and "Healthy" (`color.status.healthy`) | camera, resolution, frame rate as measured |
-| IMU     | same                                              | rate, and that it's on the camera's clock  |
-| GPS     | same                                              | accuracy and how often                     |
-| Storage | "≈ N min left"                                    | free space                                 |
+| Row                     | Healthy                                           | Detail                                     |
+| ----------------------- | ------------------------------------------------- | ------------------------------------------ |
+| Camera                  | check mark and "Healthy" (`color.status.healthy`) | camera, resolution, frame rate as measured |
+| IMU                     | same                                              | rate, and that it's on the camera's clock  |
+| GPS                     | same                                              | accuracy and how often                     |
+| Magnetometer, barometer | same                                              | rate, and that it's on the camera's clock  |
+| Storage                 | "≈ N min left"                                    | free space                                 |
 
 A sensor turned off in settings is greyed out (`opacity.disabledRow`) and
 says "Off", whatever its permission. A missing permission is an amber dot
 and "No access"; for the camera it's red. A device without motion sensors
 says "None", an IMU whose clock can't be matched "Can't sync", both with
-"Camera only" and without a dot: they are limitations.
+"Camera only" and without a dot: they are limitations. Like the IMU, the
+magnetometer and barometer are recorded only on the camera's clock; where
+that fails they say "Can't sync", "Not recorded", also without a dot.
 
 "Healthy" means the sensor works as well as this device allows, whatever its
 capability lines say.
@@ -292,9 +297,12 @@ what no platform can detect (edge enhancement, distortion correction).
 
 ### Settings
 
-The camera, then the frame rate (which depends on the camera), then IMU and
-GPS, each on or off, then the laptops the phone is paired with (see
-Laptops). The camera is always recorded, so it has no on/off
+The camera, then the frame rate (which depends on the camera), then IMU,
+GPS, magnetometer and barometer, each on or off and on by default, then the
+laptops the phone is paired with (see Laptops). The magnetometer and the
+barometer show only where the device has them: many phones have no
+barometer, and browsers offer neither. Neither needs a permission, so
+neither can raise a problem: they're extras the pipeline doesn't rely on. The camera is always recorded, so it has no on/off
 switch. Resolution isn't a setting (yet): one fixed, good default means fewer
 setup assumptions than options would.
 
@@ -839,12 +847,12 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Pinned / card: kept (web)          | **Recordings may be cleared** · The browser may delete them before they're downloaded. · _Allow_ / _Install_ — card: "The browser may clear recordings – keep them"                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Pinned / card: storage full        | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Error cards                        | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved.                                                                                                                                                                                                                                                                                                                                                                                        |
-| Status rows                        | Healthy · No access · In use · Unsupported · None of the frame rates · Missing · None on this device · None · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · No position · No fix yet · ≈ N min left · N GB free                                                                                                                                                                                                                                                                                             |
+| Status rows                        | Healthy · No access · In use · Unsupported · None of the frame rates · Missing · None on this device · None · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · Not recorded · No position · No fix yet · ≈ N min left · N GB free                                                                                                                                                                                                                                                                              |
 | Capabilities                       | Manual exposure · Focus locked · Stabilisation off · Frame timing · Rolling-shutter readout · Raw sensors · Sample timing · Kept until downloaded; values as in Capabilities                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Web cards                          | Browser version: recordings are lower quality than with the Android app. · _Got it_ / Recording saved – download it to keep it · _Download_                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Safari                             | **Safari isn't supported yet** · This version of the app runs in Chrome, Edge and Firefox. · _Copy link_ / **This browser isn't supported yet** · This version of the app doesn't run on iPhone and iPad yet.                                                                                                                                                                                                                                                                                                                                                                       |
 | Settings, camera                   | Automatic camera · The widest back camera / Ultra-wide · Main · Telephoto · Front · Front ultra-wide · Front main · Back camera · Front camera / 108° · up to 60 fps / 27° · narrow view / None of the frame rates / Not on this device / The telephoto 3× isn't on this device. Recording with the ultra-wide. / The main camera can't record at any of the frame rates. Recording with the ultra-wide. / A narrow view gives tracking little to hold on to. / Camera · Front camera · the only one / None on this device / The cameras show here once the app may use the camera. |
-| Settings                           | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / Automatic frame rate · Best rate for this camera and the local lights / About N GB per minute / N fps isn't available on this camera. Recording at N fps.                                                                                                                                                                                                                                                                                                                                                 |
+| Settings                           | IMU · Rotation and acceleration / GPS · Position / Magnetometer · Magnetic field / Barometer · Air pressure / Automatic frame rate · Best rate for this camera and the local lights / About N GB per minute / N fps isn't available on this camera. Recording at N fps.                                                                                                                                                                                                                                                                                                             |
 | Recordings                         | N recordings · N GB / Show folder / Share / Folder / Delete / Download / Not downloaded / No recordings yet. / Recording deleted · _Undo_ / On charge / On N laptops / Sending to charge · N %                                                                                                                                                                                                                                                                                                                                                                                      |
 | Laptops                            | Pair with charge? · _Pair_ / Waiting for charge… / Connect charge to this phone's hotspot / Paired with charge / Network access off – needed to pair with charge · _Allow_ / _Open settings_ / **Network access off** · Laptops can't fetch recordings. · _Allow_ / Laptops / Connected / Sending / Last seen 14:32 / Last seen 10 Nov / Not connected yet / Remove / No laptop yet · Point the camera at the code on the hub's page. / Notification: Sending to charge · N %                                                                                                       |
 

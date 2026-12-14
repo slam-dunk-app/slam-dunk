@@ -17,9 +17,29 @@ class ContentTest {
                 listOf("Camera", "Healthy", "Ultra-wide · 720p · 50 fps"),
                 listOf("IMU", "Healthy", "200 Hz · synced with camera"),
                 listOf("GPS", "Healthy", "±4 m · once a second"),
+                listOf("Magnetometer", "Healthy", "100 Hz · synced with camera"),
+                listOf("Barometer", "Healthy", "25 Hz · synced with camera"),
                 listOf("Storage", "≈ 16 min left", "23.0 GB free"),
             ),
             rows(state()).map { listOf(it.name, it.word, it.detail) },
+        )
+    }
+
+    @Test
+    fun `magnetometer and barometer rows only where the device has them`() {
+        val ids = rows(state(Scenarios.StateSpec(profile = "no-barometer"))).map { it.id }
+        assertTrue(Sensor.MAGNETOMETER in ids)
+        assertTrue(Sensor.BAROMETER !in ids)
+        val off = rows(state(Scenarios.StateSpec(magnetometer = false))).single { it.id == Sensor.MAGNETOMETER }
+        assertEquals(RowState.OFF to "Off", off.state to off.word)
+    }
+
+    @Test
+    fun `magnetometer and barometer aren't recorded off the camera's clock either`() {
+        val s = measured { it.copy(imu = it.imu.copy(onCameraClock = false)) }
+        assertEquals(
+            Row(Sensor.BAROMETER, IconName.BAROMETER, "Barometer", RowState.INFO, "Can't sync", "Not recorded"),
+            rows(s).single { it.id == Sensor.BAROMETER },
         )
     }
 
@@ -86,6 +106,8 @@ class ContentTest {
                     listOf("Sample timing", "YES", "Per sample"),
                 ),
                 Sensor.GPS to emptyList(),
+                Sensor.MAGNETOMETER to emptyList(),
+                Sensor.BAROMETER to emptyList(),
                 null to emptyList(),
             ),
             lines(state()),

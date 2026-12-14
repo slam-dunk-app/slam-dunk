@@ -7,19 +7,25 @@ import ch.vamr.dataset.DatasetWriter
 import ch.vamr.dataset.FrameSample
 import ch.vamr.dataset.GpsSample
 import ch.vamr.dataset.ImuSample
+import ch.vamr.dataset.MagSample
+import ch.vamr.dataset.PressureSample
 import ch.vamr.dataset.RecordingInfo
+import ch.vamr.dataset.Sample
+import ch.vamr.dataset.Topic
 import ch.vamr.slamdunk.capture.CapturedFrame
 import java.io.File
 
 /**
- * One recording in progress: takes frames, IMU samples and GPS fixes from the capture threads and
- * hands them to the dataset writer's thread. Thread-safe.
+ * One recording in progress: takes frames, IMU samples, GPS fixes and magnetometer and barometer
+ * samples from the capture threads and hands them to the dataset writer's thread. Thread-safe.
  */
 class Recorder(
     val dir: File,
     private val info: RecordingInfo,
     val withImu: Boolean,
     val withGps: Boolean,
+    val withMagnetometer: Boolean,
+    val withBarometer: Boolean,
     library: String,
     private val onWriteError: (Throwable) -> Unit,
 ) {
@@ -72,6 +78,35 @@ class Recorder(
         if (withGps) async.offer(s)
     }
 
+    private val magRate = Rate()
+    private val pressureRate = Rate()
+
+    /** A magnetometer or barometer sample. */
+    fun sensor(s: Sample) {
+        when (s) {
+            is MagSample -> if (withMagnetometer && async.offer(s)) magRate.add(s.timeNs)
+            is PressureSample -> if (withBarometer && async.offer(s)) pressureRate.add(s.timeNs)
+            else -> Unit
+        }
+    }
+
+    /** The rate of a stream as recorded. */
+    private class Rate {
+        private var count = 0L
+        private var firstNs = 0L
+        private var lastNs = 0L
+
+        @Synchronized
+        fun add(timeNs: Long) {
+            if (count++ == 0L) firstNs = timeNs
+            lastNs = timeNs
+        }
+
+        /** In Hz, to 0.1; null with too few samples. */
+        @Synchronized
+        fun hz(): Double? = if (count >= 2 && lastNs > firstNs) Math.round((count - 1) * 1e10 / (lastNs - firstNs)) / 10.0 else null
+    }
+
     /**
      * Stops taking frames, waits (briefly) for the IMU to pass the last frame, and finishes the
      * dataset. Blocks: call off the main thread. Returns null if writing failed.
@@ -84,10 +119,14 @@ class Recorder(
         }
         val readout = synchronized(readouts) { readouts.sorted().getOrNull(readouts.size / 2) }
         return async.finish { stats ->
-            val hasImu = withImu && writer.counts().keys.any { it == ch.vamr.dataset.Topic.IMU }
+            val counts = writer.counts()
+            val hasImu = withImu && Topic.IMU in counts
             info.copy(
                 camera = info.camera?.let { c -> c.copy(rollingShutterReadoutS = c.rollingShutterReadoutS ?: readout?.let { Math.round(it * 1e6) / 1e6 }) },
                 imu = if (hasImu) info.imu else null,
+                // As delivered over the recording; without data, no section.
+                magnetometer = info.magnetometer?.takeIf { Topic.MAG in counts }?.let { it.copy(rateHz = magRate.hz() ?: it.rateHz) },
+                barometer = info.barometer?.takeIf { Topic.PRESSURE in counts }?.let { it.copy(rateHz = pressureRate.hz() ?: it.rateHz) },
                 extra = info.extra + extra + mapOf(
                     "dropped" to mapOf(
                         "frames_writer_behind" to async.framesDropped,

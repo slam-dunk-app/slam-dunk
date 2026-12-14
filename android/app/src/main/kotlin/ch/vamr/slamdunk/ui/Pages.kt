@@ -318,8 +318,16 @@ private fun SettingsPage(
     camerasEnabled: () -> Double,
     actions: PageActions,
 ) {
-    // The camera first: the frame rates depend on it.
-    Rows(Setting.entries) { key ->
+    // The camera first: the frame rates depend on it. Magnetometer and barometer only where the
+    // device has them.
+    val shown = Setting.entries.filter {
+        when (it) {
+            Setting.MAGNETOMETER -> s.measurements.magnetometer != null
+            Setting.BAROMETER -> s.measurements.barometer != null
+            else -> true
+        }
+    }
+    Rows(shown) { key ->
         if (key == Setting.AUTO_CAMERA) {
             CameraSettings(s, switchOn(key), cameraThumb(), camerasEnabled(), actions)
         } else if (key == Setting.AUTO_FRAME_RATE) {

@@ -22,8 +22,32 @@ describe("status rows", () => {
       ["Camera", "Healthy", "Ultra-wide · 720p · 50 fps"],
       ["IMU", "Healthy", "200 Hz · synced with camera"],
       ["GPS", "Healthy", "±4 m · once a second"],
+      ["Magnetometer", "Healthy", "100 Hz · synced with camera"],
+      ["Barometer", "Healthy", "25 Hz · synced with camera"],
       ["Storage", "≈ 16 min left", "23.0 GB free"],
     ]);
+  });
+
+  it("show the magnetometer and barometer only where the device has them", () => {
+    const ids = (s: AppState) => rows(s).map((r) => r.id);
+    expect(ids(state({ profile: "no-barometer" }))).not.toContain("barometer");
+    expect(ids(state({ profile: "no-barometer" }))).toContain("magnetometer");
+    expect(rows(state({ magnetometer: false })).find((r) => r.id === "magnetometer")).toMatchObject(
+      { state: "off", word: "Off" },
+    );
+  });
+
+  it("don't record the magnetometer and barometer off the camera's clock either", () => {
+    const s = state();
+    const unsynced = {
+      ...s,
+      measurements: { ...s.measurements, imu: { ...s.measurements.imu, onCameraClock: false } },
+    };
+    expect(rows(unsynced).find((r) => r.id === "barometer")).toMatchObject({
+      state: "info",
+      word: "Can't sync",
+      detail: "Not recorded",
+    });
   });
 
   it("grey out sensors that are off, even without permission", () => {
@@ -179,6 +203,8 @@ describe("capabilities", () => {
         ["Sample timing", "yes", "Per sample"],
       ],
       gps: [],
+      magnetometer: [],
+      barometer: [],
       storage: [],
     });
   });
@@ -197,6 +223,8 @@ describe("capabilities", () => {
         ["Sample timing", "no", "Arrival time"],
       ],
       gps: [],
+      magnetometer: [],
+      barometer: [],
       storage: [["Kept until downloaded", "no", "Browser may clear it"]],
     });
   });

@@ -37,8 +37,10 @@ export type IconName =
   | "delete"
   | "download"
   | "folder"
+  | "barometer"
   | "gps"
   | "imu"
+  | "magnetometer"
   | "laptop"
   | "recordings"
   | "settings"
@@ -64,7 +66,7 @@ export interface Issue {
 export type RowState = "healthy" | "warning" | "error" | "off" | "info";
 
 export interface Row {
-  readonly id: Sensor | "storage";
+  readonly id: Sensor | "magnetometer" | "barometer" | "storage";
   readonly icon: IconName;
   readonly name: string;
   readonly state: RowState;
@@ -351,7 +353,32 @@ export function rows(s: AppState): Row[] {
     detail: `${formatSize(m.freeBytes)} free`,
   };
 
-  return [cameraRow, imu, gps, storage];
+  // Only where the device has them, like their switches.
+  const extra = (id: "magnetometer" | "barometer", name: string): Row | null => {
+    const sensor = m[id];
+    if (sensor === null) return null;
+    if (!on[id]) return off(id, id, name);
+    // Like the IMU, recorded only on the camera's clock.
+    return m.imu.onCameraClock
+      ? {
+          id,
+          icon: id,
+          name,
+          state: "healthy",
+          word: "Healthy",
+          detail: `${sensor.rateHz} Hz · synced with camera`,
+        }
+      : { id, icon: id, name, state: "info", word: "Can't sync", detail: "Not recorded" };
+  };
+
+  return [
+    cameraRow,
+    imu,
+    gps,
+    extra("magnetometer", "Magnetometer"),
+    extra("barometer", "Barometer"),
+    storage,
+  ].filter((r) => r !== null);
 }
 
 /** Has it, hasn't, or the platform can't say. */
@@ -445,7 +472,7 @@ export function capabilities(s: AppState): Record<Row["id"], Capability[]> {
         ),
       ]
     : [];
-  return { camera: cameraLines, imu, gps: [], storage };
+  return { camera: cameraLines, imu, gps: [], magnetometer: [], barometer: [], storage };
 }
 
 const line = (id: string, name: string, has: boolean, yes: string, no: string): Capability => ({
@@ -455,7 +482,7 @@ const line = (id: string, name: string, has: boolean, yes: string, no: string): 
   value: has ? yes : no,
 });
 
-const off = (id: Sensor, icon: IconName, name: string): Row => ({
+const off = (id: Row["id"], icon: IconName, name: string): Row => ({
   id,
   icon,
   name,
@@ -509,8 +536,10 @@ export function unsupportedMessage(
 export const SETTINGS = {
   autoCamera: { name: "Automatic camera", detail: "The widest back camera" },
   camera: { name: "Camera", detail: "" },
-  imu: { name: "IMU", detail: "Gyroscope and accelerometer" },
-  gps: { name: "GPS", detail: "Position, about once a second" },
+  imu: { name: "IMU", detail: "Rotation and acceleration" },
+  gps: { name: "GPS", detail: "Position" },
+  magnetometer: { name: "Magnetometer", detail: "Magnetic field" },
+  barometer: { name: "Barometer", detail: "Air pressure" },
   autoFrameRate: {
     name: "Automatic frame rate",
     detail: "Best rate for this camera and the local lights",

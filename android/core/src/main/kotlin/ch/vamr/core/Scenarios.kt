@@ -2,6 +2,7 @@ package ch.vamr.core
 
 import java.time.OffsetDateTime
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
@@ -24,6 +25,8 @@ class Scenarios(text: String) {
         val location: LocationAccess = LocationAccess.GRANTED,
         val imu: Boolean = true,
         val gps: Boolean = true,
+        val magnetometer: Boolean = true,
+        val barometer: Boolean = true,
         /** Null for the fixture's (or the profile's). */
         val imuOnCameraClock: Boolean? = null,
         /** Seconds the recording has been running, or null for not recording. */
@@ -116,6 +119,8 @@ class Scenarios(text: String) {
             camera = camera(m.obj("camera"), Measurements.Camera()),
             imu = imu(m.obj("imu"), Measurements.Imu()),
             gps = gps(m.obj("gps")),
+            magnetometer = stream(m, "magnetometer", null),
+            barometer = stream(m, "barometer", null),
             freeBytes = m.getValue("freeBytes").jsonPrimitive.long,
             storageKept = m.bool("storageKept"),
             dataRate = m.num("dataRate"),
@@ -177,7 +182,7 @@ class Scenarios(text: String) {
         }
         return AppState(
             permissions = Permissions(spec.camera, spec.motion, spec.location, spec.localNetwork),
-            settings = Settings(spec.imu, spec.gps, spec.frameRate, spec.cameraChoice),
+            settings = Settings(spec.imu, spec.gps, spec.magnetometer, spec.barometer, spec.frameRate, spec.cameraChoice),
             measurements = m,
             recordings = recordings,
             recording = spec.recordingFor?.let {
@@ -207,6 +212,8 @@ class Scenarios(text: String) {
             camera = p["camera"]?.jsonObject?.let { camera(it, m.camera) } ?: m.camera,
             imu = p["imu"]?.jsonObject?.let { imu(it, m.imu) } ?: m.imu,
             gps = p["gps"]?.jsonObject?.let(::gps) ?: m.gps,
+            magnetometer = stream(p, "magnetometer", m.magnetometer),
+            barometer = stream(p, "barometer", m.barometer),
             freeBytes = p["freeBytes"]?.jsonPrimitive?.long ?: m.freeBytes,
             storageKept = p["storageKept"]?.jsonPrimitive?.boolean ?: m.storageKept,
         )
@@ -226,6 +233,8 @@ class Scenarios(text: String) {
             location = enum("location", LocationAccess.entries.toTypedArray()) ?: LocationAccess.GRANTED,
             imu = s["imu"]?.jsonPrimitive?.boolean ?: true,
             gps = s["gps"]?.jsonPrimitive?.boolean ?: true,
+            magnetometer = s["magnetometer"]?.jsonPrimitive?.boolean ?: true,
+            barometer = s["barometer"]?.jsonPrimitive?.boolean ?: true,
             imuOnCameraClock = s["imuOnCameraClock"]?.jsonPrimitive?.boolean,
             recordingFor = s["recordingFor"]?.jsonPrimitive?.double,
             page = enum("page", PageId.entries.toTypedArray()),
@@ -327,6 +336,13 @@ class Scenarios(text: String) {
             rounded = o["rounded"]?.jsonPrimitive?.boolean ?: base.rounded,
             sampleTiming = o.timing("sampleTiming") ?: base.sampleTiming,
         )
+
+        /** `{ "rateHz": N }`, or null for a device without the sensor; [base] if absent. */
+        private fun stream(o: JsonObject, key: String, base: Measurements.Stream?): Measurements.Stream? = when (val v = o[key]) {
+            null -> base
+            is JsonNull -> null
+            else -> Measurements.Stream(v.jsonObject.getValue("rateHz").jsonPrimitive.int)
+        }
 
         private fun gps(o: JsonObject) = Measurements.Gps(o.nullableNum("accuracyM"), o.num("intervalS").toInt())
 

@@ -69,12 +69,32 @@ enum class Topic(
         uint8 position_covariance_type
         """.trimIndent() + "\n" + Schemas.HEADER + Schemas.TIME + Schemas.NAV_SAT_STATUS,
     ),
+    MAG("/imu/mag", MAGNETIC_FIELD_TYPE, MAGNETIC_FIELD_HASH, MAGNETIC_FIELD_SCHEMA),
+    MAG_BIAS("/imu/mag_bias", MAGNETIC_FIELD_TYPE, MAGNETIC_FIELD_HASH, MAGNETIC_FIELD_SCHEMA),
+    PRESSURE(
+        "/baro/pressure",
+        "sensor_msgs/msg/FluidPressure",
+        "RIHS01_22dfb2b145a0bd5a31a1ac3882a1b32148b51d9b2f3bab250290d66f3595bc32",
+        """
+        std_msgs/Header header
+        float64 fluid_pressure
+        float64 variance
+        """.trimIndent() + "\n" + Schemas.HEADER + Schemas.TIME,
+    ),
     ;
 
     companion object {
         fun byTopic(topic: String): Topic? = entries.firstOrNull { it.topic == topic }
     }
 }
+
+private const val MAGNETIC_FIELD_TYPE = "sensor_msgs/msg/MagneticField"
+private const val MAGNETIC_FIELD_HASH = "RIHS01_e80f32f56a20486c9923008fc1a1db07bbb273cbbf6a5b3bfa00835ee00e4dff"
+private val MAGNETIC_FIELD_SCHEMA = """
+    std_msgs/Header header
+    geometry_msgs/Vector3 magnetic_field
+    float64[9] magnetic_field_covariance
+""".trimIndent() + "\n" + Schemas.HEADER + Schemas.TIME + Schemas.VECTOR3
 
 /** Definitions of the nested types, in the layout rosbag2 uses (and `rosbags`, which we match). */
 private object Schemas {
@@ -92,6 +112,7 @@ private object Schemas {
 const val CAMERA_FRAME = "camera"
 const val IMU_FRAME = "imu"
 const val GPS_FRAME = "gps"
+const val BAROMETER_FRAME = "barometer"
 
 /**
  * Writes one message in CDR (little-endian, with the 4-byte encapsulation header) straight into

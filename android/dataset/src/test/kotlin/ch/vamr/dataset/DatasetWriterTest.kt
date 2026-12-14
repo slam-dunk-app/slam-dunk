@@ -52,6 +52,12 @@ class DatasetWriterTest {
         val channels = r["statistics"]!!.jsonObject["channels"]!!.jsonObject
         assertEquals(s.frames.size, channels["/camera/image_raw"]!!.jsonPrimitive.int)
         assertEquals(s.gps.size, channels["/gps/fix"]!!.jsonPrimitive.int)
+        assertEquals(s.mag.size, channels["/imu/mag"]!!.jsonPrimitive.int)
+        assertEquals(s.mag.size, channels["/imu/mag_bias"]!!.jsonPrimitive.int)
+        assertEquals(s.pressure.size, channels["/baro/pressure"]!!.jsonPrimitive.int)
+        val info = r["info"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertTrue(info.any { "median |B| 47.4 uT" in it }, info.toString())
+        assertTrue(info.any { "median 965.0 hPa" in it }, info.toString())
 
         val image = r["first_image"]!!.jsonObject
         assertEquals(s.width, image["width"]!!.jsonPrimitive.int)
@@ -198,6 +204,7 @@ class DatasetWriterTest {
         val yaml = File(tmp, "rec/recording.yaml").readText()
         assertTrue("T_imu_camera:\n    - [0.0, -1.0, 0.0, 0.01]" in yaml, yaml)
         assertTrue("values: [0.0137, -0.0239, 0.00003, 0.00067, 0.0107]" in yaml, yaml)
+        assertTrue("magnetometer:\n  rate_hz: 50.0\n  bias_corrected: false\nbarometer:\n  rate_hz: 25.0" in yaml, yaml)
         val (out, code) = Reference.python(
             "import sys; from vamr_dataset.recording import load_recording; d = load_recording(sys.argv[1]); print(d['extra']['app']['note'], d['camera']['id'])",
             File(tmp, "rec/recording.yaml").path,

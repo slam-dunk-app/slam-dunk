@@ -26,7 +26,7 @@ describe("status page", () => {
       "Camera in use",
       "Motion sensors not allowed",
     ]);
-    expect(el.querySelectorAll(".row")).toHaveLength(4);
+    expect(el.querySelectorAll(".row")).toHaveLength(6);
   });
 
   it("greys out what's off", () => {
@@ -81,20 +81,39 @@ describe("status page, frame rate", () => {
 
 describe("settings page", () => {
   it("has one labelled switch per setting", () => {
-    const el = render("settings", { gps: false });
+    const el = render("settings", { gps: false, magnetometer: false });
     const switches = [...el.querySelectorAll<HTMLElement>('[role="switch"]')];
     expect(switches.map((s) => s.getAttribute("aria-checked"))).toEqual([
       "true",
       "true",
       "true",
       "false",
+      "false",
+      "true",
     ]);
-    const labels = switches.map(
+    // The camera first: the frame rates depend on it.
+    expect(switchLabels(el)).toEqual([
+      "Automatic camera",
+      "Automatic frame rate",
+      "IMU",
+      "GPS",
+      "Magnetometer",
+      "Barometer",
+    ]);
+  });
+
+  it("shows no switch for a sensor the device doesn't have", () => {
+    const el = render("settings", { profile: "no-barometer" });
+    expect(switchLabels(el)).not.toContain("Barometer");
+    expect(switchLabels(el)).toContain("Magnetometer");
+    const web = render("settings", { web: {}, profile: "chrome-android" });
+    expect(switchLabels(web)).toEqual(["Automatic camera", "Automatic frame rate", "IMU", "GPS"]);
+  });
+
+  const switchLabels = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLElement>('[role="switch"]')].map(
       (s) => el.querySelector(`#${s.getAttribute("aria-labelledby") ?? ""} b`)?.textContent,
     );
-    // The camera first: the frame rates depend on it.
-    expect(labels).toEqual(["Automatic camera", "Automatic frame rate", "IMU", "GPS"]);
-  });
 
   const group = (el: HTMLElement, key: "camera" | "frameRate") =>
     el.querySelector<HTMLElement>(`[data-segmented="${key}"]`);
