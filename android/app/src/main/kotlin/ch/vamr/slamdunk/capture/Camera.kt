@@ -141,6 +141,13 @@ class Camera(
     var stabilisation = Measurements.Stabilisation.UNKNOWN
         private set
 
+    /**
+     * Exposes for the bright parts of the image rather than its mean: while the main screen looks
+     * for pairing codes, a code on a laptop screen in a dim room would otherwise burn out.
+     */
+    @Volatile
+    var protectHighlights = false
+
     /** The app sets exposure time and ISO itself. */
     val manualExposure: Boolean
         get() = exposure.manual != null
@@ -340,7 +347,7 @@ class Camera(
                 src.get(buffer, row * width, width)
             }
             // The new exposure takes effect a few frames later; adjust every third frame.
-            if (framesSeen % 3 == 0 && exposure.observeFrame(buffer, width, height)) repeat()
+            if (framesSeen % 3 == 0 && exposure.observeFrame(buffer, width, height, protectHighlights)) repeat()
             val result = results[t]
             if (result != null) deliver(t, buffer, result) else pending[t] = PendingImage(t, buffer)
             while (pending.size > 4) pending.remove(pending.keys.first())?.let { pool.offer(it.data) }
@@ -469,7 +476,8 @@ class Camera(
  * a blurred one. 10 ms is also a whole number of flicker periods of 50 Hz lighting.
  *
  * It steers the mean brightness of the image towards [TARGET], smoothly so that consecutive frames
- * look alike. Phones without manual sensor control keep their own auto-exposure.
+ * look alike. With highlights protected, it also keeps bright areas (a screen) from clipping.
+ * Phones without manual sensor control keep their own auto-exposure.
  */
 class Exposure(characteristics: CameraCharacteristics) {
     class Manual(val exposureNs: Long, val iso: Int)
@@ -497,17 +505,22 @@ class Exposure(characteristics: CameraCharacteristics) {
     }
 
     /** With our auto-exposure on: adjust to the frame's brightness. Returns true on change. */
-    fun observeFrame(y: ByteArray, width: Int, height: Int): Boolean {
+    fun observeFrame(y: ByteArray, width: Int, height: Int, protectHighlights: Boolean = false): Boolean {
         val current = manual ?: return false
         var sum = 0L
         var n = 0
+        var clipped = 0
+        var bright = 0
         // Every 8th pixel of every 8th row: plenty for a mean.
         var row = 0
         while (row < height) {
             var i = row * width
             val end = i + width
             while (i < end) {
-                sum += y[i].toInt() and 0xff
+                val v = y[i].toInt() and 0xff
+                sum += v
+                if (v >= CLIPPED) clipped++
+                if (v >= BRIGHT) bright++
                 n++
                 i += 8
             }
@@ -515,7 +528,15 @@ class Exposure(characteristics: CameraCharacteristics) {
         }
         val mean = (sum.toDouble() / n).coerceAtLeast(1.0)
         // Gray levels are roughly gamma 2.2 of light; move a third of the way per adjustment.
-        val error = ln(TARGET / mean) * 2.2
+        var error = ln(TARGET / mean) * 2.2
+        if (protectHighlights) {
+            // Clipped areas: darker, whatever the mean. Areas close to clipping: no brighter.
+            if (clipped > n * HIGHLIGHT_AREA) {
+                error = minOf(error, -0.5)
+            } else if (bright > n * HIGHLIGHT_AREA) {
+                error = minOf(error, 0.0)
+            }
+        }
         if (kotlin.math.abs(error) < 0.08) return false
         // Far off (e.g. just started): bigger steps.
         product *= exp(error.coerceIn(-2.0, 2.0) / if (kotlin.math.abs(error) > 0.7) 1.5 else 3.0)
@@ -540,6 +561,13 @@ class Exposure(characteristics: CameraCharacteristics) {
     companion object {
         const val MAX_EXPOSURE_NS = 10_000_000L
         const val TARGET = 110.0
+
+        /** Gray levels that count as clipped, and as close to it, when protecting highlights. */
+        private const val CLIPPED = 245
+        private const val BRIGHT = 215
+
+        /** The share of the image that has to be that bright to matter (a small specular glint doesn't). */
+        private const val HIGHLIGHT_AREA = 0.002
 
         private var lastProduct = 10_000_000.0 * 400
     }

@@ -1,6 +1,9 @@
 import { api } from "./api";
 import { readRun } from "./data/mcap";
-import { startLibrary } from "./library";
+import { fullTitle, startLibrary } from "./library";
+import { icon, type IconName } from "./ui";
+import mark from "../../../design/app-icon/mark-dark.svg";
+import favicon from "../../../design/app-icon/favicon.svg";
 import { LandmarkMap, Run, type Status } from "./data/run";
 import { CameraView } from "./view/cameraView";
 import { Images } from "./view/images";
@@ -45,14 +48,12 @@ async function openRun(id: string): Promise<void> {
     location.search = `?run=${encodeURIComponent(id)}`;
     return;
   }
-  $("start").hidden = false;
-  $("drop").hidden = true;
-  $("run-list").hidden = true;
+  $("opening").hidden = false;
   try {
-    const info = await api.get(id);
-    document.title = `${info.name} · SLAM Dunk Hub`;
-    document.querySelector(".start h1")!.textContent = info.name;
-    document.querySelector<HTMLElement>(".start .lead")!.hidden = true;
+    const info = await api.recording((await api.run(id)).recording_id);
+    const name = fullTitle(info);
+    document.title = `${name} · SLAM Dunk Hub`;
+    $("opening-name").textContent = name;
     progress("Downloading…", 0);
     const res = await fetch(api.viewerUrl(id));
     if (!res.ok || !res.body) throw new Error(`The hub answered ${res.status}.`);
@@ -70,7 +71,7 @@ async function openRun(id: string): Promise<void> {
     progress("Reading…", 0);
     const run = new Run(await readRun(new Blob(chunks as BlobPart[]), (f) => progress("Reading…", f)));
     if (!run.poses.length) throw new Error("It has no poses (/slam/pose): the backend never initialized.");
-    startViewer(run, info.name);
+    startViewer(run, name, info.id);
   } catch (e) {
     showError(e);
   }
@@ -86,8 +87,8 @@ function fmtTime(t: number): string {
   return `${m}:${s.toFixed(1).padStart(4, "0")}`;
 }
 
-function startViewer(run: Run, name: string): void {
-  $("start").hidden = true;
+function startViewer(run: Run, name: string, recordingId: string): void {
+  $("opening").hidden = true;
   $("app").hidden = false;
 
   const info = run.info;
@@ -115,7 +116,31 @@ function startViewer(run: Run, name: string): void {
   sceneFrame.append(scene.el, viewControls(scene));
   const cameraFrame = document.createElement("div");
   cameraFrame.className = "view-frame";
-  cameraFrame.append(camera.el, cameraControls(camera));
+  // Upright, as the phone was held, unless turned by hand for this recording before.
+  const turnsKey = `vamr-hub:turns:${recordingId}`;
+  const setTurns = (turns: number, remember: boolean) => {
+    camera.setTurns(turns);
+    $("stage").classList.toggle("portrait", turns % 2 === 1);
+    if (remember) {
+      try {
+        localStorage.setItem(turnsKey, String(turns % 4));
+      } catch {
+        // Not remembered (private window, say): fine.
+      }
+    }
+  };
+  let turns = run.uprightTurns();
+  try {
+    const saved = localStorage.getItem(turnsKey);
+    if (saved !== null && /^[0-3]$/.test(saved)) turns = Number(saved);
+  } catch {
+    // As worked out.
+  }
+  const rotate = () => {
+    turns = (turns + 1) % 4;
+    setTurns(turns, true);
+  };
+  cameraFrame.append(camera.el, cameraControls(camera, rotate));
 
   camera.onHover = (id) => scene.setHighlight(id);
 
@@ -124,13 +149,15 @@ function startViewer(run: Run, name: string): void {
   swap.className = "swap icon-button";
   swap.title = "Swap views";
   swap.innerHTML = `<svg viewBox="0 0 24 24"><path d="M4 9h13l-3-3M20 15H7l3 3"/></svg>`;
-  let layout: Layout = (["map", "split", "camera"] as const).find((l) => l === params.get("layout")) ?? "map";
+  let layout: Layout = (["map", "split", "camera"] as const).find((l) => l === params.get("layout")) ?? "split";
   const setLayout = (l: Layout) => {
     layout = l;
     const [main, pip] = l === "map" ? [sceneFrame, cameraFrame] : [cameraFrame, sceneFrame];
     $("slot-main").replaceChildren(main);
     $("slot-pip").replaceChildren(pip, swap);
-    $("stage").className = `stage layout-${l}`;
+    const stage = $("stage");
+    stage.classList.remove("layout-map", "layout-split", "layout-camera");
+    stage.classList.add(`layout-${l}`);
     for (const b of $("layouts").querySelectorAll("button")) b.classList.toggle("on", b.dataset.layout === l);
     const u = new URL(location.href);
     u.searchParams.set("layout", l);
@@ -139,6 +166,7 @@ function startViewer(run: Run, name: string): void {
   swap.onclick = () => setLayout(layout === "map" ? "camera" : layout === "camera" ? "map" : "split");
   for (const b of $("layouts").querySelectorAll("button")) b.onclick = () => setLayout(b.dataset.layout as Layout);
   setLayout(layout);
+  setTurns(turns, false);
 
   // Playback.
   let t = 0;
@@ -180,6 +208,7 @@ function startViewer(run: Run, name: string): void {
     else if (k === "f") $("vc-follow").click();
     else if (k === "t") $("vc-top").click();
     else if (k === "r") $("vc-fit").click();
+    else if (k === "o") rotate();
     else return;
     e.preventDefault();
   });
@@ -278,14 +307,34 @@ function viewControls(scene: SceneView): HTMLElement {
   return bar;
 }
 
-function cameraControls(camera: CameraView): HTMLElement {
+/** A control shown as an icon; its label stays for screen readers, its title as the tooltip. */
+function iconOnly(b: HTMLButtonElement, name: IconName): HTMLButtonElement {
+  b.setAttribute("aria-label", b.textContent ?? "");
+  b.replaceChildren(icon(name));
+  b.classList.add("icon-only");
+  return b;
+}
+
+function cameraControls(camera: CameraView, rotate: () => void): HTMLElement {
   const bar = document.createElement("div");
   bar.className = "view-controls";
-  bar.append(toggle("vc-tracks", "Tracks", "Where each feature was in the last frames", camera.showTracks, (on) => camera.setShowTracks(on)));
+  bar.append(
+    iconOnly(action("vc-rotate", "Rotate", "Turn the picture a quarter turn (O)", rotate), "rotate"),
+    iconOnly(
+      toggle("vc-tracks", "Tracks", "Tracks: where each feature was in the last frames", camera.showTracks, (on) => camera.setShowTracks(on)),
+      "tracks",
+    ),
+  );
   return bar;
 }
 
 // ---------------------------------------------------------------- boot
+
+// The app's mark (design/app-icon) as the tab's icon and in the top bar.
+document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = favicon;
+for (const id of ["brand-mark", "empty-mark"]) $<HTMLImageElement>(id).src = mark;
+$("import-icon").replaceWith(icon("import"));
+$("drop-icon").replaceWith(icon("import", "icon drop-icon"));
 
 const runParam = params.get("run");
 if (runParam) openRun(runParam);

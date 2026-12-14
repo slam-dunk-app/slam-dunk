@@ -39,7 +39,8 @@ services:
     init: true
     stop_grace_period: 20s
     ports:
-      # Only reachable from this computer.
+      # Only reachable from this computer. Phones don't connect here: the hub
+      # connects to them (hub/vamr_hub/phones.py).
       - "127.0.0.1:${VAMR_HUB_PORT:-8080}:8080"
     volumes:
       - "${VAMR_HUB_LIBRARY:-../library}:/library"
@@ -52,5 +53,6 @@ services:
       - VAMR_HUB_LIBRARY=/library
       - VAMR_HUB_APP=/opt/vamr/hub/app
       - VAMR_HUB_RATE=${VAMR_HUB_RATE:-1.0}
+      - VAMR_HUB_NAME=${VAMR_HUB_NAME:-}
     working_dir: /opt/vamr/hub
     command: ["python3", "-m", "vamr_hub"]

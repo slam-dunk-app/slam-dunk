@@ -7,6 +7,7 @@
 
 import type {
   Access,
+  NetworkAccess,
   AppState,
   CameraAccess,
   LocationAccess,
@@ -55,6 +56,25 @@ export interface StateSpec {
   readonly profile?: string;
   /** The web version (absent: a native app). */
   readonly web?: WebSpec;
+  /** Paired laptops (native apps), oldest pairing first. */
+  readonly laptops?: readonly LaptopSpec[];
+  /** Network access (default granted). */
+  readonly localNetwork?: NetworkAccess;
+  /** A fixture recording (by index) being sent to a laptop (by index). */
+  readonly sending?: {
+    readonly recording: number;
+    readonly laptop: number;
+    readonly fraction: number;
+  };
+  /** For each fixture recording (by index), the laptops (by index) that have it. */
+  readonly onLaptops?: readonly (readonly number[])[];
+}
+
+export interface LaptopSpec {
+  readonly name: string;
+  readonly connected?: boolean;
+  /** When it was last seen, in minutes before the scenarios' `now`; omitted: never. */
+  readonly lastSeenMinutesAgo?: number;
 }
 
 export interface WebSpec {
@@ -94,7 +114,10 @@ export type TapTarget =
   | `toggle:${"autoCamera" | "autoFrameRate" | "imu" | "gps"}`
   | `camera:${string}`
   | `fps:${FrameRate}`
-  | `select:${number}`;
+  | `select:${number}`
+  | "pair"
+  | "allowLocalNetwork"
+  | `remove:${number}`;
 
 export type Action =
   | { readonly at: number; readonly event: "tap"; readonly target: TapTarget }
@@ -103,7 +126,11 @@ export type Action =
   | { readonly at: number; readonly event: "storageFull" }
   | { readonly at: number; readonly event: "frameRates"; readonly set: readonly FrameRate[] }
   /** The device's cameras become a set of `fixtures.cameraSets` (a backup from another phone). */
-  | { readonly at: number; readonly event: "cameras"; readonly set: string };
+  | { readonly at: number; readonly event: "cameras"; readonly set: string }
+  /** The feed shows a laptop's pairing code. */
+  | { readonly at: number; readonly event: "code"; readonly laptop: string }
+  /** A laptop (by name) reaches the phone: it is connected. */
+  | { readonly at: number; readonly event: "connect"; readonly laptop: string };
 
 export interface Still {
   readonly name: string;
@@ -198,7 +225,15 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
           sizeBytes: Math.round(r.durationS * m.dataRate),
           thumbnail: r.thumbnail,
           ...(web ? { downloaded: i >= (web.notDownloaded ?? 0) } : {}),
+          ...(spec.onLaptops?.[i] ? { onLaptops: spec.onLaptops[i].map(laptopId) } : {}),
         }));
+  const laptops = (spec.laptops ?? []).map((l, i) => ({
+    id: laptopId(i),
+    name: l.name,
+    connected: l.connected ?? false,
+    lastSeen: l.lastSeenMinutesAgo === undefined ? null : wall - l.lastSeenMinutesAgo * 60_000,
+  }));
+  const sendingRecording = spec.sending ? recordings[spec.sending.recording] : undefined;
   const selected = spec.selected === undefined ? null : (recordings[spec.selected]?.id ?? null);
   return started(
     {
@@ -206,6 +241,7 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
         camera: spec.camera ?? "granted",
         motion: spec.motion ?? "granted",
         location: spec.location ?? "granted",
+        localNetwork: spec.localNetwork ?? "granted",
       },
       settings: {
         camera: cameraChoice,
@@ -236,9 +272,28 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
             unsupported: web.unsupported ?? null,
           }
         : null,
+      laptops,
+      sending:
+        spec.sending && sendingRecording
+          ? {
+              recordingId: sendingRecording.id,
+              laptopId: laptopId(spec.sending.laptop),
+              fraction: spec.sending.fraction,
+            }
+          : null,
+      codeSeen: null,
+      pendingPair: null,
     },
     now,
   );
+}
+
+/** The id of a scenario's laptop: its pairing code's hub id would be random. */
+export const laptopId = (index: number): string => `laptop${index}`;
+
+/** The laptop a "code" action shows: a paired one by name keeps its id. */
+export function codeLaptop(state: AppState, name: string): { id: string; name: string } {
+  return state.laptops.find((l) => l.name === name) ?? { id: `code-${name}`, name };
 }
 
 function withProfile(base: Measurements, s: Scenarios, name: string | undefined): Measurements {
@@ -322,4 +377,4 @@ export function validateScenarios(s: Scenarios): Scenarios {
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|imu|gps)|camera:[\w/.-]+|fps:(10|25|30|50|60)|select:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|imu|gps)|camera:[\w/.-]+|fps:(10|25|30|50|60)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;

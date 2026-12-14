@@ -6,7 +6,16 @@ import { describe, expect, it } from "vitest";
 import { T } from "../tokens/index.ts";
 import { overall } from "./content.ts";
 import { cameraSet } from "../scenarios/index.ts";
-import { camera, canRecord, forgotten, frameRate, handlesBack, pageOpen, update } from "./state.ts";
+import {
+  type AppEvent,
+  camera,
+  canRecord,
+  forgotten,
+  frameRate,
+  handlesBack,
+  pageOpen,
+  update,
+} from "./state.ts";
 import { context, run, scenarios, state } from "./test-support.ts";
 
 const CLOSE = T.motion.pageClose;
@@ -582,5 +591,265 @@ describe("camera", () => {
     const s = state({ cameraSet: "single", cameraChoice: { id: "0", name: "Telephoto 3×" } });
     expect(camera(s)?.id).toBe("0");
     expect(overall(s)).toBe("warning");
+  });
+});
+
+describe("laptops", () => {
+  const REOFFER = T.motion.pairing.reofferAfter;
+  const charge = { id: "hub1", name: "charge" };
+  const seen = { type: "codeSeen", laptop: charge } as const;
+
+  it("a pairing code in the feed offers to pair, without turning the status dot", () => {
+    const s = run(state(), [[0, seen]]);
+    expect(s.card).toMatchObject({ kind: "pair", text: "Pair with charge?", laptop: charge });
+    expect(overall(s)).toBe("ok");
+  });
+
+  it("isn't offered while recording, with a page open, or on the web", () => {
+    expect(run(state({ recordingFor: 5 }), [[0, seen]]).card).toBeNull();
+    expect(run(state({ page: "settings" }), [[0, seen]]).card).toBeNull();
+    expect(run(state({ web: {} }), [[0, seen]]).card).toBeNull();
+  });
+
+  it("the card stays while its code is in view, and goes once it isn't", () => {
+    const AUTO = T.motion.card.autoDismiss;
+    const inView = Array.from({ length: 12 }, (_, i) => [i * 500, seen] as [number, AppEvent]);
+    let s = run(state(), inView);
+    expect(5500).toBeGreaterThan(AUTO);
+    expect(s.card?.kind).toBe("pair");
+    s = run(s, [[5500 + AUTO, { type: "tick" }]]);
+    expect(s.card).toBeNull();
+  });
+
+  it("a code that stays in view is offered once; again after it was gone a while", () => {
+    let s = run(state(), [[0, seen]]);
+    s = run(s, [[100, { type: "dismissCard" }]]);
+    s = run(s, [
+      [300, seen],
+      [600, seen],
+    ]);
+    expect(s.card).toBeNull();
+    s = run(s, [[600 + REOFFER, seen]]);
+    expect(s.card?.kind).toBe("pair");
+  });
+
+  const reaches = (at: number, lastSeen = 1): [number, AppEvent] => [
+    at,
+    { type: "laptopsChanged", laptops: [{ id: "hub1", connected: true, lastSeen }] },
+  ];
+
+  it("Pair waits for the laptop; paired once it reaches the phone", () => {
+    let s = run(state(), [
+      [0, seen],
+      [500, { type: "pair" }],
+    ]);
+    expect(s.laptops).toEqual([{ ...charge, connected: false, lastSeen: null }]);
+    expect(s.card).toMatchObject({ kind: "waiting", text: "Waiting for charge…", laptop: charge });
+    // The code still in view isn't offered again, and the card doesn't go by itself.
+    s = run(s, [
+      [1000, seen],
+      [500 + T.motion.card.autoDismiss + 100, seen],
+    ]);
+    expect(s.card?.kind).toBe("waiting");
+    s = run(s, [reaches(6000)]);
+    expect(s.card).toMatchObject({ kind: "paired", text: "Paired with charge" });
+    expect(overall(s)).toBe("ok");
+  });
+
+  it("a laptop that doesn't reach the phone: connect it to the hotspot; paired when it does", () => {
+    const WITHIN = T.motion.pairing.confirmWithin;
+    let s = run(state(), [
+      [0, seen],
+      [500, { type: "pair" }],
+      [500 + WITHIN, { type: "tick" }],
+    ]);
+    expect(s.card).toMatchObject({
+      kind: "hotspot",
+      text: "Connect charge to this phone's hotspot",
+      sticky: true,
+    });
+    expect(s.laptops).toHaveLength(1);
+    s = run(s, [[600 + 3 * WITHIN, { type: "tick" }]]);
+    expect(s.card?.kind).toBe("hotspot");
+    s = run(s, [reaches(700 + 3 * WITHIN)]);
+    expect(s.card?.kind).toBe("paired");
+  });
+
+  it("a connected laptop's code isn't offered again", () => {
+    let s = run(state(), [[0, seen], [500, { type: "pair" }], reaches(600)]);
+    s = run(s, [
+      [600 + 2 * REOFFER, { type: "dismissCard" }],
+      [700 + 3 * REOFFER, seen],
+    ]);
+    expect(s.card).toBeNull();
+  });
+
+  it("a paired laptop that isn't connected can be paired again (it shows a new code)", () => {
+    const s = run(state({ laptops: [{ name: "charge" }] }), [
+      [0, { type: "codeSeen", laptop: { id: "laptop0", name: "charge" } }],
+      [500, { type: "pair" }],
+    ]);
+    expect(s.laptops).toHaveLength(1);
+    // A new key: not seen with it yet.
+    expect(s.laptops[0]?.lastSeen).toBeNull();
+    expect(s.card?.kind).toBe("waiting");
+  });
+
+  const allowed = {
+    type: "permissionsChanged",
+    permissions: { localNetwork: "granted" },
+  } as const;
+
+  it("without network access, Pair keeps no key: the card asks for access", () => {
+    // The system's dialog was refused: Pair goes on to the card.
+    const s = run(state({ localNetwork: "denied" }), [
+      [0, seen],
+      [500, { type: "pair" }],
+    ]);
+    expect(s.laptops).toEqual([]);
+    expect(s.card).toMatchObject({ kind: "localNetwork", laptop: charge });
+    expect(s.pendingPair?.laptop).toEqual(charge);
+    expect(s.card?.text).toBe("Network access off – needed to pair with charge");
+    expect(overall(s)).toBe("ok");
+  });
+
+  it("access allowed after Pair: pairing goes on at once", () => {
+    let s = run(state({ localNetwork: "denied" }), [
+      [0, seen],
+      [500, { type: "pair" }],
+    ]);
+    s = run(s, [[800, allowed]]);
+    expect(s.laptops).toHaveLength(1);
+    expect(s.card).toMatchObject({ kind: "waiting", laptop: charge });
+  });
+
+  it("where only the app's settings can allow access, the code's card says so at once", () => {
+    let s = run(state({ localNetwork: "blocked" }), [[0, seen]]);
+    expect(s.card).toMatchObject({ kind: "localNetwork", laptop: charge });
+    expect(s.pendingPair).toBeNull();
+    // It stays while the code is in view, like the card offering it.
+    s = run(s, [[T.motion.card.autoDismiss + 500, seen]]);
+    expect(s.card?.kind).toBe("localNetwork");
+    // Open settings, allowed there, back in the app: paired without another tap.
+    s = run(s, [
+      [T.motion.card.autoDismiss + 600, { type: "allowLocalNetwork" }],
+      [T.motion.card.autoDismiss + 700, allowed],
+    ]);
+    expect(s.card).toMatchObject({ kind: "waiting", laptop: charge });
+    expect(s.laptops).toHaveLength(1);
+  });
+
+  it("back from the settings without access: the card still asks", () => {
+    let s = run(state({ localNetwork: "blocked" }), [
+      [0, seen],
+      [500, { type: "allowLocalNetwork" }],
+    ]);
+    s = run(s, [[800, { type: "permissionsChanged", permissions: { localNetwork: "blocked" } }]]);
+    expect(s.card).toMatchObject({ kind: "localNetwork" });
+    expect(s.pendingPair?.laptop).toEqual(charge);
+    expect(s.laptops).toEqual([]);
+  });
+
+  it("access allowed elsewhere while the code is offered: the card offers Pair again", () => {
+    let s = run(state({ localNetwork: "blocked" }), [[0, seen]]);
+    s = run(s, [[500, allowed]]);
+    expect(s.card).toMatchObject({ kind: "pair", laptop: charge });
+    expect(s.laptops).toEqual([]);
+  });
+
+  it("access lost for good while Pair is offered: the card asks for it instead", () => {
+    let s = run(state(), [[0, seen]]);
+    s = run(s, [[500, { type: "permissionsChanged", permissions: { localNetwork: "blocked" } }]]);
+    expect(s.card).toMatchObject({ kind: "localNetwork", laptop: charge });
+    expect(s.pendingPair).toBeNull();
+  });
+
+  it("access allowed after the card has gone still pairs, for a while", () => {
+    const WITHIN = T.motion.pairing.allowWithin;
+    // A slow answer: the card went meanwhile.
+    let s = run(state({ localNetwork: "denied" }), [
+      [0, seen],
+      [500, { type: "pair" }],
+      [500 + T.motion.card.autoDismiss + 100, { type: "tick" }],
+    ]);
+    expect(s.card).toBeNull();
+    s = run(s, [[WITHIN, allowed]]);
+    expect(s.card).toMatchObject({ kind: "waiting", laptop: charge });
+    // Much later, it doesn't any more.
+    s = run(state({ localNetwork: "denied" }), [
+      [0, seen],
+      [500, { type: "pair" }],
+      [500 + WITHIN, { type: "tick" }],
+      [600 + WITHIN, allowed],
+    ]);
+    expect(s.card).toBeNull();
+    expect(s.laptops).toEqual([]);
+  });
+
+  it("back from the settings after too long: nothing is paired, even before time is counted", () => {
+    // The app counts no time while away: the answer arrives before any tick.
+    let s = run(state({ localNetwork: "blocked" }), [
+      [0, seen],
+      [500, { type: "allowLocalNetwork" }],
+    ]);
+    s = update(s, allowed, context(600 + T.motion.pairing.allowWithin));
+    expect(s.pendingPair).toBeNull();
+    expect(s.laptops).toEqual([]);
+    expect(s.card?.kind).not.toBe("waiting");
+  });
+
+  it("another laptop's code offered: what was asked for before doesn't pair", () => {
+    const other = { type: "codeSeen", laptop: { id: "hub2", name: "other" } } as const;
+    let s = run(state({ localNetwork: "denied" }), [
+      [0, seen],
+      [500, { type: "pair" }],
+      [500 + T.motion.card.autoDismiss + 100, { type: "tick" }],
+      [500 + T.motion.card.autoDismiss + 200, other],
+    ]);
+    expect(s.pendingPair).toBeNull();
+    s = run(s, [[500 + T.motion.card.autoDismiss + 300, allowed]]);
+    expect(s.card).toMatchObject({ kind: "pair", laptop: { id: "hub2" } });
+    expect(s.laptops).toEqual([]);
+  });
+
+  it("a recording a laptop fetched is marked; removing the laptop removes the mark", () => {
+    let s = state({ laptops: [{ name: "charge" }] });
+    const id = s.recordings[0]?.id ?? "";
+    s = run(s, [
+      [
+        0,
+        {
+          type: "sendingChanged",
+          sending: { recordingId: id, laptopId: "laptop0", fraction: 0.5 },
+        },
+      ],
+    ]);
+    expect(s.sending?.fraction).toBe(0.5);
+    s = run(s, [[100, { type: "recordingFetched", recordingId: id, laptopId: "laptop0" }]]);
+    expect(s.recordings[0]?.onLaptops).toEqual(["laptop0"]);
+    expect(s.sending).toBeNull();
+    s = run(s, [[200, { type: "removeLaptop", id: "laptop0" }]]);
+    expect(s.laptops).toEqual([]);
+    expect(s.recordings[0]?.onLaptops).toEqual([]);
+  });
+
+  it("recording pauses sending, and nothing is sent while it runs", () => {
+    let s = state({
+      laptops: [{ name: "charge" }],
+      sending: { recording: 0, laptop: 0, fraction: 0.3 },
+    });
+    s = run(s, [[0, { type: "tapShutter" }]]);
+    expect(s.sending).toBeNull();
+    const id = s.recordings[0]?.id ?? "";
+    s = run(s, [
+      [
+        100,
+        {
+          type: "sendingChanged",
+          sending: { recordingId: id, laptopId: "laptop0", fraction: 0.4 },
+        },
+      ],
+    ]);
+    expect(s.sending).toBeNull();
   });
 });

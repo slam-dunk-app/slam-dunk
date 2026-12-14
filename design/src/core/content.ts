@@ -18,6 +18,7 @@ import {
   cameraCapabilities,
   cameraRates,
   type AppState,
+  type Laptop,
   type Level,
   type Measurements,
   type PageId,
@@ -38,6 +39,7 @@ export type IconName =
   | "folder"
   | "gps"
   | "imu"
+  | "laptop"
   | "recordings"
   | "settings"
   | "share"
@@ -655,6 +657,16 @@ export const TEXT = {
   notDownloaded: "Not downloaded",
   introCard: "Browser version: recordings are lower quality than with the Android app.",
   downloadCard: "Recording saved – download it to keep it",
+  pair: "Pair",
+  allow: "Allow",
+  openSettings: "Open settings",
+  remove: "Remove",
+  laptopsGroup: "Laptops",
+  localNetworkPin: {
+    title: "Network access off",
+    detail: "Laptops can't fetch recordings.",
+  },
+  noLaptop: { name: "No laptop yet", detail: "Point the camera at the code on the hub's page." },
   close: "Close",
   startRecording: "Start recording",
   stopRecording: "Stop recording",
@@ -664,6 +676,41 @@ export const TEXT = {
     error: "Status: cannot record",
   },
 } as const;
+
+/** The pairing card's text. */
+export const pairText = (laptop: string): string => `Pair with ${laptop}?`;
+export const pairedText = (laptop: string): string => `Paired with ${laptop}`;
+export const waitingText = (laptop: string): string => `Waiting for ${laptop}…`;
+export const hotspotText = (laptop: string): string => `Connect ${laptop} to this phone's hotspot`;
+export const localNetworkText = (laptop: string): string =>
+  `Network access off – needed to pair with ${laptop}`;
+
+/** A paired laptop's row in settings: "Connected", "Last seen 14:32", … */
+export function laptopDetail(s: AppState, l: Laptop, now: number): string {
+  if (s.sending?.laptopId === l.id) return "Sending";
+  if (l.connected) return "Connected";
+  if (l.lastSeen === null) return "Not connected yet";
+  const d = new Date(l.lastSeen);
+  const today = dayNumber(new Date(now)) === dayNumber(d);
+  return today
+    ? `Last seen ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    : `Last seen ${d.getDate()} ${MONTHS[d.getMonth()] ?? ""}`;
+}
+
+/**
+ * Where a recording is, at the end of its detail: "Sending to charge · 45 %" while a laptop
+ * fetches it, "On charge" or "On 2 laptops" once fetched; null otherwise and on the web.
+ */
+export function recordingPlace(s: AppState, r: Recording): string | null {
+  const name = (id: string) => s.laptops.find((l) => l.id === id)?.name;
+  if (s.sending?.recordingId === r.id) {
+    const to = name(s.sending.laptopId);
+    if (to) return `Sending to ${to} · ${Math.round(s.sending.fraction * 100)} %`;
+  }
+  const on = (r.onLaptops ?? []).map(name).filter((n): n is string => n !== undefined);
+  if (on.length === 0) return null;
+  return on.length === 1 ? `On ${on[0]}` : `On ${on.length} laptops`;
+}
 
 export function recordingsSummary(list: readonly Recording[]): string {
   if (!list.length) return "";

@@ -6,6 +6,10 @@
 android
 datasets
 design
+# The icons the hub's web app shares with the app
+!design/icons
+!design/app-icon/mark-dark.svg
+!design/app-icon/favicon.svg
 importers
 **/node_modules
 runs

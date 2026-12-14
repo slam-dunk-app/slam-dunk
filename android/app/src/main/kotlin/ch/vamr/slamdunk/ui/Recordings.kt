@@ -83,6 +83,7 @@ import ch.vamr.core.AppState
 import ch.vamr.core.Recording
 import ch.vamr.core.Text
 import ch.vamr.core.formatDuration
+import ch.vamr.core.recordingPlace
 import ch.vamr.core.formatSize
 import ch.vamr.core.formatWhen
 import ch.vamr.core.recordingsSummary
@@ -126,7 +127,7 @@ fun RecordingsPage(s: AppState, wallNow: Long, thumbnail: @Composable (String?) 
             BasicText(Text.SHOW_FOLDER, style = Tokens.typography.action.onFeed())
         }
     }
-    RecordingList(s.recordings, selected, wallNow, thumbnail, actions, reducedMotion)
+    RecordingList(s.recordings, selected, wallNow, thumbnail, actions, reducedMotion) { recordingPlace(s, it) }
 }
 
 /**
@@ -141,6 +142,8 @@ private fun RecordingList(
     thumbnail: @Composable (String?) -> ImageBitmap?,
     actions: PageActions,
     reducedMotion: Boolean,
+    /** Where a recording is: on a laptop, being sent (behaviour.md, "Laptops"). */
+    place: (Recording) -> String?,
 ) {
     // Rows there when the page opened rise in one after another; later ones (an undo) grow in.
     // A row that has left for good loses its place here, so if it comes back it grows in too.
@@ -226,7 +229,7 @@ private fun RecordingList(
             ) {
                 Column(Modifier.riseIn(if (r.id in initial) i else -1, reducedMotion, openedAt)) {
                     if (divider) Box(Modifier.fillMaxWidth().height(Tokens.size.divider.dp).background(Tokens.color.divider.color))
-                    RecordingRow(r, inList, r.id == selected, wallNow, thumbnail, actions, reducedMotion)
+                    RecordingRow(r, inList, r.id == selected, wallNow, thumbnail, actions, reducedMotion, place(r))
                 }
             }
         } }
@@ -282,6 +285,7 @@ private fun RecordingRow(
     thumbnail: @Composable (String?) -> ImageBitmap?,
     actions: PageActions,
     reducedMotion: Boolean,
+    place: String?,
 ) {
     val density = LocalDensity.current.density
     val view = LocalView.current
@@ -468,7 +472,7 @@ private fun RecordingRow(
                 }
                 Column(Modifier.weight(1f)) {
                     BasicText(formatWhen(r.startedAt, wallNow), style = Tokens.typography.rowTitle.onFeed(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicText("${formatDuration(r.durationMs)} · ${formatSize(r.sizeBytes)}", style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
+                    BasicText("${formatDuration(r.durationMs)} · ${formatSize(r.sizeBytes)}${place?.let { " · $it" }.orEmpty()}", style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
                 }
             }
             AnimatedVisibility(

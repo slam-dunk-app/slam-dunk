@@ -47,7 +47,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import ch.vamr.core.NetworkAccess
 import ch.vamr.core.AppState
+import ch.vamr.core.laptopDetail
 import ch.vamr.core.Capability
 import ch.vamr.core.Has
 import ch.vamr.core.capabilities
@@ -98,6 +100,9 @@ class PageActions(
     val delete: (String) -> Unit,
     /** Opens one recording's folder, or with null the folder with all of them. */
     val showFolder: (String?) -> Unit,
+    /** Allow on the local network card: ask the system. */
+    val allowLocalNetwork: () -> Unit,
+    val removeLaptop: (String) -> Unit,
 )
 
 /**
@@ -133,7 +138,10 @@ fun PageContent(
         )
         when (id) {
             PageId.STATUS -> StatusPage(s, actions)
-            PageId.SETTINGS -> SettingsPage(s, switchOn, frameRateThumb, frameRatesEnabled, cameraThumb, camerasEnabled, actions)
+            PageId.SETTINGS -> {
+                SettingsPage(s, switchOn, frameRateThumb, frameRatesEnabled, cameraThumb, camerasEnabled, actions)
+                Laptops(s, wallNow, actions)
+            }
             PageId.RECORDINGS -> RecordingsPage(s, wallNow, thumbnail, actions, reducedMotion)
         }
     }
@@ -204,18 +212,21 @@ private fun <T> Rows(items: List<T>, content: @Composable (T) -> Unit) {
 }
 
 @Composable
-fun Badge(level: Level) {
-    val (background, foreground) = when (level) {
-        Level.WARNING -> Tokens.color.status.warning to Tokens.color.status.onWarning
-        Level.ERROR -> Tokens.color.status.error to Tokens.color.status.onError
-    }
-    Box(Modifier.size(Tokens.size.badge.dp).background(background.color, CircleShape), contentAlignment = Alignment.Center) {
-        DesignIcon(Icon.ALERT, Tokens.size.icon.badge, Tokens.size.icon.badgeStroke, foreground.color)
+fun Badge(level: Level) = when (level) {
+    Level.WARNING -> Badge(Icon.ALERT, Tokens.color.status.warning.color, Tokens.color.status.onWarning.color)
+    Level.ERROR -> Badge(Icon.ALERT, Tokens.color.status.error.color, Tokens.color.status.onError.color)
+}
+
+/** A card's badge: an icon on a disc. Pairing cards have the laptop or a check (behaviour.md, "Laptops"). */
+@Composable
+fun Badge(icon: Icon, background: Color, foreground: Color) {
+    Box(Modifier.size(Tokens.size.badge.dp).background(background, CircleShape), contentAlignment = Alignment.Center) {
+        DesignIcon(icon, Tokens.size.icon.badge, Tokens.size.icon.badgeStroke, foreground)
     }
 }
 
 @Composable
-private fun Pin(issue: Issue, actions: PageActions) {
+private fun Pin(issue: Issue, actions: PageActions, trailing: (@Composable () -> Unit)? = null) {
     val card = Tokens.space.card
     Row(
         Modifier
@@ -234,7 +245,9 @@ private fun Pin(issue: Issue, actions: PageActions) {
         val sensor = issue.id
         val opens = issue.opens
         val action = issue.action
-        if (action != null && opens != null) {
+        if (trailing != null) {
+            trailing()
+        } else if (action != null && opens != null) {
             PrimaryButton(action) { actions.openPage(opens) }
         } else if (action != null && sensor != null) {
             PrimaryButton(action) { actions.fix(sensor) }
@@ -318,6 +331,64 @@ private fun SettingsPage(
         } else {
             SwitchRow(key, s.settings[key], switchOn(key), actions)
         }
+    }
+}
+
+/** What asks for network access: the system's dialog, or the app's settings once only they can. */
+internal fun allowText(access: NetworkAccess): String = if (access == NetworkAccess.BLOCKED) Text.OPEN_SETTINGS else Text.ALLOW
+
+/** The paired laptops, the last block of settings (behaviour.md, "Settings", "Laptops"). */
+@Composable
+private fun Laptops(s: AppState, wallNow: Long, actions: PageActions) {
+    Box(Modifier.fillMaxWidth().height(Tokens.size.divider.dp).background(Tokens.color.divider.color))
+    Column(Modifier.semantics { contentDescription = Text.LAPTOPS_GROUP }) {
+        // Only paired laptops need it; a code in view says so on its own card.
+        if (s.permissions.localNetwork != NetworkAccess.GRANTED && s.laptops.isNotEmpty()) {
+            Box(Modifier.padding(vertical = Tokens.space.page.rowGap.dp)) {
+                Pin(
+                    Issue(
+                        id = null, level = Level.WARNING, title = Text.localNetworkPin.name,
+                        detail = Text.localNetworkPin.detail, action = null, card = null,
+                    ),
+                    actions,
+                    trailing = { PrimaryButton(allowText(s.permissions.localNetwork)) { actions.allowLocalNetwork() } },
+                )
+            }
+        }
+        if (s.laptops.isEmpty()) {
+            LaptopRow(Text.noLaptop.name, Text.noLaptop.detail, null)
+        } else {
+            Rows(s.laptops) { l ->
+                LaptopRow(l.name, laptopDetail(s, l, wallNow)) {
+                    BasicText(
+                        Text.REMOVE,
+                        Modifier
+                            .clickable(role = Role.Button, onClickLabel = "${Text.REMOVE} ${l.name}") { actions.removeLaptop(l.id) }
+                            .padding(vertical = Tokens.space.button.paddingVertical.dp),
+                        style = Tokens.typography.action.onFeed(Tokens.color.text.danger.color),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LaptopRow(name: String, detail: String, trailing: (@Composable () -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Tokens.size.row.minHeight.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.rowGap.dp),
+    ) {
+        Box(Modifier.width(Tokens.size.row.iconColumn.dp), contentAlignment = Alignment.Center) {
+            DesignIcon(Icon.LAPTOP, Tokens.size.icon.drop, Tokens.size.icon.dropStroke, Tokens.color.text.primary.color, shadow = Tokens.shadow.text)
+        }
+        Column(Modifier.weight(1f)) {
+            BasicText(name, style = Tokens.typography.rowTitle.onFeed())
+            BasicText(detail, style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
+        }
+        trailing?.invoke()
     }
 }
 

@@ -8,30 +8,73 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <div id="start" class="start">
-      <div class="start-card">
-        <h1>Runs</h1>
-        <p class="lead">Add a recording from the recording app. The hub plays it through OpenVINS and opens the result here.</p>
-        <label class="drop" id="drop">
-          <span class="drop-title">Drop a recording here</span>
-          <span class="drop-hint">the recording's folder, or the <code>.zip</code> the app shares</span>
-          <span class="drop-choose">
-            <button type="button" id="choose-zip">Choose a zip</button>
-            <button type="button" id="choose-folder">Choose a folder</button>
-          </span>
-          <input type="file" id="file-zip" accept=".zip,application/zip" hidden />
-          <input type="file" id="file-folder" webkitdirectory hidden />
-        </label>
-        <p id="error" class="error" hidden></p>
-        <ul id="run-list" class="run-list"></ul>
-        <p id="empty" class="empty" hidden>No runs yet.</p>
-        <div id="loading" class="loading" hidden>
-          <div class="progress"><div id="progress-bar"></div></div>
-          <span id="loading-text"></span>
+    <div id="home" class="home" hidden>
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="SLAM Dunk Hub, the recordings">
+          <img class="brand-mark" id="brand-mark" alt="" />
+          <span>SLAM Dunk Hub</span>
+        </a>
+        <div class="top-actions">
+          <button type="button" class="chip" id="import" aria-haspopup="menu">
+            <span class="icon" id="import-icon" aria-hidden="true"></span><span>Import</span>
+          </button>
+          <button type="button" class="chip tone-idle" id="phone-chip"><span class="dot"></span><span>…</span></button>
+        </div>
+      </header>
+      <p class="offline" id="offline" hidden>Can't reach the hub. Is it still running?</p>
+      <main class="library">
+        <div id="sections"></div>
+        <div class="empty" id="empty" hidden>
+          <div class="empty-mark"><img id="empty-mark" alt="" /></div>
+          <h1 id="empty-title"></h1>
+          <p id="empty-text"></p>
+          <div class="empty-actions">
+            <button type="button" class="button primary" id="empty-pair">Pair a phone</button>
+            <button type="button" class="button" id="empty-import" aria-haspopup="menu">Import a recording</button>
+          </div>
+        </div>
+      </main>
+      <div class="drop-overlay" id="drop-overlay" hidden>
+        <div class="drop-box">
+          <span class="icon" id="drop-icon" aria-hidden="true"></span>
+          <span>Drop to import the recording</span>
+          <span class="drop-hint">its folder, or the .zip the app shares</span>
+        </div>
+      </div>
+      <input type="file" id="file-zip" accept=".zip,application/zip" hidden />
+      <input type="file" id="file-folder" webkitdirectory hidden />
+    </div>
+
+    <div class="scrim" id="scrim" hidden></div>
+    <aside class="panel" id="panel" aria-label="Phones" hidden></aside>
+
+    <div class="pairing" id="pairing" role="dialog" aria-modal="true" aria-labelledby="pairing-title" hidden>
+      <button type="button" class="icon-button pairing-close" id="pairing-close" title="Close" aria-label="Close">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+      <div class="pairing-body">
+        <div class="pairing-qr" id="pairing-qr" role="img" aria-label="Pairing code"></div>
+        <div class="pairing-side">
+          <h1 id="pairing-title">Pair a phone</h1>
+          <ol class="pairing-steps" id="pairing-steps"></ol>
+          <div class="pairing-status" id="pairing-status"></div>
         </div>
       </div>
     </div>
 
+    <div class="opening" id="opening" hidden>
+      <div class="opening-box">
+        <h1 id="opening-name"></h1>
+        <div id="loading">
+          <div class="progress"><div id="progress-bar"></div></div>
+          <span id="loading-text"></span>
+        </div>
+        <p id="error" class="error" hidden></p>
+        <a class="button" id="opening-back" href="./">Back to the recordings</a>
+      </div>
+    </div>
+
+    <div class="toasts" id="toasts" aria-live="polite"></div>
     <div id="app" class="app" hidden>
       <header class="bar">
         <button class="icon-button" id="back" title="All runs" aria-label="All runs">

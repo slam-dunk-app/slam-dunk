@@ -390,6 +390,7 @@ const createApp = (spec: StateSpec): App =>
     pixelRatio: () => Math.min(2, devicePixelRatio || 1),
     history: true,
     onChange: sync,
+    laptopReachesAfter: 1500,
     onSystemAction: (action) => {
       say(SYSTEM_ACTION[action]);
     },

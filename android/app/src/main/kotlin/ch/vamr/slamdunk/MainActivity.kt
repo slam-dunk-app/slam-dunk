@@ -51,6 +51,14 @@ class MainActivity : ComponentActivity() {
         controller?.refreshPermissions()
     }
 
+    /** What to do once the local network question is answered (pairing goes on either way). */
+    private var afterLocalNetwork: (() -> Unit)? = null
+    private val localNetworkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        controller?.refreshPermissions()
+        afterLocalNetwork?.invoke()
+        afterLocalNetwork = null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
@@ -63,6 +71,7 @@ class MainActivity : ComponentActivity() {
         } else {
             val c = Controller(applicationContext, renderer)
             renderer.onCameraTexture = c::onCameraTexture
+            c.localNetworkAskable = { !blocked(LOCAL_NETWORK) }
             controller = c
             askOnFirstLaunch()
         }
@@ -73,6 +82,9 @@ class MainActivity : ComponentActivity() {
             share = { id -> controller?.share(id) { startActivity(it) } },
             delete = { id -> controller?.delete(id) ?: scenario?.dispatch(ch.vamr.core.Event.DeleteRecording(id)) },
             showFolder = { id -> controller?.storage?.showFolder(id) },
+            pair = { controller?.pair(::askLocalNetwork) ?: scenario?.dispatch(ch.vamr.core.Event.Pair) },
+            allowLocalNetwork = { controller?.allowLocalNetwork(::askLocalNetwork) ?: scenario?.allowLocalNetwork() },
+            removeLaptop = { id -> (controller?.let { it::dispatch } ?: scenario?.let { it::dispatch })?.invoke(ch.vamr.core.Event.RemoveLaptop(id)) },
             now = { System.nanoTime() / 1e6 },
             wallNow = { scenario?.wallNow() ?: System.currentTimeMillis() },
             reducedMotion = ::reducedMotion,
@@ -95,7 +107,21 @@ class MainActivity : ComponentActivity() {
         scenario?.start()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (controller != null) ch.vamr.slamdunk.transfer.Transfer.visible(true)
+        // The server just tried to listen: whether the system let it shows network access at once.
+        controller?.refreshPermissions()
+    }
+
+    override fun onPause() {
+        // A transfer that started goes on in the background (behaviour.md, "Laptops").
+        if (controller != null) ch.vamr.slamdunk.transfer.Transfer.visible(false)
+        super.onPause()
+    }
+
     override fun onStop() {
+        if (controller != null) ch.vamr.slamdunk.transfer.Transfer.hidden()
         controller?.stop()
         scenario?.stop()
         super.onStop()
@@ -139,14 +165,40 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun askedTwice(permission: String): Boolean {
-        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
-        val key = "asked:$permission"
-        val count = prefs.getInt(key, 0)
+    /**
+     * Network access, for laptops to pair and fetch recordings: the system's dialog while it may
+     * still ask, the app's settings once only they can allow it (the dialog refused for good, or
+     * network access as a whole off, which has no dialog). [then] runs once the dialog is
+     * answered, or right away when the settings open: the app reports what was allowed there
+     * once it's back.
+     */
+    private fun askLocalNetwork(then: () -> Unit) {
+        if (controller?.localNetworkAccess() == ch.vamr.core.NetworkAccess.DENIED) {
+            asked(LOCAL_NETWORK)
+            afterLocalNetwork = then
+            localNetworkPermission.launch(LOCAL_NETWORK)
+        } else {
+            openAppSettings()
+            then()
+        }
+    }
+
+    /** The system shows its dialog at most twice; after that only the app's settings can grant. */
+    private fun askedTwice(permission: String): Boolean = blocked(permission).also { asked(permission) }
+
+    private fun blocked(permission: String): Boolean {
+        val count = getSharedPreferences("settings", MODE_PRIVATE).getInt("asked:$permission", 0)
         // Before the first answer the rationale flag is false too; count our own requests.
-        val blocked = count >= 1 && !shouldShowRequestPermissionRationale(permission)
-        prefs.edit { putInt(key, count + 1) }
-        return blocked
+        return count >= 1 && !shouldShowRequestPermissionRationale(permission)
+    }
+
+    private fun asked(permission: String) {
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        prefs.edit { putInt("asked:$permission", prefs.getInt("asked:$permission", 0) + 1) }
+    }
+
+    private companion object {
+        const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
     }
 
     private fun openAppSettings() {

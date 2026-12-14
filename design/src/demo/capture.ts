@@ -7,6 +7,7 @@ import type { Action, StateSpec } from "../scenarios/index.ts";
 import "../scenarios/mock-api.ts";
 import {
   cameraSet,
+  codeLaptop,
   DEFAULT_FEED,
   deviceViewport,
   initialState,
@@ -51,6 +52,15 @@ function run(action: Action, target: App): void {
     case "cameras":
       target.dispatch({ type: "camerasChanged", cameras: cameraSet(scenarios, action.set) });
       break;
+    case "code":
+      target.dispatch({ type: "codeSeen", laptop: codeLaptop(target.state, action.laptop) });
+      break;
+    case "connect": {
+      const { id } = codeLaptop(target.state, action.laptop);
+      const laptops = [{ id, connected: true, lastSeen: Date.parse(scenarios.now) }];
+      target.dispatch({ type: "laptopsChanged", laptops });
+      break;
+    }
   }
 }
 

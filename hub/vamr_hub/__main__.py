@@ -8,6 +8,7 @@ import signal
 from pathlib import Path
 
 from vamr_hub.library import Library
+from vamr_hub.phones import Phones, hostname
 from vamr_hub.server import serve
 
 
@@ -20,7 +21,12 @@ def main() -> None:
     args = parser.parse_args()
 
     library = Library(args.library)
-    server = serve(library, args.app, args.host, args.port)
+    # VAMR_HUB_GATEWAYS: look for the phone at these addresses instead of the
+    # gateways hub.sh reports (for development without hub.sh).
+    fixed = os.environ.get("VAMR_HUB_GATEWAYS")
+    phones = Phones(library, hostname(), fixed.split(",") if fixed else None)
+    phones.start()
+    server = serve(library, phones, args.app, args.host, args.port)
     print(f"SLAM Dunk Hub ready on port {args.port} (library: {args.library})", flush=True)
     def on_sigterm(*_: object) -> None:
         raise KeyboardInterrupt  # docker stop sends SIGTERM: stop as on Ctrl-C

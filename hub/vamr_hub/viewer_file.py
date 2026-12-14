@@ -23,11 +23,16 @@ from typing import Any
 import cv2
 import numpy as np
 import rosbag2_py
+import yaml
 from rclpy.serialization import deserialize_message, serialize_message
 from rosidl_runtime_py.utilities import get_message
 from sensor_msgs.msg import CompressedImage
 
 JPEG_QUALITY = 80
+# The card's picture: the image about a second in (25-30 fps).
+THUMBNAIL_FRAME = 30
+# IMU samples averaged for which way is up (about 0.2 s at 400 Hz and more).
+UPRIGHT_SAMPLES = 100
 
 OUTPUT_TOPICS = ["/slam/pose", "/slam/features", "/slam/landmarks"]
 
@@ -65,6 +70,55 @@ def _to_bgr(msg: Any) -> np.ndarray:
     if msg.encoding == "bgra8":
         return cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
     return img
+
+
+def make_thumbnail(recording_dir: Path, out: Path, width: int = 640) -> None:
+    """A JPEG of one camera image, about a second in (the exposure has settled by then), for the
+    library's cards."""
+    image_type = get_message("sensor_msgs/msg/Image")
+    chosen = None
+    for i, (_, data, _, _) in enumerate(_messages(recording_dir / "bag", ["/camera/image_raw"])):
+        chosen = data
+        if i >= THUMBNAIL_FRAME:
+            break
+    if chosen is None:
+        raise ValueError("The recording has no camera images.")
+    img = _upright(_to_bgr(deserialize_message(chosen, image_type)), recording_dir)
+    h, w = img.shape[:2]
+    if w > width:
+        img = cv2.resize(img, (width, round(h * width / w)), interpolation=cv2.INTER_AREA)
+    ok, jpg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+    if not ok:
+        raise ValueError("JPEG encoding failed.")
+    tmp = out.with_suffix(".tmp")
+    tmp.write_bytes(jpg.tobytes())
+    tmp.replace(out)
+
+
+def _upright(img: np.ndarray, recording_dir: Path) -> np.ndarray:
+    """Turned by quarter turns so that up is up, as the phone was held: the accelerometer at
+    rest points up, and the recording says how the camera sits relative to the IMU."""
+    try:
+        meta = yaml.safe_load((recording_dir / "recording.yaml").read_text(encoding="utf-8"))
+        cam = meta["camera"]
+        t = (cam.get("calibration") or {}).get("T_imu_camera") or cam["device"]["T_imu_camera"]
+        r_imu_cam = np.array(t, dtype=float)[:3, :3]
+    except (OSError, KeyError, TypeError, ValueError):
+        return img
+    imu_type = get_message("sensor_msgs/msg/Imu")
+    samples = []
+    for _, data, _, _ in _messages(recording_dir / "bag", ["/imu/data_raw"]):
+        a = deserialize_message(data, imu_type).linear_acceleration
+        samples.append((a.x, a.y, a.z))
+        if len(samples) >= UPRIGHT_SAMPLES:
+            break
+    if not samples:
+        return img
+    ux, uy, _ = r_imu_cam.T @ np.mean(samples, axis=0)  # up, in the camera's frame (y down)
+    # How far each way of turning leaves "up" from pointing to the top of the image.
+    turns = {None: uy, cv2.ROTATE_90_CLOCKWISE: ux, cv2.ROTATE_180: -uy, cv2.ROTATE_90_COUNTERCLOCKWISE: -ux}
+    best = min(turns, key=lambda k: turns[k])
+    return img if best is None else cv2.rotate(img, best)
 
 
 def _stamp_ns(header: Any) -> int:

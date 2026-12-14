@@ -19,6 +19,7 @@ and joins. The `stroke-width` in each file is the default for drops
 | `camera-off.svg`                                  | Camera message                     |
 | `folder.svg`, `share.svg`, `delete.svg`           | Recordings page                    |
 | `download.svg`                                    | Recordings page (web)              |
+| `laptop.svg`                                      | Pairing card, laptops in settings  |
 
 `settings`, `camera`, `camera-off`, `status`, `gps`, `storage`, `close` and
 `globe` are based on [Lucide](https://lucide.dev) icons (`settings`, `camera`,

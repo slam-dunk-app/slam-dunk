@@ -28,7 +28,7 @@ because a problem shouldn't look light and transparent.
 | Recordings drop | Bottom left (`size.drop.side`). Opens the recordings page.                                                                                                                                                                                                   |
 | Settings drop   | Bottom right (`size.drop.side`). Opens the settings page.                                                                                                                                                                                                    |
 | Status drop     | Top left (`size.drop.status`, a little smaller). Shows a sensor-signal symbol, plus a dot in its corner when there is a problem: amber when the user can do something to make the recording better, red when recording is impossible. Opens the status page. |
-| Card            | A solid dark card below the status drop that announces a problem. On the web also the first-time card and the offer to download a recording (see On the web).                                                                                                |
+| Card            | A solid dark card below the status drop that announces a problem. Also the offer to pair with a laptop (see Laptops), and on the web the first-time card and the offer to download a recording (see On the web).                                             |
 | Camera message  | In place of the feed when recording is impossible.                                                                                                                                                                                                           |
 
 There is nothing else: no mode switcher, zoom, flash or filters. Tap-to-focus
@@ -293,7 +293,8 @@ what no platform can detect (edge enhancement, distortion correction).
 ### Settings
 
 The camera, then the frame rate (which depends on the camera), then IMU and
-GPS, each on or off. The camera is always recorded, so it has no on/off
+GPS, each on or off, then the laptops the phone is paired with (see
+Laptops). The camera is always recorded, so it has no on/off
 switch. Resolution isn't a setting (yet): one fixed, good default means fewer
 setup assumptions than options would.
 
@@ -575,6 +576,23 @@ needs, often only on the main camera and at few sizes. Exposure would be
 shorter than 8 ms, so indoor frames would be noisier, and between frames the
 IMU already fills in the motion.
 
+#### Laptops
+
+The last block: one row per paired laptop, oldest pairing first, with the
+laptop icon, its name and, as detail, "Connected", "Sending", "Last seen 14:32"
+(today), "Last seen 10 Nov" or "Not connected yet". On the right, **Remove**
+(red text, `color.text.danger`): the phone forgets the laptop at once, and
+the recordings lose their mark for it. The laptop is told the next time it
+calls (see Laptops, "Unpairing"). With no laptop paired, one row says
+how to pair: "No laptop yet · Point the camera at the code on the hub's page."
+
+Without network access (see Laptops) and with a laptop paired, the block
+starts with a pinned card, like a problem on the status page but without
+changing the status dot: "**Network access off** · Laptops can't fetch
+recordings. · _Allow_", or _Open settings_ once only the app's settings can
+allow it. With no laptop paired it isn't shown: nothing needs the access yet,
+and a pairing code in view says so on its own card.
+
 ### Recordings
 
 - A header with the number and total size of the recordings, and **Show
@@ -640,6 +658,9 @@ IMU already fills in the motion.
 - Reduced motion: rows don't rise or slide; the highlight, the pills and the
   undo card fade.
 - No replay: frames are stored raw, not as a video. No health badges.
+- **On a laptop.** A recording a paired laptop has fetched and checked ends
+  its detail in "On charge" (the laptop's name; "On 2 laptops" for more). While
+  a laptop fetches it: "Sending to charge · 45 %", updated as it goes.
 - Empty: "No recordings yet."
 
 Where files go, per platform:
@@ -655,6 +676,93 @@ Where files go, per platform:
   Download and Delete. Until a recording has been downloaded once, its detail
   ends in "Not downloaded". A browser can't tell whether the user kept the
   file, so a download counts once the browser has started it.
+
+## Laptops
+
+Recordings go to a laptop running the hub (`hub/`), with no cable and no
+upload: the laptop joins the phone's hotspot and fetches them from the app.
+How the two talk is in `docs/phone-transfer.md`. Here is what the user sees.
+
+**Pairing.** The hub's page shows a QR code. The user points the phone at it,
+on the main screen, as a camera app does with any code.
+
+- The app looks for a pairing code in the feed while the main screen shows the
+  feed, nothing is recorded and no page is open. It ignores every other code.
+- On a code of a laptop it isn't paired with, or one it is paired with but
+  isn't connected to (the laptop was removed there and shows a new code), the
+  card offers it: the laptop badge (`color.surface.control` with the laptop
+  icon in `color.text.primary`), "Pair with charge?" and **Pair** (a white
+  pill, `color.action`) in place of the cross. It's not a problem: the status
+  dot stays as it is. It stays while the code is in view, and
+  goes like a warning card once it isn't: `motion.card.autoDismiss` after the
+  code was last seen, or when a page opens. It doesn't replace a card that
+  waits to be dismissed. Once the card has gone, the same code is offered
+  again only after it has been out of view for `motion.pairing.reofferAfter`.
+- Pairing needs network access: the local network permission, where the
+  platform has one (Android 17 and later), and network access at all, which
+  the user can turn off for the app as well. Without it, the laptop can't
+  reach the phone, so nothing is paired until it's allowed (see below).
+- **Pair** first asks the system for access, where it's missing and the
+  system can still ask (its dialog). Then the app keeps the laptop's key, but
+  the two are paired only once the laptop has reached the phone with it, which
+  needs the laptop on the phone's hotspot. That is also when the hub stops
+  showing the code, so both say "paired" at the same moment.
+- Meanwhile the card says "Waiting for charge…", with the laptop badge and the
+  cross. It doesn't go by itself, and the code still in view isn't offered
+  again. Once the laptop reaches the phone, the card turns into "Paired with
+  charge" with the check badge (`color.status.healthy`), which goes like a
+  warning card. Nothing else on the main screen changes.
+- If the laptop hasn't reached the phone after `motion.pairing.confirmWithin`,
+  the card turns into "Connect charge to this phone's hotspot" and waits to be
+  dismissed. The key is kept all the same: whenever the laptop reaches the
+  phone, the two are paired, and if this card is still there it turns into
+  "Paired with charge". Settings lists the laptop as "Not connected yet" until
+  then. Pairing again with a laptop that shows a new code waits the same way.
+- If the dialog is refused, the card says "Network access off – needed to
+  pair with charge" with **Allow**, which asks again, and no key is kept yet.
+- If only the app's settings can allow access (the system won't ask any more,
+  or network access as a whole is off), the code's card says so at once,
+  instead of offering **Pair**: "Network access off – needed to pair with
+  charge" with **Open settings**, so leaving the app is no surprise. Like the
+  card offering the code, it stays while the code is in view.
+- Once the user tapped **Pair**, **Allow** or **Open settings**, allowing
+  access pairs at once: back in the app, the card turns into "Waiting for
+  charge…" without another tap, even if the card had gone meanwhile, as long
+  as it's within `motion.pairing.allowWithin` and no other laptop's code was
+  offered since. It pairs with the very code the user tapped on. Back without
+  access, the card stays as it was. Access allowed some other way while the
+  code is offered turns the card back into "Pair with charge?".
+
+**Unpairing** works the same from either side.
+
+- **Remove** in settings forgets the laptop on the phone at once. The phone
+  can't call the laptop, but a connected laptop always has a request waiting
+  at the phone, so the phone answers it at once, signed with the old key; a
+  laptop that isn't connected is told the next time it calls. The laptop
+  forgets the phone too and shows its code again within a second. The phone keeps the old key for this alone, for
+  30 days; a laptop that calls only later finds itself no longer paired, and
+  its page says so.
+- **Unpair** on the hub's page forgets the phone there and, if it's
+  connected, removes the laptop from the phone too; otherwise the phone shows
+  it as not connected until it is removed there.
+
+**Sending.** The laptop fetches whatever it hasn't got; the app only answers.
+
+- The app answers while it is open. A recording a laptop has started to fetch
+  goes on being sent when the app goes to the background or the screen turns
+  off, until it's done: the system shows a notification, "Sending to charge ·
+  45 %", for as long as that takes. Then nothing runs in the background.
+- **Not while recording.** Starting a recording pauses sending at once, so
+  reading files never competes with writing them; the laptop waits, and gets
+  the rest after the recording stops.
+- The main screen shows nothing of it. The recordings page shows which
+  recording is being sent and where each one is (see Recordings), settings
+  which laptop is connected.
+- The app never deletes a recording because a laptop has it.
+
+**Not on the web.** A browser can't answer a laptop, so the web version has
+no Laptops block, no pairing card and no marks; recordings leave it as
+downloads.
 
 ## On the web
 
@@ -730,7 +838,8 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Safari                             | **Safari isn't supported yet** · This version of the app runs in Chrome, Edge and Firefox. · _Copy link_ / **This browser isn't supported yet** · This version of the app doesn't run on iPhone and iPad yet.                                                                                                                                                                                                                                                                                                                                                                       |
 | Settings, camera                   | Automatic camera · The widest back camera / Ultra-wide · Main · Telephoto · Front · Front ultra-wide · Front main · Back camera · Front camera / 108° · up to 60 fps / 27° · narrow view / None of the frame rates / Not on this device / The telephoto 3× isn't on this device. Recording with the ultra-wide. / The main camera can't record at any of the frame rates. Recording with the ultra-wide. / A narrow view gives tracking little to hold on to. / Camera · Front camera · the only one / None on this device / The cameras show here once the app may use the camera. |
 | Settings                           | IMU · Gyroscope and accelerometer / GPS · Position, about once a second / Automatic frame rate · Best rate for this camera and the local lights / About N GB per minute / N fps isn't available on this camera. Recording at N fps.                                                                                                                                                                                                                                                                                                                                                 |
-| Recordings                         | N recordings · N GB / Show folder / Share / Folder / Delete / Download / Not downloaded / No recordings yet. / Recording deleted · _Undo_                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Recordings                         | N recordings · N GB / Show folder / Share / Folder / Delete / Download / Not downloaded / No recordings yet. / Recording deleted · _Undo_ / On charge / On N laptops / Sending to charge · N %                                                                                                                                                                                                                                                                                                                                                                                      |
+| Laptops                            | Pair with charge? · _Pair_ / Waiting for charge… / Connect charge to this phone's hotspot / Paired with charge / Network access off – needed to pair with charge · _Allow_ / _Open settings_ / **Network access off** · Laptops can't fetch recordings. · _Allow_ / Laptops / Connected / Sending / Last seen 14:32 / Last seen 10 Nov / Not connected yet / Remove / No laptop yet · Point the camera at the code on the hub's page. / Notification: Sending to charge · N %                                                                                                       |
 
 Sizes use decimal units (MB, GB), as phones show storage. Times are local and
 24-hour.
@@ -763,7 +872,7 @@ Sizes use decimal units (MB, GB), as phones show storage. Times are local and
 
 - **Feature dots:** corner features drawn over the live feed, to show whether
   the scene has enough texture for SLAM.
-- **Laptop connection indicator,** once upload and streaming exist.
+- **Streaming** to the laptop while recording, and an indicator for it.
 - **Haptics**, apart from the tick when a swipe would delete.
 - **Choosing the resolution** in settings. Until then, the fixed default
   above. The handling of an unavailable choice is meant to carry over.

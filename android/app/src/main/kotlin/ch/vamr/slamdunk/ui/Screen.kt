@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import ch.vamr.core.Card
 import ch.vamr.core.Animated
 import ch.vamr.core.AppState
 import ch.vamr.core.DROPS
@@ -111,6 +112,11 @@ class ScreenHost(
     val delete: (String) -> Unit,
     /** Opens one recording's folder, or with null the folder with all of them. */
     val showFolder: (String?) -> Unit,
+    /** Pair on the pairing card: ask for local network access, then pair. */
+    val pair: () -> Unit,
+    /** Allow on the local network card: ask the system. */
+    val allowLocalNetwork: () -> Unit,
+    val removeLaptop: (String) -> Unit,
     /** Monotonic time in ms (the clock of AppState's times): System.nanoTime() / 1e6. */
     val now: () -> Double,
     val wallNow: () -> Long,
@@ -432,6 +438,8 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
             share = host.share,
             delete = host.delete,
             showFolder = host.showFolder,
+            allowLocalNetwork = host.allowLocalNetwork,
+            removeLaptop = host.removeLaptop,
         )
     }
     val scroll = rememberScrollState()
@@ -517,16 +525,26 @@ private fun CardView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(c.gap.dp),
     ) {
-        Badge(card.level)
+        // Pairing isn't a problem: its cards have their own badges (behaviour.md, "Laptops").
+        when (card.kind) {
+            Card.Kind.PAIR, Card.Kind.WAITING, Card.Kind.HOTSPOT ->
+                Badge(Icon.LAPTOP, Tokens.color.surface.control.color, Tokens.color.text.primary.color)
+            Card.Kind.PAIRED -> Badge(Icon.CHECK, Tokens.color.status.healthy.color, Tokens.color.surface.card.color)
+            else -> Badge(card.level)
+        }
         BasicText(card.text, Modifier.weight(1f), style = Tokens.typography.card.style())
-        Box(
-            Modifier
-                .size(Tokens.size.dismissTarget.dp)
-                .clickable(enabled = visible, role = Role.Button) { host.dispatch(Event.DismissCard) }
-                .semantics { contentDescription = Text.DISMISS },
-            contentAlignment = Alignment.Center,
-        ) {
-            DesignIcon(Icon.CLOSE, Tokens.size.icon.dismiss, Tokens.size.icon.dismissStroke, Tokens.color.icon.dismiss.color)
+        when (card.kind) {
+            Card.Kind.PAIR -> PrimaryButton(Text.PAIR) { if (visible) host.pair() }
+            Card.Kind.LOCAL_NETWORK -> PrimaryButton(allowText(s.permissions.localNetwork)) { if (visible) host.allowLocalNetwork() }
+            else -> Box(
+                Modifier
+                    .size(Tokens.size.dismissTarget.dp)
+                    .clickable(enabled = visible, role = Role.Button) { host.dispatch(Event.DismissCard) }
+                    .semantics { contentDescription = Text.DISMISS },
+                contentAlignment = Alignment.Center,
+            ) {
+                DesignIcon(Icon.CLOSE, Tokens.size.icon.dismiss, Tokens.size.icon.dismissStroke, Tokens.color.icon.dismiss.color)
+            }
         }
     }
 }
