@@ -423,39 +423,57 @@ def _migrate(root: Path) -> None:
 
     Safe to interrupt: each step only moves what is still in the old place, and
     the old directory, with its run.json, goes last. A restart finishes the job.
+    An entry that can't be migrated (a broken run.json) stays where it is, and
+    the others are migrated all the same.
     """
     for old in root.iterdir():
         if not (_ID.match(old.name) and (old / "run.json").is_file()):
             continue
-        data = json.loads((old / "run.json").read_text(encoding="utf-8"))
-        rec_dir = root / "recordings" / old.name
-        run_dir = root / "runs" / old.name
-        rec_dir.mkdir(parents=True, exist_ok=True)
-        if (old / "recording").is_dir() and not (rec_dir / "data").exists():
-            (old / "recording").rename(rec_dir / "data")
-        has_data = (rec_dir / "data").is_dir()
-        status = data.get("status")
-        created = data.get("created") or time.time()
-        if has_data and status in ("queued", "processing", "done", "failed"):
-            run_dir.mkdir(parents=True, exist_ok=True)
-            for part in ("output", "viewer", "log.txt"):
-                if (old / part).exists() and not (run_dir / part).exists():
-                    (old / part).rename(run_dir / part)
-            run = asdict(Run(
-                id=old.name, recording_id=old.name, created=created, status=status,
-                phase=data.get("phase"), progress=data.get("progress"), message=data.get("message"),
-                stats=data.get("stats") or {},
-            ))
-            run.pop("has_log")
-            _write_json(run_dir / "run.json", run)
-        rec = Recording(
-            id=old.name, name=data.get("name") or "Recording", created=created,
-            status="ready" if has_data and status not in ("uploading", "checking") else "failed",
-            message=None if has_data else data.get("message") or "The upload didn't finish.",
-            info=data.get("recording") or {},
-        )
-        _write_json(rec_dir / "recording.json", asdict(rec))
-        shutil.rmtree(old)
+        try:
+            _migrate_one(root, old)
+        except Exception as exc:  # noqa: BLE001 - one broken entry mustn't stop the library
+            print(f"Can't migrate {old.name}, left as it is: {exc!r}", flush=True)
+
+
+def _migrate_one(root: Path, old: Path) -> None:
+    data = json.loads((old / "run.json").read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("run.json isn't an object")
+    rec_dir = root / "recordings" / old.name
+    run_dir = root / "runs" / old.name
+    rec_dir.mkdir(parents=True, exist_ok=True)
+    if (old / "recording").is_dir() and not (rec_dir / "data").exists():
+        (old / "recording").rename(rec_dir / "data")
+    has_data = (rec_dir / "data").is_dir()
+    status = data.get("status")
+    created = data.get("created") or time.time()
+    if has_data and status in ("queued", "processing", "done", "failed"):
+        run_dir.mkdir(parents=True, exist_ok=True)
+        for part in ("output", "viewer", "log.txt"):
+            if (old / part).exists() and not (run_dir / part).exists():
+                (old / part).rename(run_dir / part)
+        run = asdict(Run(
+            id=old.name, recording_id=old.name, created=created, status=status,
+            phase=data.get("phase"), progress=data.get("progress"), message=data.get("message"),
+            stats=_dict(data.get("stats")),
+        ))
+        run.pop("has_log")
+        _write_json(run_dir / "run.json", run)
+    rec = Recording(
+        id=old.name, name=data.get("name") or "Recording", created=created,
+        status="ready" if has_data and status not in ("uploading", "checking") else "failed",
+        message=None if has_data else data.get("message") or "The upload didn't finish.",
+        info=_dict(data.get("recording")),
+    )
+    _write_json(rec_dir / "recording.json", asdict(rec))
+    # Never delete a recording that wasn't moved (its new place was taken).
+    if (old / "recording").exists():
+        raise RuntimeError(f"{rec_dir / 'data'} exists already")
+    shutil.rmtree(old)
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
 
 
 def _write_json(path: Path, data: dict[str, Any]) -> None:

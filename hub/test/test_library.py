@@ -207,6 +207,29 @@ def test_old_libraries_are_migrated(tmp_path: Path) -> None:
     assert not old.exists() and not failed.exists()
 
 
+def test_a_broken_old_entry_is_left_alone_and_the_rest_migrated(tmp_path: Path) -> None:
+    root = tmp_path / "library"
+    broken = root / "20261120-101009-abcd"
+    (broken / "recording").mkdir(parents=True)
+    (broken / "recording" / "recording.yaml").write_text(EXAMPLE)
+    (broken / "run.json").write_text('{"id": "20261120-1')
+    odd = root / "20261120-101012-abcd"
+    (odd / "recording").mkdir(parents=True)
+    (odd / "run.json").write_text(json.dumps(["not", "an", "object"]))
+    good = root / "20261120-101010-abcd"
+    (good / "recording").mkdir(parents=True)
+    (good / "recording" / "recording.yaml").write_text(EXAMPLE)
+    (good / "run.json").write_text(json.dumps({
+        "id": good.name, "name": "walk", "created": 1.0, "status": "done", "recording": "oops", "stats": 3,
+    }))
+    lib = Library(root)
+    assert lib.recording(good.name).status == "ready" and lib.recording(good.name).info == {}
+    assert lib.run(good.name).stats == {}
+    # Nothing of the broken ones is lost: they stay where they were.
+    assert (broken / "recording" / "recording.yaml").is_file() and (broken / "run.json").is_file()
+    assert (odd / "run.json").is_file()
+
+
 def test_an_interrupted_migration_finishes_on_the_next_start(tmp_path: Path) -> None:
     root = tmp_path / "library"
     old = root / "20261120-101010-abcd"

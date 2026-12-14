@@ -55,6 +55,18 @@ A phone is unpaired on either side, and the other side follows:
   its code again. It believes a 410 only with a valid proof, so nobody else
   on the network can unpair it.
 
+## Security
+
+Pairing keeps strangers out: every request and response is signed with the
+pairing key (HMAC), so only a paired laptop can list or fetch recordings, and
+the laptop notices if anything was changed on the way. A captured request
+can't be replayed.
+
+The data itself isn't encrypted. Anyone who can join the phone's hotspot can
+read a recording while it's being sent, though not fetch one. The hotspot's
+password is what keeps them off. Encrypting the transfer, keyed from the
+pairing key, is planned.
+
 ## Requests
 
 The app serves HTTP/1.1 on **port 47800**, on all interfaces.
