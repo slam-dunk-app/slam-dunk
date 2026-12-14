@@ -315,6 +315,77 @@ worse than the phone, **Against the phone's rotation** shows how far the two
 are apart, and a calibration of the camera alone leaves all of it to the
 phone.
 
+## Checked on simulated phones
+
+On a real phone nobody knows the true values, so the calibration is checked
+on simulated ones ([calibration_sim](../calibration_sim/README.md)). A
+simulated phone is calibrated the way the app asks for it, with a lens with
+distortion, a rolling shutter, motion blur, a hand's tremor and a noisy IMU;
+the app's own `CalibrationSession` then works from the frames and the IMU's
+samples alone, and what it finds is compared with what was simulated.
+
+Five phones were run once each (14 December 2026). Phones A to C are tidy
+and differ in lens, IMU place (2.3, 6.7 and 2.9 cm from the lens), time
+offset and IMU. Phone D is modelled on a real calibration run with a Pixel 9
+Pro's ultra-wide camera: that phone's lens and IMU noise, a hand that shakes
+the phone as much as that run's IMU shows, accelerometer and gyroscope read
+at different instants, a print whose corners curl 2.5 mm up, and 12 % of the
+frames dropped. By the fit's own residuals it is as hard as the real run or
+harder. Phone E is the worst case: three times that IMU noise at half the
+rate, a quarter of the frames dropped, a noisy picture, a print curled 3 mm,
+and the IMU mounted 10° off the axis swap the calibration starts from.
+
+| Largest error | Phones A to C | Phone D | Phone E |
+|---|---|---|---|
+| Where the IMU sits | 0.3 mm | 0.6 mm | 5.7 mm |
+| Rotation (A to D: 0.7 to 1.3° off nominal; E: 10°) | 0.04° | 0.27° | 0.37° |
+| Time offset | under 0.01 ms | 0.01 ms | 0.03 ms |
+| Rolling-shutter readout time | 0.02 ms | 0.31 ms | 0.29 ms |
+| Focal length | 0.1 % | 0.3 % | 1.6 % |
+
+The calibration gets a simulated phone's recording and nothing else: the
+benchmark locks the folders with the true values while it runs, and a
+calibration from a copy of a recording alone gives the same result.
+
+With Phone D's IMU noise and bias drift multiplied by 3, 10 and 30, the IMU's
+position came out 0.7, 1.4 and 3.1 mm off. A control run with Phone A's
+frames and IMU data simulated for another place found that other place, so
+the position follows from the data.
+
+What it showed beyond that:
+
+- **The time offset is tied to the readout time the phone reports.** The fit
+  times a frame by its middle row, which it reaches with the reported readout
+  time (as Kalibr does). So the offset it stores is the clocks' offset plus
+  half of what the reported readout time is off by: right for a backend that
+  uses the same reported readout time, 0.4 ms off the clocks' offset where
+  the phone reports the readout 0.8 ms wrong. The readout time the fit finds
+  itself is not saved.
+- **The app's test error flatters the lens.** With the board placed anew in
+  each test view, the error was 0.03 to 0.07 px on phones A to C, while the
+  lens itself was 0.2 to 0.9 px RMS off the true one where the board had been
+  shown, and up to 11 px in image corners it never reached.
+- **A print that isn't flat shifts the lens centre, and the rotation with
+  it.** On Phone D the lens centre came out 2.2 px off, which looks like the
+  camera turned by 0.37°. The camera–IMU fit turns the camera to make up for
+  it: of its rotation error of 0.27°, 0.11° is left without that part. The
+  two errors largely cancel when lens and rotation are used together.
+- **A focal length that is off pushes the IMU along the lens's axis.** On
+  Phone E the still views put the focal length 1.6 % off, and the kept fit's
+  IMU position is 5.6 mm off along the lens's axis, 0.9 mm at most sideways.
+  Across the phones that forward error grows with the focal length's error
+  (0.3 mm at 0.1 %, 0.5 mm at 0.3 %). The spline fit was 0.9 mm off on the
+  same run. Reruns with a third of the IMU noise and without the
+  accelerometer's lag changed nothing. Why the two fits differ here is not
+  yet known.
+- **The fit's own uncertainty doesn't see the noise.** At 30 times the IMU
+  noise it still reports ±0.7 mm for a position that is 3.1 mm off: the
+  uncertainty comes from the noise the app assumes, not from the data.
+
+A simulation shows that the method and its code are right, not everything a
+real phone does (optical stabilisation, a lens that refocuses, temperature
+drift, a print bent in some other way than an even bowl).
+
 ## Limits
 
 - The values hold for one phone. Another phone of the same model is close,
@@ -326,13 +397,14 @@ phone.
 - Tested on the emulator's rendered camera, an ideal lens. On real phones,
   and on an ultra-wide in particular, it hasn't been measured yet how large
   the board has to appear to be found.
-- The camera–IMU distance is the weakest result: in simulation within a
-  millimetre, on a real phone off by a centimetre or two with a board that
-  isn't flat. It hasn't been compared with Kalibr, or with a measurement of
+- The camera–IMU distance is the weakest result: on simulated phones within
+  a millimetre (see above), on a real phone off by a centimetre or two with
+  a board that isn't flat. It hasn't been compared with Kalibr, or with a measurement of
   the phone, on a real phone. For SLAM it matters least of the camera–IMU
   values: a centimetre off costs little, and VINS-Mono and OpenVINS refine it.
 - The rotation and distance are those of the IMU as Android reports it: if
   the phone turns the IMU's axes itself, that is what is measured.
 - On a phone that reports no camera-to-IMU rotation, a recording made with a
-  calibration of the camera alone carries none, and a backend has to be
-  given one or find it itself.
+  calibration of the camera alone carries the one the camera's facing and
+  sensor orientation give, which is right to within the lens's mounting, a
+  degree or so.
