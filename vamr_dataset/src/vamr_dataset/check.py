@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -23,7 +24,10 @@ from vamr_dataset.format import (
     IMAGE_ENCODING,
     IMAGE_TOPIC,
     IMU_TOPIC,
+    MAG_BIAS_TOPIC,
+    MAG_TOPIC,
     METADATA_FILE,
+    PRESSURE_TOPIC,
     TOPIC_TYPES,
 )
 from vamr_dataset.recording import validate_recording
@@ -37,6 +41,13 @@ IMU_GAP_FACTOR = 5.0  # a gap is an interval longer than this x the median
 CAMERA_GAP_FACTOR = 2.5
 GRAVITY = 9.81
 GRAVITY_TOLERANCE = 0.8  # m/s^2, for the mean accelerometer magnitude
+SENSOR_GAP_FACTOR = 5.0  # magnetometer and barometer
+# Plausible ranges, to catch wrong units: the Earth's field is 25-65 uT, far
+# more indoors near steel; air pressure is about 100 kPa at sea level, 30 kPa
+# on Mount Everest.
+MAG_RANGE_T = (5e-6, 1e-3)
+PRESSURE_RANGE_PA = (30e3, 110e3)
+PA_PER_M = 12.0  # pressure change per metre of height near sea level
 
 
 @dataclass
@@ -125,6 +136,11 @@ def check_dataset(path: Path | str) -> Report:
     meta_t: list[int] = []
     exposures: list[float] = []
     gps: list[tuple[float, float]] = []
+    mag_t: list[int] = []
+    mag_field: list[tuple[float, float, float]] = []
+    mag_bias_t: list[int] = []
+    pressure_t: list[int] = []
+    pressure: list[float] = []
     stamp_offsets: list[int] = []  # bag receive time - header.stamp
 
     with Reader(bag) as reader:
@@ -156,6 +172,15 @@ def check_dataset(path: Path | str) -> Report:
                 exposures.append(msg.exposure_time_s)
             elif conn.topic == GPS_TOPIC:
                 gps.append((msg.latitude, msg.longitude))
+            elif conn.topic == MAG_TOPIC:
+                mag_t.append(t)
+                f = msg.magnetic_field
+                mag_field.append((f.x, f.y, f.z))
+            elif conn.topic == MAG_BIAS_TOPIC:
+                mag_bias_t.append(t)
+            elif conn.topic == PRESSURE_TOPIC:
+                pressure_t.append(t)
+                pressure.append(msg.fluid_pressure)
 
     # Playback tools (ros2 bag play) schedule by receive time, odometry uses
     # header.stamp; the format asks for both to be equal. Live recordings
@@ -270,7 +295,106 @@ def check_dataset(path: Path | str) -> Report:
             report.errors.append(f"{GPS_TOPIC}: {len(bad)} fix(es) out of range")
         report.info.append(f"{GPS_TOPIC}: {len(gps)} fixes")
 
+    _check_magnetometer(report, recording, topics, mag_t, mag_field, mag_bias_t)
+    _check_barometer(report, recording, topics, pressure_t, pressure)
     return report
+
+
+def _section_without_topic(
+    report: Report, recording: dict, section: str, topics: dict, topic: str
+) -> bool:
+    """Warn about a recording.yaml section whose topic is missing. Returns
+    whether the topic is there."""
+    if topic in topics:
+        return True
+    if section in recording:
+        report.warnings.append(
+            f"{METADATA_FILE} has a {section} section but the bag has no {topic}"
+        )
+    return False
+
+
+def _check_magnetometer(
+    report: Report,
+    recording: dict,
+    topics: dict,
+    mag_t: list[int],
+    mag: list[tuple[float, float, float]],
+    bias_t: list[int],
+) -> None:
+    if MAG_BIAS_TOPIC in topics:
+        if MAG_TOPIC not in topics:
+            report.errors.append(f"{MAG_BIAS_TOPIC} without {MAG_TOPIC}")
+        elif recording.get("magnetometer", {}).get("bias_corrected") is True:
+            report.errors.append(
+                f"{MAG_BIAS_TOPIC} with magnetometer.bias_corrected true: the "
+                f"bias is only for raw values"
+            )
+        # Exactly one bias per field sample, matched by stamp.
+        extra = Counter(bias_t) - Counter(mag_t)
+        missing = Counter(mag_t) - Counter(bias_t)
+        if extra:
+            report.errors.append(
+                f"{MAG_BIAS_TOPIC}: {extra.total()} message(s) have no {MAG_TOPIC} "
+                f"message with the same stamp"
+            )
+        if missing:
+            report.errors.append(
+                f"{MAG_TOPIC}: {missing.total()} message(s) have no {MAG_BIAS_TOPIC} "
+                f"message with the same stamp"
+            )
+    if not _section_without_topic(report, recording, "magnetometer", topics, MAG_TOPIC):
+        return
+    _check_stream(report, MAG_TOPIC, np.array(mag_t, dtype=np.int64), SENSOR_GAP_FACTOR)
+    values = np.array(mag, dtype=np.float64).reshape(-1, 3)
+    finite = np.isfinite(values).all(axis=1)
+    if not finite.all():
+        report.errors.append(
+            f"{MAG_TOPIC}: {int((~finite).sum())} sample(s) contain NaN or infinite values"
+        )
+    if finite.any():
+        strength = float(np.median(np.linalg.norm(values[finite], axis=1)))
+        report.info.append(f"{MAG_TOPIC}: median |B| {strength * 1e6:.1f} uT")
+        lo, hi = MAG_RANGE_T
+        if not lo <= strength <= hi:
+            report.warnings.append(
+                f"{MAG_TOPIC}: median field strength {strength:.3g} T is "
+                f"implausible; check the units (tesla)"
+            )
+
+
+def _check_barometer(
+    report: Report,
+    recording: dict,
+    topics: dict,
+    pressure_t: list[int],
+    pressure: list[float],
+) -> None:
+    if not _section_without_topic(report, recording, "barometer", topics, PRESSURE_TOPIC):
+        return
+    _check_stream(
+        report, PRESSURE_TOPIC, np.array(pressure_t, dtype=np.int64), SENSOR_GAP_FACTOR
+    )
+    values = np.array(pressure, dtype=np.float64)
+    finite = np.isfinite(values)
+    if not finite.all():
+        report.errors.append(
+            f"{PRESSURE_TOPIC}: {int((~finite).sum())} sample(s) are NaN or infinite"
+        )
+    values = values[finite]
+    if len(values):
+        median = float(np.median(values))
+        spread = float(values.max() - values.min())
+        report.info.append(
+            f"{PRESSURE_TOPIC}: median {median / 100:.1f} hPa, range {spread:.0f} Pa "
+            f"(about {spread / PA_PER_M:.1f} m of height)"
+        )
+        lo, hi = PRESSURE_RANGE_PA
+        if not lo <= median <= hi:
+            report.warnings.append(
+                f"{PRESSURE_TOPIC}: median pressure {median:.4g} Pa is "
+                f"implausible; check the units (pascal)"
+            )
 
 
 def main(argv: list[str] | None = None) -> int:

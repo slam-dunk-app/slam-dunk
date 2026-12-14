@@ -30,12 +30,13 @@ enum class LocationAccess { GRANTED, DENIED, OFF }
  */
 enum class NetworkAccess { GRANTED, DENIED, BLOCKED }
 
-enum class Sensor { CAMERA, IMU, GPS }
+/** MAGNETOMETER and BAROMETER need no permission: they only name status rows. */
+enum class Sensor { CAMERA, IMU, GPS, MAGNETOMETER, BAROMETER }
 
 enum class Level { WARNING, ERROR }
 
 /** The settings that are switches. */
-enum class Setting { AUTO_CAMERA, AUTO_FRAME_RATE, IMU, GPS }
+enum class Setting { AUTO_CAMERA, AUTO_FRAME_RATE, IMU, GPS, MAGNETOMETER, BAROMETER }
 
 data class Permissions(
     val camera: CameraAccess = CameraAccess.GRANTED,
@@ -53,6 +54,8 @@ data class Permissions(
 data class Settings(
     val imu: Boolean = true,
     val gps: Boolean = true,
+    val magnetometer: Boolean = true,
+    val barometer: Boolean = true,
     /** What the user asked for; the rate in use may differ (see FrameRate.kt). */
     val frameRate: FrameRateSetting = FrameRateSetting.Auto,
     /** What the user asked for; the camera in use may differ (see Cameras.kt). */
@@ -63,6 +66,8 @@ data class Settings(
         Setting.AUTO_CAMERA -> camera == CameraSetting.Auto
         Setting.IMU -> imu
         Setting.GPS -> gps
+        Setting.MAGNETOMETER -> magnetometer
+        Setting.BAROMETER -> barometer
         Setting.AUTO_FRAME_RATE -> frameRate == FrameRateSetting.Auto
     }
 }
@@ -111,6 +116,10 @@ data class Measurements(
     val camera: Camera = Camera(),
     val imu: Imu = Imu(),
     val gps: Gps = Gps(),
+    /** The magnetometer as measured; null if the device has none the app can record. */
+    val magnetometer: Stream? = Stream(100),
+    /** The barometer as measured; null if the device has none (many phones don't). */
+    val barometer: Stream? = Stream(25),
     val freeBytes: Long = 0,
     /** Recordings stay until the user deletes them. Always true in an app; the web may lose them. */
     val storageKept: Boolean = true,
@@ -144,6 +153,9 @@ data class Measurements(
      * only when it arrived.
      */
     enum class Timing { SAMPLE, ARRIVAL }
+
+    /** A sensor that delivers samples at a rate, as measured. */
+    data class Stream(val rateHz: Int)
 
     data class Imu(
         val available: Boolean = true,
@@ -462,6 +474,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
                 Sensor.CAMERA -> p.copy(camera = CameraAccess.GRANTED)
                 Sensor.IMU -> p.copy(motion = Access.GRANTED)
                 Sensor.GPS -> p.copy(location = LocationAccess.GRANTED)
+                Sensor.MAGNETOMETER, Sensor.BAROMETER -> p
             },
         )
     }
@@ -479,6 +492,8 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         }
         Setting.IMU -> s.copy(settings = s.settings.copy(imu = !s.settings.imu))
         Setting.GPS -> s.copy(settings = s.settings.copy(gps = !s.settings.gps))
+        Setting.MAGNETOMETER -> s.copy(settings = s.settings.copy(magnetometer = !s.settings.magnetometer))
+        Setting.BAROMETER -> s.copy(settings = s.settings.copy(barometer = !s.settings.barometer))
         // Off keeps the rate in use, now as a manual choice, so nothing changes until one is picked.
         Setting.AUTO_FRAME_RATE -> {
             val choice = if (s.settings.frameRate == FrameRateSetting.Auto) {

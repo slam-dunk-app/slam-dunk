@@ -10,7 +10,7 @@ import kotlin.math.floor
  * What the pages and messages say, derived from the state: the port of design/src/core/content.ts.
  * All user-facing text lives here and matches design/behaviour.md, "Text".
  */
-enum class IconName { ALERT, CAMERA, CAMERA_OFF, CHECK, CLOSE, DELETE, DOWNLOAD, FOLDER, GLOBE, GPS, HELP, IMU, RECORDINGS, SETTINGS, SHARE, STATUS, STORAGE }
+enum class IconName { ALERT, BAROMETER, CAMERA, CAMERA_OFF, CHECK, CLOSE, DELETE, DOWNLOAD, FOLDER, GLOBE, GPS, HELP, IMU, MAGNETOMETER, RECORDINGS, SETTINGS, SHARE, STATUS, STORAGE }
 
 /** Sensor id, or null for storage. */
 data class Issue(
@@ -157,7 +157,19 @@ fun rows(s: AppState): List<Row> {
         if (storageFull(m)) "Full" else "≈ ${formatMinutes(secondsLeft)} left",
         "${formatSize(m.freeBytes)} free",
     )
-    return listOf(camera, imu, gps, storage)
+    // Only where the device has them, like their switches. Like the IMU, only on the camera's clock.
+    fun extra(id: Sensor, icon: IconName, name: String, stream: Measurements.Stream?, on: Boolean): Row? = when {
+        stream == null -> null
+        !on -> off(id, icon, name)
+        m.imu.onCameraClock -> Row(id, icon, name, RowState.HEALTHY, "Healthy", "${stream.rateHz} Hz · synced with camera")
+        else -> Row(id, icon, name, RowState.INFO, "Can't sync", "Not recorded")
+    }
+    return listOfNotNull(
+        camera, imu, gps,
+        extra(Sensor.MAGNETOMETER, IconName.MAGNETOMETER, "Magnetometer", m.magnetometer, on.magnetometer),
+        extra(Sensor.BAROMETER, IconName.BAROMETER, "Barometer", m.barometer, on.barometer),
+        storage,
+    )
 }
 
 /** Has it, hasn't, or the platform can't say. */
@@ -207,7 +219,10 @@ fun capabilities(s: AppState): Map<Sensor?, List<Capability>> {
     } else {
         emptyList()
     }
-    return mapOf(Sensor.CAMERA to camera, Sensor.IMU to imu, Sensor.GPS to emptyList(), null to emptyList())
+    return mapOf(
+        Sensor.CAMERA to camera, Sensor.IMU to imu, Sensor.GPS to emptyList(),
+        Sensor.MAGNETOMETER to emptyList(), Sensor.BAROMETER to emptyList(), null to emptyList(),
+    )
 }
 
 private fun line(id: String, name: String, has: Boolean, yes: String, no: String) =
@@ -229,8 +244,10 @@ data class SettingText(val name: String, val detail: String)
 object Text {
     val settings = mapOf(
         Setting.AUTO_CAMERA to SettingText("Automatic camera", "The widest back camera"),
-        Setting.IMU to SettingText("IMU", "Gyroscope and accelerometer"),
-        Setting.GPS to SettingText("GPS", "Position, about once a second"),
+        Setting.IMU to SettingText("IMU", "Rotation and acceleration"),
+        Setting.GPS to SettingText("GPS", "Position"),
+        Setting.MAGNETOMETER to SettingText("Magnetometer", "Magnetic field"),
+        Setting.BAROMETER to SettingText("Barometer", "Air pressure"),
         Setting.AUTO_FRAME_RATE to SettingText("Automatic frame rate", "Best rate for this camera and the local lights"),
     )
     const val FRAME_RATE_GROUP = "Frame rate"

@@ -52,7 +52,10 @@ import ch.vamr.slamdunk.capture.Camera
 import ch.vamr.slamdunk.capture.CameraChoice
 import ch.vamr.slamdunk.capture.CameraClock
 import ch.vamr.slamdunk.capture.CapturedFrame
+import ch.vamr.slamdunk.capture.Barometer
 import ch.vamr.slamdunk.capture.Gps
+import ch.vamr.slamdunk.capture.Magnetometer
+import ch.vamr.slamdunk.capture.StreamingSensor
 import ch.vamr.slamdunk.capture.Imu
 import ch.vamr.slamdunk.recording.Recorder
 import ch.vamr.slamdunk.recording.Storage
@@ -128,6 +131,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     }
     private val locationManager = context.getSystemService(LocationManager::class.java)
     private val gps = Gps(locationManager) { recorder?.gps(it) }
+    private val magnetometer = Magnetometer(context.getSystemService(SensorManager::class.java)) { recorder?.sensor(it) }
+    private val barometer = Barometer(context.getSystemService(SensorManager::class.java)) { recorder?.sensor(it) }
 
     @Volatile
     private var recorder: Recorder? = null
@@ -165,8 +170,22 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         dispatch(Event.CodeOpened(LaptopCode(code.hub, code.name)))
     }
 
+    /**
+     * Whether the system may still show its local network dialog; set by the activity, which
+     * knows. Asked only while the permission is missing.
+     * Declared before [state], whose initial value already asks it.
+     */
+    var localNetworkAskable: () -> Boolean = { true }
+
     val state = run {
-        val settings = AppSettings(prefs.getBoolean(KEY_IMU, true), prefs.getBoolean(KEY_GPS, true), loadFrameRate(), loadCamera())
+        val settings = AppSettings(
+            imu = prefs.getBoolean(KEY_IMU, true),
+            gps = prefs.getBoolean(KEY_GPS, true),
+            magnetometer = prefs.getBoolean(KEY_MAGNETOMETER, true),
+            barometer = prefs.getBoolean(KEY_BAROMETER, true),
+            frameRate = loadFrameRate(),
+            camera = loadCamera(),
+        )
         mutableStateOf(
             AppState(
                 permissions = Permissions(cameraAccess(), ch.vamr.core.Access.GRANTED, locationAccess(), localNetworkAccess()),
@@ -236,6 +255,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         if (before.settings != after.settings) {
             prefs.edit {
                 putBoolean(KEY_IMU, after.settings.imu).putBoolean(KEY_GPS, after.settings.gps)
+                putBoolean(KEY_MAGNETOMETER, after.settings.magnetometer).putBoolean(KEY_BAROMETER, after.settings.barometer)
                 putString(KEY_FRAME_RATE, (after.settings.frameRate as? FrameRateSetting.Manual)?.fps?.toString() ?: "auto")
                 when (val c = after.settings.camera) {
                     CameraSetting.Auto -> remove(KEY_CAMERA_ID).remove(KEY_CAMERA_NAME)
@@ -278,6 +298,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         camera = null
         stopImu()
         gps.stop()
+        magnetometer.stop()
+        barometer.stop()
         main.removeCallbacks(ticker)
     }
 
@@ -476,11 +498,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val c = choices.firstOrNull { it.id == cameraId } ?: return
         recordingChoice = c
         val s = state.value
-        // IMU and GPS only on the camera's clock: known to be boot time, or converted to it. While
-        // the camera's clock is still being determined (its first frames), the camera only.
+        // The other sensors only on the camera's clock: known to be boot time, or converted to it.
+        // While the camera's clock is still being determined (its first frames), the camera only.
         val oneClock = cameraClock == CameraClock.BOOT_TIME || cameraClock == CameraClock.CONVERTED
         val withImu = oneClock && s.settings.imu && imu.available
         val withGps = oneClock && s.settings.gps && locationAccess() == LocationAccess.GRANTED
+        val withMagnetometer = oneClock && s.settings.magnetometer && magnetometer.available
+        val withBarometer = oneClock && s.settings.barometer && barometer.available
         // Measured before the recording starts, so the header can be written (or sent) first.
         val measuredRate = measuredImuRateHz()
         val nominalRate = imu.nominalRateHz
@@ -498,6 +522,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 device = c.deviceParameters(),
             ),
             imu = if (withImu) RecordingInfo.Imu(rateHz = (measuredRate ?: nominalRate)?.let { Math.round(it * 10) / 10.0 }, biasCorrected = !imu.raw) else null,
+            // Nominal rates for now; replaced by the rates delivered when the recording finishes.
+            magnetometer = if (withMagnetometer) RecordingInfo.Magnetometer(rateHz = magnetometer.nominalRateHz?.let { Math.round(it * 10) / 10.0 }, biasCorrected = !magnetometer.raw) else null,
+            barometer = if (withBarometer) RecordingInfo.Barometer(rateHz = barometer.nominalRateHz?.let { Math.round(it * 10) / 10.0 }) else null,
             extra = mapOf(
                 "recorder" to mapOf(
                     "camera_size" to listOf(c.size.width, c.size.height),
@@ -507,6 +534,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     "imu_sensor" to imu.description(),
                     "imu_nominal_rate_hz" to nominalRate?.let { Math.round(it * 10) / 10.0 },
                     "imu_rate" to if (measuredRate != null) "measured" else "nominal",
+                    "magnetometer_sensor" to magnetometer.description(),
+                    "barometer_sensor" to barometer.description(),
                     "exposure_cap_s" to ch.vamr.slamdunk.capture.Exposure.MAX_EXPOSURE_NS / 1e9,
                     "manual_exposure" to (c.hasManualSensor && ch.vamr.slamdunk.capture.Overrides.manualExposure),
                     "stabilisation" to stabilisation(c).name.lowercase(),
@@ -517,7 +546,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         thumbnail.set(null)
         recentRate = RecentRate()
         try {
-            val r = Recorder(storage.dir(id), info, withImu, withGps, RECORDER) { error ->
+            val r = Recorder(storage.dir(id), info, withImu, withGps, withMagnetometer, withBarometer, RECORDER) { error ->
                 Log.e(TAG, "writing failed", error)
                 main.post {
                     if (state.value.recording != null) {
@@ -637,12 +666,6 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     }
 
     /**
-     * Whether the system may still show its local network dialog; set by the activity, which
-     * knows. Asked only while the permission is missing.
-     */
-    var localNetworkAskable: () -> Boolean = { true }
-
-    /**
      * Whether laptops may reach the phone: the local network permission where Android has one,
      * and network access at all. Android 17 lets the user turn INTERNET off too, and then the
      * phone's server can't even open its socket. Only the app's settings turn that back on.
@@ -676,6 +699,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val s = state.value
         if (s.settings.imu) imu.start() else stopImu()
         if (s.settings.gps && locationAccess() == LocationAccess.GRANTED) gps.start() else gps.stop()
+        if (s.settings.magnetometer) magnetometer.start() else magnetometer.stop()
+        if (s.settings.barometer) barometer.start() else barometer.stop()
     }
 
     /** Stops the IMU and forgets its samples: a recording mustn't start with old ones. */
@@ -683,6 +708,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         imu.stop()
         synchronized(imuHistory) { imuHistory.clear() }
     }
+
+    /** What the status page shows of a sensor: its rate, measured if it runs, else nominal. */
+    private fun StreamingSensor.stream(): Measurements.Stream? =
+        if (!available) null else Measurements.Stream((measuredRateHz() ?: nominalRateHz)?.let { Math.round(it).toInt() } ?: 0)
 
     /**
      * The rate the IMU delivers, measured over its recent samples; null while they're too few, or
@@ -770,6 +799,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 sampleTiming = Measurements.Timing.SAMPLE,
             ),
             gps = Measurements.Gps(fix?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble(), 1),
+            magnetometer = magnetometer.stream(),
+            barometer = barometer.stream(),
             freeBytes = (storage.availableBytes() - RESERVE_BYTES).coerceAtLeast(0),
             dataRate = dataRate(settings),
             mainsHz = mains,
@@ -787,6 +818,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
         private const val LOCAL_NETWORK_SDK = 37
         private const val KEY_GPS = "gps"
+        private const val KEY_MAGNETOMETER = "magnetometer"
+        private const val KEY_BAROMETER = "barometer"
         /** "auto", or the manual rate. */
         private const val KEY_FRAME_RATE = "frameRate"
         /** A manual camera choice: its id and name; neither for automatic. */

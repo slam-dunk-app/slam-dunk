@@ -187,7 +187,7 @@ class MainActivity : ComponentActivity() {
                 askedTwice(Manifest.permission.ACCESS_FINE_LOCATION) -> openAppSettings()
                 else -> locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             }
-            Sensor.IMU -> {}
+            Sensor.IMU, Sensor.MAGNETOMETER, Sensor.BAROMETER -> {}
         }
     }
 

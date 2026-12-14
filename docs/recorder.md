@@ -134,9 +134,27 @@ boot time. The covariance comes from the reported accuracies (approximated,
 diagonal). Recorded whenever location is allowed and on, as the format
 recommends; turned off in settings, it isn't.
 
+## Magnetometer and barometer
+
+Both at their fastest rate, without batching, while the app is open with
+them on in settings (on by default; neither needs a permission). Phones
+without one record without it, and settings doesn't offer its switch.
+
+- **Magnetometer:** the uncalibrated sensor where it exists
+  (`magnetometer.bias_corrected: false`), with the platform's hard-iron
+  estimate in `/imu/mag_bias`; otherwise the calibrated one. Converted from
+  µT to tesla.
+- **Barometer:** converted from hPa to pascal.
+- **The rates:** `recording.yaml` starts with the sensors' nominal rates; when
+  the recording finishes they're replaced by the rates delivered over it. A
+  recording cut off (the app killed) keeps the nominal ones. Which sensor
+  recorded is in `extra.recorder.magnetometer_sensor` and
+  `extra.recorder.barometer_sensor`.
+- Like the IMU and GPS, only on the camera's clock (see Timestamps).
+
 ## Writing
 
-- Samples from the camera, IMU and GPS go to a writer thread, so capture never
+- Samples from the camera and every sensor go to a writer thread, so capture never
   waits for the disk. If the writer falls behind by more than 8 frames, new
   frames are dropped and counted (`extra.dropped` in `recording.yaml`).
 - The writer holds samples for half a second and writes them in timestamp

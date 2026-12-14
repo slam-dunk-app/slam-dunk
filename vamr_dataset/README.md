@@ -19,6 +19,8 @@ with DatasetWriter(out_dir, recording) as w:  # write in timestamp order
     w.add_image(t_ns, gray_uint8_image)
     w.add_frame_metadata(t_ns, exposure_time_s=0.008)
     w.add_gps(t_ns, latitude_deg, longitude_deg, altitude_m)
+    w.add_magnetic_field(t_ns, field_xyz_tesla, bias_xyz_tesla)  # bias optional
+    w.add_pressure(t_ns, pascal)
 ```
 
 `recording` is validated against the schema
@@ -29,7 +31,8 @@ existing dataset is kept).
 
 `check-dataset <dataset>` checks any dataset: `recording.yaml` against the
 schema, topic types, image size and encoding, rates and gaps, IMU coverage of
-the images and plausibility, frame metadata matching the images, GPS ranges.
+the images and plausibility, frame metadata matching the images, GPS ranges,
+magnetometer and barometer units.
 Exit code 1 means errors.
 
 `validate_recording(doc)` and `load_recording(path)` check a `recording.yaml`

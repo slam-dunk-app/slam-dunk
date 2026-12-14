@@ -16,6 +16,7 @@ from ruamel.yaml.comments import CommentedSeq
 
 from vamr_dataset.format import (
     BAG_DIR,
+    BAROMETER_FRAME_ID,
     CAMERA_FRAME_ID,
     FORMAT_NAME,
     FORMAT_VERSION,
@@ -31,7 +32,12 @@ from vamr_dataset.format import (
     IMU_FRAME_ID,
     IMU_MSGTYPE,
     IMU_TOPIC,
+    MAG_BIAS_TOPIC,
+    MAG_MSGTYPE,
+    MAG_TOPIC,
     METADATA_FILE,
+    PRESSURE_MSGTYPE,
+    PRESSURE_TOPIC,
 )
 from vamr_dataset.recording import RecordingError, validate_recording
 
@@ -48,6 +54,8 @@ _Quaternion = TYPESTORE.types["geometry_msgs/msg/Quaternion"]
 _FrameMetadata = TYPESTORE.types[FRAME_METADATA_MSGTYPE]
 _NavSatFix = TYPESTORE.types[GPS_MSGTYPE]
 _NavSatStatus = TYPESTORE.types["sensor_msgs/msg/NavSatStatus"]
+_MagneticField = TYPESTORE.types[MAG_MSGTYPE]
+_FluidPressure = TYPESTORE.types[PRESSURE_MSGTYPE]
 
 # Covariances are unknown (zeros). orientation_covariance[0] = -1 marks the
 # orientation as not provided, per the sensor_msgs/Imu convention.
@@ -75,6 +83,14 @@ def _header(t_ns: int, frame_id: str) -> Any:
     return _Header(stamp=_Time(sec=sec, nanosec=nanosec), frame_id=frame_id)
 
 
+def _magnetic_field(t_ns: int, v: Any) -> Any:
+    return _MagneticField(
+        header=_header(t_ns, IMU_FRAME_ID),
+        magnetic_field=_Vector3(x=float(v[0]), y=float(v[1]), z=float(v[2])),
+        magnetic_field_covariance=_ZERO_COV,
+    )
+
+
 class DatasetWriter:
     """Writes one dataset directory.
 
@@ -92,6 +108,8 @@ class DatasetWriter:
             w.add_imu(t_ns, gyro_xyz, accel_xyz)
             w.add_image(t_ns, gray_image)
             w.add_frame_metadata(t_ns, exposure_time_s=0.01)
+            w.add_magnetic_field(t_ns, field_xyz, bias_xyz)
+            w.add_pressure(t_ns, pascal)
     """
 
     def __init__(
@@ -236,6 +254,27 @@ class DatasetWriter:
             position_covariance_type=0 if position_covariance is None else 3,
         )
         self._write(GPS_TOPIC, GPS_MSGTYPE, t_ns, msg)
+
+    def add_magnetic_field(self, t_ns: int, field: Any, bias: Any = None) -> None:
+        """Add one magnetometer sample: field in tesla, IMU axes.
+
+        bias: the platform's estimate of the phone's own field (hard-iron
+            bias) at this time, in tesla, or None. Only for raw values
+            (magnetometer.bias_corrected false); written to /imu/mag_bias
+            with the same stamp.
+        """
+        self._write(MAG_TOPIC, MAG_MSGTYPE, t_ns, _magnetic_field(t_ns, field))
+        if bias is not None:
+            self._write(MAG_BIAS_TOPIC, MAG_MSGTYPE, t_ns, _magnetic_field(t_ns, bias))
+
+    def add_pressure(self, t_ns: int, pascal: float) -> None:
+        """Add one barometer sample: air pressure in pascal."""
+        msg = _FluidPressure(
+            header=_header(t_ns, BAROMETER_FRAME_ID),
+            fluid_pressure=float(pascal),
+            variance=0.0,
+        )
+        self._write(PRESSURE_TOPIC, PRESSURE_MSGTYPE, t_ns, msg)
 
     def _document(self) -> dict[str, Any]:
         return {

@@ -9,6 +9,10 @@ data class RecordingInfo(
     val camera: Camera? = null,
     /** Null if the recording has no IMU data. */
     val imu: Imu? = null,
+    /** Null if the recording has no magnetometer data. */
+    val magnetometer: Magnetometer? = null,
+    /** Null if the recording has no barometer data. */
+    val barometer: Barometer? = null,
     /** Recorder-specific details; nothing in the pipeline relies on them. */
     val extra: Map<String, Any?> = emptyMap(),
 ) {
@@ -61,6 +65,10 @@ data class RecordingInfo(
 
     data class Imu(val rateHz: Double? = null, val biasCorrected: Boolean? = null)
 
+    data class Magnetometer(val rateHz: Double? = null, val biasCorrected: Boolean? = null)
+
+    data class Barometer(val rateHz: Double? = null)
+
     /** The document as a YAML tree, including `format` and `format_version`. */
     fun toTree(): Map<String, Any?> = buildMap {
         put("format", FORMAT_NAME)
@@ -97,6 +105,16 @@ data class RecordingInfo(
                 },
             )
         }
+        magnetometer?.let { m ->
+            put(
+                "magnetometer",
+                buildMap {
+                    m.rateHz?.let { put("rate_hz", it) }
+                    m.biasCorrected?.let { put("bias_corrected", it) }
+                },
+            )
+        }
+        barometer?.let { b -> put("barometer", buildMap { b.rateHz?.let { put("rate_hz", it) } }) }
         if (extra.isNotEmpty()) put("extra", extra)
     }
 
@@ -111,6 +129,6 @@ data class RecordingInfo(
 
     companion object {
         const val FORMAT_NAME = "vamr-dataset"
-        const val FORMAT_VERSION = 2
+        const val FORMAT_VERSION = 3
     }
 }

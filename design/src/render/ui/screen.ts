@@ -391,7 +391,14 @@ export class Screen {
   }
 
   #renderSwitches(s: AppState, now: number): void {
-    for (const key of ["autoCamera", "autoFrameRate", "imu", "gps"] as const) {
+    for (const key of [
+      "autoCamera",
+      "autoFrameRate",
+      "imu",
+      "gps",
+      "magnetometer",
+      "barometer",
+    ] as const) {
       const on = toggleOn(s.settings, key) ? 1 : 0;
       let motion = this.#switches.get(key);
       if (!motion) {

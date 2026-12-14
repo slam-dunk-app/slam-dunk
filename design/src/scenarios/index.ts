@@ -16,6 +16,7 @@ import type {
   Permissions,
   Recording,
   Thumbnail,
+  Toggle,
 } from "../core/state.ts";
 import type { Viewport } from "../core/layout.ts";
 import { cameraInUse, type Camera, type CameraSetting } from "../core/cameras.ts";
@@ -35,6 +36,8 @@ export interface StateSpec {
   readonly location?: LocationAccess;
   readonly imu?: boolean;
   readonly gps?: boolean;
+  readonly magnetometer?: boolean;
+  readonly barometer?: boolean;
   /** False for an IMU whose timestamps can't be put on the camera's clock. Default true. */
   readonly imuOnCameraClock?: boolean;
   /** Seconds the recording has been running, or absent for not recording. */
@@ -94,6 +97,8 @@ export interface Profile {
   readonly camera?: Partial<Measurements["camera"]>;
   readonly imu?: Partial<Measurements["imu"]>;
   readonly gps?: Measurements["gps"];
+  readonly magnetometer?: Measurements["magnetometer"];
+  readonly barometer?: Measurements["barometer"];
   readonly freeBytes?: number;
   readonly storageKept?: boolean;
 }
@@ -111,7 +116,7 @@ export type TapTarget =
   | "undo"
   | `fix:${"camera" | "imu" | "gps" | "persistence"}`
   | `open:${PageId}`
-  | `toggle:${"autoCamera" | "autoFrameRate" | "imu" | "gps"}`
+  | `toggle:${Toggle}`
   | `camera:${string}`
   | `fps:${FrameRate}`
   | `select:${number}`
@@ -247,6 +252,8 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
         camera: cameraChoice,
         imu: spec.imu ?? true,
         gps: spec.gps ?? true,
+        magnetometer: spec.magnetometer ?? true,
+        barometer: spec.barometer ?? true,
         frameRate,
       },
       measurements: m,
@@ -306,6 +313,8 @@ function withProfile(base: Measurements, s: Scenarios, name: string | undefined)
     camera: { ...base.camera, ...p.camera },
     imu: { ...base.imu, ...p.imu },
     gps: p.gps ?? base.gps,
+    magnetometer: p.magnetometer === undefined ? base.magnetometer : p.magnetometer,
+    barometer: p.barometer === undefined ? base.barometer : p.barometer,
     freeBytes: p.freeBytes ?? base.freeBytes,
     storageKept: p.storageKept ?? base.storageKept,
   };
@@ -377,4 +386,4 @@ export function validateScenarios(s: Scenarios): Scenarios {
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|imu|gps)|camera:[\w/.-]+|fps:(10|25|30|50|60)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|25|30|50|60)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;

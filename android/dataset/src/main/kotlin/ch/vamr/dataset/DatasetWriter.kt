@@ -119,6 +119,33 @@ class DatasetWriter(
     }
 
     /**
+     * One magnetometer sample in tesla, in the IMU's axes. With [bias] (the platform's hard-iron
+     * estimate, tesla), it's also written to /imu/mag_bias with the same timestamp.
+     */
+    fun magneticField(timeNs: Long, x: Double, y: Double, z: Double, bias: DoubleArray? = null) {
+        require(bias == null || bias.size == 3) { "bias has 3 values" }
+        mcap.message(Topic.MAG, timeNs, mayFlush = bias == null) { vector(timeNs, x, y, z) }
+        if (bias != null) mcap.message(Topic.MAG_BIAS, timeNs) { vector(timeNs, bias[0], bias[1], bias[2]) }
+    }
+
+    private fun Cdr.vector(timeNs: Long, x: Double, y: Double, z: Double) {
+        header(timeNs, IMU_FRAME)
+        f64(x)
+        f64(y)
+        f64(z)
+        f64s(ZERO_COVARIANCE)
+    }
+
+    /** One barometer sample: air pressure in pascal. */
+    fun pressure(timeNs: Long, pascal: Double) {
+        mcap.message(Topic.PRESSURE, timeNs) {
+            header(timeNs, BAROMETER_FRAME)
+            f64(pascal)
+            f64(0.0)
+        }
+    }
+
+    /**
      * Finishes the bag and writes bag/metadata.yaml. [finalInfo] replaces the recording.yaml written
      * at the start, e.g. without the imu section if no IMU data came.
      */

@@ -60,12 +60,14 @@ export interface Settings {
   readonly camera: CameraSetting;
   readonly imu: boolean;
   readonly gps: boolean;
+  readonly magnetometer: boolean;
+  readonly barometer: boolean;
   /** What the user asked for; the rate in use may differ (see frame-rate.ts). */
   readonly frameRate: FrameRateSetting;
 }
 
 /** The settings that are switches. */
-export type Toggle = "autoCamera" | "autoFrameRate" | "imu" | "gps";
+export type Toggle = "autoCamera" | "autoFrameRate" | "imu" | "gps" | "magnetometer" | "barometer";
 
 export const toggleOn = (on: Settings, t: Toggle): boolean =>
   t === "autoCamera"
@@ -128,6 +130,10 @@ export interface Measurements {
   };
   /** `accuracyM` is null until the first fix. */
   readonly gps: { readonly accuracyM: number | null; readonly intervalS: number };
+  /** The magnetometer's rate as measured; null if the device has none the app can record. */
+  readonly magnetometer: { readonly rateHz: number } | null;
+  /** The barometer's rate as measured; null if the device has none (many phones don't). */
+  readonly barometer: { readonly rateHz: number } | null;
   readonly freeBytes: number;
   /**
    * The browser keeps the stored recordings until they're deleted (persistent storage). Always

@@ -16,14 +16,16 @@ and joins. The `stroke-width` in each file is the default for drops
 | `help.svg`                                        | Capability not known               |
 | `globe.svg`                                       | Unsupported browser (web)          |
 | `camera.svg`, `imu.svg`, `gps.svg`, `storage.svg` | Status rows                        |
+| `magnetometer.svg`, `barometer.svg`               | Status rows                        |
 | `camera-off.svg`                                  | Camera message                     |
 | `folder.svg`, `share.svg`, `delete.svg`           | Recordings page                    |
 | `download.svg`                                    | Recordings page (web)              |
 | `laptop.svg`                                      | Pairing card, laptops in settings  |
 
-`settings`, `camera`, `camera-off`, `status`, `gps`, `storage`, `close` and
-`globe` are based on [Lucide](https://lucide.dev) icons (`settings`, `camera`,
-`camera-off`, `activity`, `map-pin`, `hard-drive`, `x`, `globe`), used under the ISC
+`settings`, `camera`, `camera-off`, `status`, `gps`, `storage`, `close`,
+`globe`, `magnetometer` and `barometer` are based on [Lucide](https://lucide.dev)
+icons (`settings`, `camera`, `camera-off`, `activity`, `map-pin`, `hard-drive`,
+`x`, `globe`, `magnet`, `gauge`), used under the ISC
 licence in [`LICENSE-lucide`](LICENSE-lucide). The others are our own.
 
 Android converts these files to vector drawables at build time; iOS asset

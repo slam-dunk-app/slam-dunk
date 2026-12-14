@@ -207,6 +207,9 @@ function settings(s: AppState, ctx: PageContext): HTMLElement {
     h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
     toggle("imu"),
     toggle("gps"),
+    // Only where the device has them.
+    s.measurements.magnetometer !== null ? toggle("magnetometer") : null,
+    s.measurements.barometer !== null ? toggle("barometer") : null,
     s.web ? null : laptops(s, ctx),
   );
 }

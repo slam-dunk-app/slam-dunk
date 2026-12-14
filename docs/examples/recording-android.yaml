@@ -1,7 +1,7 @@
 # A recording from an Android phone that provides most optional values,
 # with a camera calibration and IMU noise from earlier calibrations.
 format: vamr-dataset
-format_version: 2
+format_version: 3
 
 device:
   model: Google Pixel 9a
@@ -43,3 +43,10 @@ imu:
     accel_random_walk: 0.003
     gyro_noise_density: 0.002
     gyro_random_walk: 0.0002
+
+magnetometer:
+  rate_hz: 100
+  bias_corrected: false
+
+barometer:
+  rate_hz: 25

@@ -14,6 +14,9 @@ import android.os.SystemClock
 import ch.vamr.dataset.GpsSample
 import ch.vamr.dataset.ImuInterpolator
 import ch.vamr.dataset.ImuSample
+import ch.vamr.dataset.MagSample
+import ch.vamr.dataset.PressureSample
+import ch.vamr.dataset.Sample
 
 /**
  * Gyroscope and accelerometer at their fastest rate, paired into IMU samples. Prefers the
@@ -91,6 +94,122 @@ class Imu(private val manager: SensorManager, private val onSample: (ImuSample) 
     }
 
     fun description(): String? = gyro?.let { "${it.vendor} ${it.name}" }
+}
+
+/**
+ * One sensor at its fastest rate, without batching, on a thread of its own. Timestamps are boot
+ * time, the camera's clock, as for the IMU.
+ */
+abstract class StreamingSensor(
+    private val manager: SensorManager,
+    protected val sensor: Sensor?,
+    private val threadName: String,
+    private val onSample: (Sample) -> Unit,
+) {
+    private var thread: HandlerThread? = null
+    /** The current start's listener; null while stopped. Callbacks of a stopped one are ignored. */
+    @Volatile
+    private var listener: SensorEventListener? = null
+
+    val available: Boolean
+        get() = sensor != null
+
+    /** The rate the sensor says it can deliver at most, in Hz; null if it doesn't say. */
+    val nominalRateHz: Double?
+        get() = sensor?.minDelay?.takeIf { it > 0 }?.let { 1e6 / it }
+
+    /** The last [RECENT] timestamps, a ring, for [measuredRateHz]; guarded by itself. */
+    private val recent = LongArray(RECENT)
+    /** Where the next one goes, and how many there are. */
+    private var recentNext = 0
+    private var recentCount = 0
+
+    /**
+     * The rate the sensor delivers, over its recent samples; null while they're too few, or if
+     * none arrived in the last second (stopped, or a sensor that reports only on change).
+     */
+    fun measuredRateHz(): Double? = synchronized(recent) {
+        if (recentCount < MIN_RECENT) return null
+        val last = recent[(recentNext + RECENT - 1) % RECENT]
+        val first = recent[(recentNext + RECENT - recentCount) % RECENT]
+        if (SystemClock.elapsedRealtimeNanos() - last > 1_000_000_000L || last <= first) return null
+        (recentCount - 1) * 1e9 / (last - first)
+    }
+
+    protected abstract fun sample(e: SensorEvent): Sample
+
+    fun start() {
+        if (sensor == null || thread != null) return
+        val t = HandlerThread(threadName).apply { start() }
+        thread = t
+        val l = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) {
+                if (listener !== this) return
+                synchronized(recent) {
+                    recent[recentNext] = e.timestamp
+                    recentNext = (recentNext + 1) % RECENT
+                    recentCount = minOf(recentCount + 1, RECENT)
+                }
+                onSample(sample(e))
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
+        }
+        listener = l
+        manager.registerListener(l, sensor, SensorManager.SENSOR_DELAY_FASTEST, 0, Handler(t.looper))
+    }
+
+    fun stop() {
+        listener?.let { manager.unregisterListener(it) }
+        listener = null
+        synchronized(recent) { recentCount = 0 }
+        thread?.quitSafely()
+        thread = null
+    }
+
+    fun description(): String? = sensor?.let { "${it.vendor} ${it.name}" }
+
+    private companion object {
+        const val RECENT = 64
+        const val MIN_RECENT = 8
+    }
+}
+
+/**
+ * The magnetometer, in tesla (Android reports µT). Prefers the uncalibrated sensor: raw values,
+ * with the platform's hard-iron estimate alongside, since that estimate can jump (see the dataset
+ * format, magnetometer.bias_corrected).
+ */
+class Magnetometer(manager: SensorManager, onSample: (Sample) -> Unit) : StreamingSensor(
+    manager,
+    manager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED) ?: manager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD),
+    "magnetometer",
+    onSample,
+) {
+    /** True if values come without the platform's bias correction. */
+    val raw: Boolean
+        get() = sensor?.type == Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED
+
+    override fun sample(e: SensorEvent): Sample {
+        val v = e.values
+        // Uncalibrated: x, y, z, then the bias estimate for each.
+        val bias = if (raw && v.size >= 6) doubleArrayOf(v[3] * UT, v[4] * UT, v[5] * UT) else null
+        return MagSample(e.timestamp, v[0] * UT, v[1] * UT, v[2] * UT, bias)
+    }
+
+    private companion object {
+        const val UT = 1e-6
+    }
+}
+
+/** The barometer, in pascal (Android reports hPa). */
+class Barometer(manager: SensorManager, onSample: (Sample) -> Unit) : StreamingSensor(
+    manager,
+    manager.getDefaultSensor(Sensor.TYPE_PRESSURE),
+    "barometer",
+    onSample,
+) {
+    override fun sample(e: SensorEvent): Sample = PressureSample(e.timestamp, e.values[0] * 100.0)
 }
 
 /**
