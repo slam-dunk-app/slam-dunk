@@ -3,11 +3,14 @@
 # The hub's web app (hub/app), built once on the host architecture so that
 # running it needs no Node.js and cross-arch builds avoid QEMU overhead.
 FROM --platform=$BUILDPLATFORM node:22-slim AS app
-WORKDIR /app
+# The repository's layout: the web app imports its icons from design/.
+WORKDIR /src/hub/app
 COPY hub/app/package.json hub/app/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --no-audit --no-fund
 COPY hub/app/ ./
+COPY design/icons /src/design/icons
+COPY design/app-icon/mark-dark.svg design/app-icon/favicon.svg /src/design/app-icon/
 RUN npm run build
 
 # Shared ROS 2 C++/colcon toolchain used by both builder stages in parallel.
@@ -143,7 +146,7 @@ COPY --from=vamr-builder /opt/vamr_ws/install /opt/vamr_ws/install
 
 # The hub (scripts/hub.sh): its server and the built web app
 COPY hub/vamr_hub /opt/vamr/hub/vamr_hub
-COPY --from=app /app/dist /opt/vamr/hub/app
+COPY --from=app /src/hub/app/dist /opt/vamr/hub/app
 
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
