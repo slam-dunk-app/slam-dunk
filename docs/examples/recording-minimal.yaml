@@ -1,4 +1,4 @@
 # The least a recording.yaml can contain. Together with a bag that has only
 # images, this is a dataset for visual odometry.
 format: vamr-dataset
-format_version: 4
+format_version: 5

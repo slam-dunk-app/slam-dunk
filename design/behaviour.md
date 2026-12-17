@@ -299,7 +299,7 @@ what no platform can detect (edge enhancement, distortion correction).
 ### Settings
 
 The camera, then the frame rate and the exposure (which depend on the
-camera), then IMU,
+camera), then lossless images (off by default), then IMU,
 GPS, magnetometer and barometer, each on or off and on by default, then the
 laptops the phone is paired with (see Laptops). The magnetometer and the
 barometer show only where the device has them: many phones have no
@@ -307,6 +307,14 @@ barometer, and browsers offer neither. Neither needs a permission, so
 neither can raise a problem: they're extras the pipeline doesn't rely on. The camera is always recorded, so it has no on/off
 switch. Resolution isn't a setting (yet): one fixed, good default means fewer
 setup assumptions than options would.
+
+Images are recorded as JPEG of quality 90 unless **Lossless images** is on.
+JPEG takes about a sixth of the storage, and at that quality it moves the
+features odometry tracks by a few hundredths of a pixel, far less than their
+own noise. Lossless keeps the pixels exactly as the camera delivered them,
+for when that matters more than storage. The storage row's minutes left
+follow the switch: each way has its own estimate, learned from the
+recordings made that way.
 
 The defaults: the camera and the frame rate chosen automatically (see below),
 at the sensor's aspect ratio with about 720 rows, focus fixed at infinity (on
@@ -933,7 +941,7 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Web cards                          | Browser version: recordings are lower quality than with the Android app. · _Got it_ / Recording saved – download it to keep it · _Download_                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Safari                             | **Safari isn't supported yet** · This version of the app runs in Chrome, Edge and Firefox. · _Copy link_ / **This browser isn't supported yet** · This version of the app doesn't run on iPhone and iPad yet.                                                                                                                                                                                                                                                                                                                                                                       |
 | Settings, camera                   | Automatic camera · The widest back camera / Ultra-wide · Main · Telephoto · Front · Front ultra-wide · Front main · Back camera · Front camera / 108° · up to 60 fps / 27° · narrow view / None of the frame rates / Not on this device / The telephoto 3× isn't on this device. Recording with the ultra-wide. / The main camera can't record at any of the frame rates. Recording with the ultra-wide. / A narrow view gives tracking little to hold on to. / Camera · Front camera · the only one / None on this device / The cameras show here once the app may use the camera. |
-| Settings                           | IMU · Rotation and acceleration / GPS · Position / Magnetometer · Magnetic field / Barometer · Air pressure / Automatic frame rate · Best rate for this camera and the local lights / N fps isn't available on this camera. Recording at N fps. / N fps needs an exposure time set. Recording at N fps. / Automatic exposure · The phone adjusts it, also while recording / At start · 5 ms · 10 ms · 20 ms / N ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead.                                                                           |
+| Settings                           | Lossless images · Exact pixels, about 6 times the storage / IMU · Rotation and acceleration / GPS · Position / Magnetometer · Magnetic field / Barometer · Air pressure / Automatic frame rate · Best rate for this camera and the local lights / N fps isn't available on this camera. Recording at N fps. / N fps needs an exposure time set. Recording at N fps. / Automatic exposure · The phone adjusts it, also while recording / At start · 5 ms · 10 ms · 20 ms / N ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead.               |
 | Recordings                         | N recordings · N GB / Show folder / Share / Folder / Delete / Download / Not downloaded / No recordings yet. / Recording deleted · _Undo_ / On charge / On N laptops / Sending to charge · N %                                                                                                                                                                                                                                                                                                                                                                                      |
 | Laptops                            | Pair with charge? · _Pair_ / Waiting for charge… / Connect charge to this phone's hotspot / Paired with charge / Network access off – needed to pair with charge · _Allow_ / _Open settings_ / **Network access off** · Laptops can't fetch recordings. · _Allow_ / Laptops / Connected / Sending / Last seen 14:32 / Last seen 10 Nov / Not connected yet / Remove / No laptop yet · Point the camera at the code on the hub's page. / Notification: Sending to charge · N %                                                                                                       |
 

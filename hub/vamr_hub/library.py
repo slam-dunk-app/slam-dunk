@@ -540,13 +540,19 @@ def _describe(recording: Path) -> dict[str, Any]:
         t["topic_metadata"]["name"]: t["message_count"]
         for t in bag.get("topics_with_message_count", [])
     }
-    if "/camera/image_raw" not in topics:
-        raise ValueError("The recording has no camera images (/camera/image_raw).")
+    # Lossless or JPEG (docs/dataset-format.md, "Images").
+    image_topics = [t for t in ("/camera/image_raw", "/camera/image_raw/compressed") if t in topics]
+    if not image_topics:
+        raise ValueError("The recording has no camera images (/camera/image_raw or /camera/image_raw/compressed).")
+    if len(image_topics) > 1:
+        raise ValueError(
+            "The recording has camera images twice, lossless and JPEG; a recording stores them one way."
+        )
     device = rec.get("device", {})
     return {
         "device": " ".join(str(device.get(k)) for k in ("manufacturer", "model") if device.get(k)) or None,
         "duration_s": round(bag.get("duration", {}).get("nanoseconds", 0) / 1e9, 2),
-        "images": topics.get("/camera/image_raw", 0),
+        "images": topics[image_topics[0]],
         "imu": "/imu/data_raw" in topics,
         "warnings": list(info.warnings),
     }

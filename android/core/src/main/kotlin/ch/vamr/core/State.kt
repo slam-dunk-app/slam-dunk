@@ -36,7 +36,7 @@ enum class Sensor { CAMERA, IMU, GPS, MAGNETOMETER, BAROMETER }
 enum class Level { WARNING, ERROR }
 
 /** The settings that are switches. */
-enum class Setting { AUTO_CAMERA, AUTO_FRAME_RATE, AUTO_EXPOSURE, IMU, GPS, MAGNETOMETER, BAROMETER }
+enum class Setting { AUTO_CAMERA, AUTO_FRAME_RATE, AUTO_EXPOSURE, LOSSLESS_IMAGES, IMU, GPS, MAGNETOMETER, BAROMETER }
 
 data class Permissions(
     val camera: CameraAccess = CameraAccess.GRANTED,
@@ -62,6 +62,8 @@ data class Settings(
     val camera: CameraSetting = CameraSetting.Auto,
     /** Who decides the exposure, and how (see Exposure.kt). */
     val exposure: ExposureSetting = ExposureSetting(),
+    /** Images as the camera delivered them, rather than as JPEG (about 6 times smaller). */
+    val losslessImages: Boolean = false,
 ) {
     /** Whether a switch is on. */
     operator fun get(s: Setting) = when (s) {
@@ -72,6 +74,7 @@ data class Settings(
         Setting.BAROMETER -> barometer
         Setting.AUTO_FRAME_RATE -> frameRate == FrameRateSetting.Auto
         Setting.AUTO_EXPOSURE -> exposure.auto
+        Setting.LOSSLESS_IMAGES -> losslessImages
     }
 }
 
@@ -510,6 +513,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         Setting.GPS -> s.copy(settings = s.settings.copy(gps = !s.settings.gps))
         Setting.MAGNETOMETER -> s.copy(settings = s.settings.copy(magnetometer = !s.settings.magnetometer))
         Setting.BAROMETER -> s.copy(settings = s.settings.copy(barometer = !s.settings.barometer))
+        Setting.LOSSLESS_IMAGES -> s.copy(settings = s.settings.copy(losslessImages = !s.settings.losslessImages))
         Setting.AUTO_EXPOSURE -> {
             val on = s.settings.exposure
             s.copy(settings = s.settings.copy(exposure = on.copy(auto = !on.auto)))

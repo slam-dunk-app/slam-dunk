@@ -18,6 +18,8 @@ from vamr_dataset.format import (
     BAG_DIR,
     BAROMETER_FRAME_ID,
     CAMERA_FRAME_ID,
+    COMPRESSED_IMAGE_MSGTYPE,
+    COMPRESSED_IMAGE_TOPIC,
     FORMAT_NAME,
     FORMAT_VERSION,
     FRAME_METADATA_MSG,
@@ -32,6 +34,7 @@ from vamr_dataset.format import (
     IMU_FRAME_ID,
     IMU_MSGTYPE,
     IMU_TOPIC,
+    JPEG_FORMAT,
     MAG_BIAS_TOPIC,
     MAG_MSGTYPE,
     MAG_TOPIC,
@@ -39,6 +42,7 @@ from vamr_dataset.format import (
     PRESSURE_MSGTYPE,
     PRESSURE_TOPIC,
 )
+from vamr_dataset.jpeg import encode_jpeg, jpeg_problem
 from vamr_dataset.recording import RecordingError, validate_recording
 
 # Standard messages are identical across ROS 2 releases; add our own type.
@@ -48,6 +52,7 @@ TYPESTORE.register(get_types_from_msg(FRAME_METADATA_MSG, FRAME_METADATA_MSGTYPE
 _Time = TYPESTORE.types["builtin_interfaces/msg/Time"]
 _Header = TYPESTORE.types["std_msgs/msg/Header"]
 _Image = TYPESTORE.types[IMAGE_MSGTYPE]
+_CompressedImage = TYPESTORE.types[COMPRESSED_IMAGE_MSGTYPE]
 _Imu = TYPESTORE.types[IMU_MSGTYPE]
 _Vector3 = TYPESTORE.types["geometry_msgs/msg/Vector3"]
 _Quaternion = TYPESTORE.types["geometry_msgs/msg/Quaternion"]
@@ -102,6 +107,11 @@ class DatasetWriter:
     into place when the block ends without error, so an existing dataset (with
     overwrite=True) survives a failed conversion.
 
+    With `jpeg_quality` (1-100), images are stored as JPEG on
+    /camera/image_raw/compressed, and recording.yaml says the quality
+    (camera.jpeg_quality). Without, they are stored as they are on
+    /camera/image_raw.
+
     Usage::
 
         with DatasetWriter(out_dir, {"camera": {"facing": "back"}}) as w:
@@ -118,10 +128,24 @@ class DatasetWriter:
         recording: dict[str, Any],
         *,
         overwrite: bool = False,
+        jpeg_quality: int | None = None,
     ) -> None:
         self.out_dir = Path(out_dir)
         self.overwrite = overwrite
         self.recording = copy.deepcopy(recording)
+        self.jpeg_quality = jpeg_quality
+        given = self.recording.get("camera", {}).get("jpeg_quality")
+        if jpeg_quality is None and given is not None:
+            raise RecordingError(
+                "camera.jpeg_quality is only for JPEG images (pass jpeg_quality)"
+            )
+        if jpeg_quality is not None:
+            if given is not None and given != jpeg_quality:
+                raise RecordingError(
+                    f"camera.jpeg_quality is {given}, but the images are written "
+                    f"with quality {jpeg_quality}"
+                )
+            self.recording.setdefault("camera", {})["jpeg_quality"] = jpeg_quality
         # Validate now, before any data is written.
         problems = validate_recording(self._document())
         if problems:
@@ -157,24 +181,64 @@ class DatasetWriter:
             shutil.rmtree(self._tmp_dir, ignore_errors=True)
 
     def _write(self, topic: str, msgtype: str, t_ns: int, msg: Any) -> None:
+        self._write_serialized(topic, msgtype, t_ns, TYPESTORE.serialize_cdr(msg, msgtype))
+
+    def _write_serialized(self, topic: str, msgtype: str, t_ns: int, raw: bytes) -> None:
+        """Write a message that is serialized already (CDR)."""
         conn = self._conns.get(topic)
         if conn is None:
             conn = self._writer.add_connection(topic, msgtype, typestore=TYPESTORE)
             self._conns[topic] = conn
-        self._writer.write(conn, int(t_ns), TYPESTORE.serialize_cdr(msg, msgtype))
+        self._writer.write(conn, int(t_ns), raw)
         self.counts[topic] = self.counts.get(topic, 0) + 1
 
-    def add_image(self, t_ns: int, gray: np.ndarray) -> None:
-        """Add one 8-bit grayscale image (height x width)."""
-        if gray.dtype != np.uint8 or gray.ndim != 2:
-            raise ValueError("expected a 2-D uint8 grayscale image")
-        height, width = gray.shape
+    def _copy(self, source: Any, t_ns: int, raw: bytes) -> None:
+        """Write a message read from another bag, on a connection like its
+        own: same type, message definition, hash and QoS, also for types this
+        package doesn't know (e.g. a recorder's own topic)."""
+        conn = self._conns.get(source.topic)
+        if conn is None:
+            msgdef = getattr(source.msgdef, "data", None) or None
+            ext = source.ext
+            if msgdef is None:
+                conn = self._writer.add_connection(source.topic, source.msgtype, typestore=TYPESTORE)
+            else:
+                conn = self._writer.add_connection(
+                    source.topic,
+                    source.msgtype,
+                    msgdef=msgdef,
+                    rihs01=source.digest or None,
+                    serialization_format=getattr(ext, "serialization_format", "cdr"),
+                    offered_qos_profiles=getattr(ext, "offered_qos_profiles", ()),
+                )
+            self._conns[source.topic] = conn
+        self._writer.write(conn, int(t_ns), raw)
+        self.counts[source.topic] = self.counts.get(source.topic, 0) + 1
+
+    @property
+    def image_topic(self) -> str:
+        """The topic images go to: /camera/image_raw, or its compressed
+        variant with `jpeg_quality`."""
+        return IMAGE_TOPIC if self.jpeg_quality is None else COMPRESSED_IMAGE_TOPIC
+
+    def _image_size(self, width: int, height: int) -> None:
         if self.image_size is None:
             self.image_size = (width, height)
         elif self.image_size != (width, height):
             raise ValueError(
                 f"image size changed from {self.image_size} to {(width, height)}"
             )
+
+    def add_image(self, t_ns: int, gray: np.ndarray) -> None:
+        """Add one 8-bit grayscale image (height x width), as JPEG with
+        `jpeg_quality`."""
+        if gray.dtype != np.uint8 or gray.ndim != 2:
+            raise ValueError("expected a 2-D uint8 grayscale image")
+        if self.jpeg_quality is not None:
+            self.add_jpeg(t_ns, encode_jpeg(gray, self.jpeg_quality))
+            return
+        height, width = gray.shape
+        self._image_size(width, height)
         msg = _Image(
             header=_header(t_ns, CAMERA_FRAME_ID),
             height=height,
@@ -185,6 +249,24 @@ class DatasetWriter:
             data=np.ascontiguousarray(gray).reshape(-1),
         )
         self._write(IMAGE_TOPIC, IMAGE_MSGTYPE, t_ns, msg)
+
+    def add_jpeg(self, t_ns: int, data: bytes) -> None:
+        """Add one image that is a JPEG already, e.g. from a recorder that
+        stores JPEGs. Only with `jpeg_quality`, which should be the quality it
+        was encoded with."""
+        if self.jpeg_quality is None:
+            raise ValueError("JPEG images need a DatasetWriter with jpeg_quality")
+        info, problem = jpeg_problem(data)
+        if problem is not None:
+            raise ValueError(f"not a valid dataset image: {problem}")
+        assert info is not None
+        self._image_size(info.width, info.height)
+        msg = _CompressedImage(
+            header=_header(t_ns, CAMERA_FRAME_ID),
+            format=JPEG_FORMAT,
+            data=np.frombuffer(data, dtype=np.uint8),
+        )
+        self._write(COMPRESSED_IMAGE_TOPIC, COMPRESSED_IMAGE_MSGTYPE, t_ns, msg)
 
     def add_imu(self, t_ns: int, gyro: Any, accel: Any) -> None:
         """Add one IMU sample: gyro in rad/s, accel in m/s^2, IMU axes."""

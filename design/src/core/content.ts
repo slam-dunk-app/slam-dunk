@@ -547,6 +547,7 @@ export const SETTINGS = {
   gps: { name: "GPS", detail: "Position" },
   magnetometer: { name: "Magnetometer", detail: "Magnetic field" },
   barometer: { name: "Barometer", detail: "Air pressure" },
+  losslessImages: { name: "Lossless images", detail: "Exact pixels, about 6 times the storage" },
   autoFrameRate: {
     name: "Automatic frame rate",
     detail: "Best rate for this camera and the local lights",

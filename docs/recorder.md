@@ -44,7 +44,22 @@ by row without its padding.
 | Edge enhancement | Off, where the camera allows it. | It creates false corners. |
 | White balance | Automatic until it settles, then locked. | It shifts the gray levels. |
 | Exposure | A setting (below): by default 10 ms, with the ISO picked when recording starts, then fixed. | Exposure changes alter what the tracker sees. |
+| Images | JPEG of quality 90 (`/camera/image_raw/compressed`), or lossless (`/camera/image_raw`) with the setting Lossless images. See below. | JPEG takes about a sixth of the storage; at quality 90 it moves tracked features by a few hundredths of a pixel. |
 | Frame rate | A setting: 10, 25, 30, 50 or 60 fps, by default chosen automatically: the highest the camera can do, among equally high ones the local power grid's (25 and 50 on 50 Hz, 30 and 60 on 60 Hz). See `design/behaviour.md`, "Frame rate". | A rate that divides the lights' flicker keeps any banding still from frame to frame. |
+
+**Images.** The camera delivers YUV; the app records the luma (Y) plane, 8-bit
+grayscale. By default it stores each image as a JPEG of quality 90, encoded
+with Android's own encoder (`YuvImage`, native libjpeg-turbo) on the
+dataset writer's thread. That encoder only takes colour images, so the
+grayscale image goes in with neutral colour: the JPEG is YCbCr, about 5 %
+larger than a grayscale one, and its luma is the image exactly. On a Pixel 9a
+at 1024 × 768 and 30 fps, a bright scene takes about 2.3 MB/s instead of
+13 MB/s lossless. On such a recording, re-encoded as JPEG of quality 90, KLT
+tracking moved features by 0.02 px (median) against the lossless images, and
+lost no more tracks. With **Lossless images** on, the images are stored as they
+are, and only the bag's zstd compression applies. If the writer can't keep up
+(a slow phone), frames are dropped and counted in `recording.yaml`
+(`extra.dropped.frames_writer_behind`), as before.
 
 **Exposure.** Phones' auto-exposure lets the exposure time grow to a whole
 frame (33 ms) in dim light, which blurs images whenever the phone moves. So by
@@ -190,9 +205,11 @@ the 300 MB reserve, divided by the bytes a second of recording takes. That
 rate comes from the camera settings (pixels per frame times frames per
 second) and the bytes per pixel the last five recordings took, the largest of
 them: dark, noisy scenes compress worse, and an estimate that is too long
-would stop a recording early. Before the first recording it assumes 0.65
-bytes per pixel. On a Pixel 9a two recordings took 0.56 (bright) and 0.62
-(partly dark). While recording, the rate is this recording's own over the last
+would stop a recording early. JPEG and lossless recordings each have their
+own estimate, learned from the recordings made that way. Before the first
+recording it assumes 0.15 bytes per pixel for JPEG and 0.65 for lossless. On a
+Pixel 9a a bright JPEG recording took 0.10, and two lossless ones took 0.56
+(bright) and 0.62 (partly dark). While recording, the rate is this recording's own over the last
 10 s whenever that is higher.
 
 Recordings go to `Documents/SLAM Dunk/<yyyy-MM-dd_HH-mm-ss>/`, a shared

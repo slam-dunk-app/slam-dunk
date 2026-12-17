@@ -157,9 +157,18 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
     private var started = false
     private var lastMeasure = 0L
-    /** Learned from earlier recordings; updated on the storage thread when one finishes. */
+    /**
+     * Learned from earlier recordings, one for lossless images and one for JPEG; updated on the
+     * storage thread when one finishes.
+     */
     @Volatile
-    private var sizeEstimate = SizeEstimate.parse(prefs.getString(KEY_SIZE_ESTIMATE, null))
+    private var losslessEstimate = SizeEstimate.parse(prefs.getString(KEY_SIZE_ESTIMATE, null), jpeg = false)
+
+    @Volatile
+    private var jpegEstimate = SizeEstimate.parse(prefs.getString(KEY_SIZE_ESTIMATE_JPEG, null), jpeg = true)
+
+    /** Whether the recording in progress stores JPEG images; main thread only. */
+    private var recordingJpeg = true
 
     /** The recording in progress's own rate; main thread only. */
     private var recentRate: RecentRate? = null
@@ -202,6 +211,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             frameRate = loadFrameRate(),
             camera = loadCamera(),
             exposure = loadExposure(),
+            losslessImages = prefs.getBoolean(KEY_LOSSLESS_IMAGES, false),
         )
         mutableStateOf(
             AppState(
@@ -278,6 +288,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     is CameraSetting.Chosen -> putString(KEY_CAMERA_ID, c.id).putString(KEY_CAMERA_NAME, c.name)
                 }
                 putBoolean(KEY_EXPOSURE_AUTO, after.settings.exposure.auto).putString(KEY_EXPOSURE_CHOICE, after.settings.exposure.choice.key)
+                putBoolean(KEY_LOSSLESS_IMAGES, after.settings.losslessImages)
             }
             applySensors()
         }
@@ -585,6 +596,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         // Measured before the recording starts, so the header can be written (or sent) first.
         val measuredRate = measuredImuRateHz()
         val nominalRate = imu.nominalRateHz
+        // JPEG unless lossless is asked for (dataset-format.md, "Images").
+        val jpegQuality = if (s.settings.losslessImages) null else JPEG_QUALITY
+        recordingJpeg = jpegQuality != null
         val info = RecordingInfo(
             device = RecordingInfo.Device(
                 model = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}",
@@ -596,6 +610,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 facing = if (c.facing == Facing.FRONT) RecordingInfo.Facing.FRONT else RecordingInfo.Facing.BACK,
                 // Documented for CaptureResult.SENSOR_TIMESTAMP.
                 timestampRefersTo = RecordingInfo.TimestampRefersTo.START_OF_EXPOSURE,
+                jpegQuality = jpegQuality,
                 device = c.deviceParameters(),
             ),
             imu = if (withImu) RecordingInfo.Imu(rateHz = (measuredRate ?: nominalRate)?.let { Math.round(it * 10) / 10.0 }, biasCorrected = !imu.raw) else null,
@@ -623,7 +638,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         thumbnail.set(null)
         recentRate = RecentRate()
         try {
-            val r = Recorder(storage.dir(id), info, withImu, withGps, withMagnetometer, withBarometer, RECORDER) { error ->
+            val r = Recorder(storage.dir(id), info, withImu, withGps, withMagnetometer, withBarometer, jpegQuality, RECORDER) { error ->
                 Log.e(TAG, "writing failed", error)
                 main.post {
                     if (state.value.recording != null) {
@@ -659,6 +674,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         recentRate = null
         val thumb = thumbnail.getAndSet(null)
         val discard = discardRecording.get()
+        val jpeg = recordingJpeg
         io.execute {
             val result = runCatching { r.finish({ imu.lastSampleNs }, emptyMap()) }.getOrNull()
             if (discard) {
@@ -672,9 +688,12 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 storage.recoverUnfinished()
             } else {
                 val size = c?.size
-                if (size != null) {
-                    sizeEstimate = sizeEstimate.learn(result.summary, size.width, size.height)
-                    prefs.edit { putString(KEY_SIZE_ESTIMATE, sizeEstimate.serialize()).remove(KEY_DATA_RATE_OLD) }
+                if (size != null && jpeg) {
+                    jpegEstimate = jpegEstimate.learn(result.summary, size.width, size.height)
+                    prefs.edit { putString(KEY_SIZE_ESTIMATE_JPEG, jpegEstimate.serialize()).remove(KEY_DATA_RATE_OLD) }
+                } else if (size != null) {
+                    losslessEstimate = losslessEstimate.learn(result.summary, size.width, size.height)
+                    prefs.edit { putString(KEY_SIZE_ESTIMATE, losslessEstimate.serialize()).remove(KEY_DATA_RATE_OLD) }
                 }
             }
             thumb?.let { storage.saveThumbnail(id, it) }
@@ -696,7 +715,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
      */
     private fun dataRate(settings: AppSettings = state.value.settings): Double {
         val c = choiceFor(settings) ?: return FALLBACK_DATA_RATE
-        val planned = sizeEstimate.bytesPerSecond(c.size.width, c.size.height, rateNow(settings).toDouble())
+        // While recording, as that recording stores its images; otherwise as the next one would.
+        val jpeg = if (recorder != null) recordingJpeg else !settings.losslessImages
+        val estimate = if (jpeg) jpegEstimate else losslessEstimate
+        val planned = estimate.bytesPerSecond(c.size.width, c.size.height, rateNow(settings).toDouble())
         val recent = if (recorder != null) recentRate?.bytesPerSecond() else null
         return maxOf(planned, recent ?: 0.0)
     }
@@ -924,7 +946,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
         /** Below this share of the rate asked for, a rate counts as unavailable. */
         private const val FRAME_RATE_SHORTFALL = 0.95
+        /** The size estimate of lossless recordings (all recordings were, before JPEG). */
         private const val KEY_SIZE_ESTIMATE = "sizeEstimate"
+        private const val KEY_SIZE_ESTIMATE_JPEG = "sizeEstimateJpeg"
+        private const val KEY_LOSSLESS_IMAGES = "losslessImages"
+
+        /** At 90, JPEG moves tracked features by a few hundredths of a pixel (dataset-format.md). */
+        const val JPEG_QUALITY = 90
 
         /** Bytes per second, as the app learned them before [SizeEstimate]; removed when seen. */
         private const val KEY_DATA_RATE_OLD = "dataRate"

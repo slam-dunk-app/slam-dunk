@@ -19,17 +19,21 @@ from ruamel.yaml import YAML
 
 from vamr_dataset.format import (
     BAG_DIR,
+    COMPRESSED_IMAGE_TOPIC,
     FRAME_METADATA_TOPIC,
     GPS_TOPIC,
     IMAGE_ENCODING,
     IMAGE_TOPIC,
+    IMAGE_TOPICS,
     IMU_TOPIC,
+    JPEG_FORMAT,
     MAG_BIAS_TOPIC,
     MAG_TOPIC,
     METADATA_FILE,
     PRESSURE_TOPIC,
     TOPIC_TYPES,
 )
+from vamr_dataset.jpeg import jpeg_problem
 from vamr_dataset.recording import validate_recording
 from vamr_dataset.writer import TYPESTORE
 
@@ -129,7 +133,8 @@ def check_dataset(path: Path | str) -> Report:
 
     image_t: list[int] = []
     sizes: set[tuple[int, int]] = set()
-    encodings: set[str] = set()
+    encodings: set[str] = set()  # Image.encoding, or CompressedImage.format
+    bad_jpegs: list[str] = []
     imu_t: list[int] = []
     accel: list[tuple[float, float, float]] = []
     gyro: list[tuple[float, float, float]] = []
@@ -145,8 +150,17 @@ def check_dataset(path: Path | str) -> Report:
 
     with Reader(bag) as reader:
         topics = {c.topic: c.msgtype for c in reader.connections}
-        if IMAGE_TOPIC not in topics:
-            report.errors.append(f"bag has no {IMAGE_TOPIC} topic")
+        image_topics = [t for t in IMAGE_TOPICS if t in topics]
+        if not image_topics:
+            report.errors.append(
+                f"bag has no {IMAGE_TOPIC} or {COMPRESSED_IMAGE_TOPIC} topic"
+            )
+        elif len(image_topics) > 1:
+            report.errors.append(
+                f"bag has both {IMAGE_TOPIC} and {COMPRESSED_IMAGE_TOPIC}; a dataset "
+                f"stores its images one way"
+            )
+        image_topic = image_topics[0] if image_topics else IMAGE_TOPIC
         for topic, msgtype in topics.items():
             expected = TOPIC_TYPES.get(topic)
             if expected is None:
@@ -162,6 +176,14 @@ def check_dataset(path: Path | str) -> Report:
                 image_t.append(t)
                 sizes.add((msg.width, msg.height))
                 encodings.add(msg.encoding)
+            elif conn.topic == COMPRESSED_IMAGE_TOPIC:
+                image_t.append(t)
+                encodings.add(msg.format)
+                info, problem = jpeg_problem(bytes(msg.data))
+                if info is not None:
+                    sizes.add((info.width, info.height))
+                if problem is not None:
+                    bad_jpegs.append(problem)
             elif conn.topic == IMU_TOPIC:
                 imu_t.append(t)
                 a, g = msg.linear_acceleration, msg.angular_velocity
@@ -197,20 +219,38 @@ def check_dataset(path: Path | str) -> Report:
 
     # Images. Messages are read in receive-time order; check the header stamps.
     image_ns = np.array(image_t, dtype=np.int64)
-    if encodings - {IMAGE_ENCODING}:
+    expected = JPEG_FORMAT if image_topic == COMPRESSED_IMAGE_TOPIC else IMAGE_ENCODING
+    if encodings - {expected}:
+        what = "format" if image_topic == COMPRESSED_IMAGE_TOPIC else "encoding"
         report.errors.append(
-            f"{IMAGE_TOPIC}: encoding {sorted(encodings)}, expected {IMAGE_ENCODING}"
+            f"{image_topic}: {what} {sorted(encodings)}, expected {expected!r}"
+        )
+    if bad_jpegs:
+        report.errors.append(
+            f"{image_topic}: {len(bad_jpegs)} image(s) aren't valid JPEGs for the "
+            f"format (first: {bad_jpegs[0]})"
+        )
+    quality = recording.get("camera", {}).get("jpeg_quality")
+    if quality is not None and image_topic != COMPRESSED_IMAGE_TOPIC:
+        report.errors.append(
+            f"{METADATA_FILE} has camera.jpeg_quality, but the images aren't JPEGs "
+            f"(no {COMPRESSED_IMAGE_TOPIC})"
         )
     if len(sizes) > 1:
-        report.errors.append(f"{IMAGE_TOPIC}: image size changes: {sorted(sizes)}")
+        report.errors.append(f"{image_topic}: image size changes: {sorted(sizes)}")
     elif sizes:
         (w, h) = next(iter(sizes))
-        report.info.append(f"{IMAGE_TOPIC}: {w}x{h} {IMAGE_ENCODING}")
-    if IMAGE_TOPIC in topics:
-        cam_rate = _check_stream(report, IMAGE_TOPIC, image_ns, CAMERA_GAP_FACTOR)
+        stored = (
+            f"JPEG{f' quality {quality}' if quality is not None else ''}"
+            if image_topic == COMPRESSED_IMAGE_TOPIC
+            else IMAGE_ENCODING
+        )
+        report.info.append(f"{image_topic}: {w}x{h} {stored}")
+    if image_topic in topics:
+        cam_rate = _check_stream(report, image_topic, image_ns, CAMERA_GAP_FACTOR)
         if cam_rate is not None and cam_rate < MIN_CAMERA_RATE_HZ:
             report.warnings.append(
-                f"{IMAGE_TOPIC}: {cam_rate:.1f} Hz is low for odometry "
+                f"{image_topic}: {cam_rate:.1f} Hz is low for odometry "
                 f"(expected at least {MIN_CAMERA_RATE_HZ:g} Hz)"
             )
 

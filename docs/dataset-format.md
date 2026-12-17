@@ -1,6 +1,6 @@
 # Dataset format
 
-Version 4.
+Version 5.
 
 Every recording we process, whichever phone app made it, is in this format.
 Calibration, the SLAM backends and evaluation only read this format, so a new
@@ -58,7 +58,7 @@ Only `format` and `format_version` are required.
 
 ```yaml
 format: vamr-dataset
-format_version: 4
+format_version: 5
 
 device:                         # who recorded it; for diagnosis only
   model: Google Pixel 9a
@@ -70,6 +70,7 @@ camera:
   facing: back                  # back | front
   timestamp_refers_to: start_of_exposure
   rolling_shutter_readout_s: 0.018
+  jpeg_quality: 90              # images are JPEGs of this quality
   device:                       # values the phone or platform provides
     intrinsics: [499.6, 499.6, 359.5, 639.5]
     distortion: {model: radtan, values: [0.0137, -0.0239, 0.00003, 0.00067]}
@@ -111,6 +112,7 @@ Free text, all optional: `model` (phone model), `platform` (OS and version),
 | `facing` | `back` or `front`. |
 | `timestamp_refers_to` | What an image's timestamp marks: `start_of_exposure`, `middle_of_exposure` or `unknown`. On Android it's `start_of_exposure` (documented for `CaptureResult.SENSOR_TIMESTAMP`). |
 | `rolling_shutter_readout_s` | Nominal time from reading the first to the last image row, in seconds. Per-frame values, if any, are in `/camera/frame_metadata`. |
+| `jpeg_quality` | The quality (1–100, as libjpeg counts it) the images were encoded with, if they are JPEGs (`/camera/image_raw/compressed`). Only with JPEG images, and optional there: an importer may not know it. |
 | `device` | Camera parameters as the phone or platform provides them: factory calibration, platform defaults, or values derived from conventions. See below. |
 | `calibration` | The same parameters, from a calibration. |
 
@@ -161,7 +163,8 @@ the pipeline relies on it.
 
 | Topic | Type | |
 |---|---|---|
-| `/camera/image_raw` | `sensor_msgs/msg/Image` | **Required.** |
+| `/camera/image_raw` | `sensor_msgs/msg/Image` | **Required:** exactly one of these two. |
+| `/camera/image_raw/compressed` | `sensor_msgs/msg/CompressedImage` | |
 | `/imu/data_raw` | `sensor_msgs/msg/Imu` | Optional. |
 | `/camera/frame_metadata` | `vamr_msgs/msg/FrameMetadata` | Optional. |
 | `/gps/fix` | `sensor_msgs/msg/NavSatFix` | Optional. |
@@ -169,12 +172,42 @@ the pipeline relies on it.
 | `/imu/mag_bias` | `sensor_msgs/msg/MagneticField` | Optional, only with `/imu/mag`. |
 | `/baro/pressure` | `sensor_msgs/msg/FluidPressure` | Optional. |
 
-### /camera/image_raw
+### Images
 
-- Encoding `mono8`, `frame_id: camera`. All images have the same size; the
+A dataset stores its images one of two ways, on one of two topics:
+
+- **Lossless** on `/camera/image_raw`: the pixels as the camera delivered
+  them. Large: about 0.6 bytes per pixel after the bag's compression, so
+  about 13 MB/s at 1024×768 and 30 fps.
+- **JPEG** on `/camera/image_raw/compressed`: about 6 times smaller at quality
+  90, which is what the Android app records by default. At that quality, JPEG
+  moved tracked features by a few hundredths of a pixel in our tests, far
+  below the noise odometry assumes for them (OpenVINS: 1 px by default, more
+  with a rolling shutter).
+
+Either way:
+
+- 8-bit grayscale, `frame_id: camera`. All images have the same size; the
   intrinsics refer to it.
 - `header.stamp` is the image's timestamp, see `camera.timestamp_refers_to`.
 - Timestamps strictly increase.
+
+### /camera/image_raw
+
+`sensor_msgs/msg/Image` with encoding `mono8`.
+
+### /camera/image_raw/compressed
+
+`sensor_msgs/msg/CompressedImage` with `format: "mono8; jpeg compressed
+mono8"`, the name ROS's `image_transport` gives a JPEG of a `mono8` image.
+`data` is a baseline JPEG of 8 bits per sample, either:
+
+- grayscale (one component), or
+- YCbCr (three components) with neutral colour, as Android's built-in JPEG
+  encoder writes it. It's about 5 % larger.
+
+The image is the JPEG's luma: decode it as grayscale. `camera.jpeg_quality`
+says the quality it was encoded with.
 
 ### /imu/data_raw
 
@@ -255,8 +288,9 @@ extras, and nothing in the pipeline relies on them.
 ## Storage
 
 - Storage plugin MCAP. Chunk compression with zstd is recommended: it roughly
-  halves the size of image data without loss, and every reader decompresses
-  it transparently. `vamr_dataset` writes zstd-compressed MCAP.
+  halves the size of lossless images, and every reader decompresses it
+  transparently. (JPEG images hardly compress further, but the other topics
+  still do.) `vamr_dataset` writes zstd-compressed MCAP.
 - rosbag2 metadata version 8 or later.
 - Messages should be written in timestamp order across all topics, with the
   bag's receive time equal to `header.stamp`.
@@ -269,6 +303,22 @@ extras, and nothing in the pipeline relies on them.
 - ROS tools that publish or print `/camera/frame_metadata` need the
   `vamr_msgs` package built. Backends don't use that topic; play only the
   topics they need (`ros2 bag play --topics ...`).
+- Most ROS nodes subscribe to `sensor_msgs/Image`. Our dataset player
+  decodes JPEG images and publishes them on `/camera/image_raw`, so backends
+  get the same messages either way (see the
+  [backend interface](backend-interface.md)). With `ros2 bag play`,
+  `image_transport`'s `republish` node does the same.
+- `convert-images` (in `vamr_dataset`) stores a dataset's images the other
+  way, e.g. to make a lossless recording smaller.
+
+## Changes from version 4
+
+- Images can be JPEGs, on `/camera/image_raw/compressed`
+  (`sensor_msgs/msg/CompressedImage`), with their quality in
+  `camera.jpeg_quality`. A dataset has exactly one of the two image topics.
+- Tools read version 5 only. A version 4 dataset becomes a valid version 5
+  dataset by changing `format_version` to 5 in `recording.yaml`, since its
+  images are lossless, which version 5 still allows.
 
 ## Changes from version 3
 

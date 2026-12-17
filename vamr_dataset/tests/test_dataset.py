@@ -1,26 +1,37 @@
 from __future__ import annotations
 
 import math
+import shutil
 from pathlib import Path
 
 import numpy as np
 import pytest
 from rosbags.rosbag2 import Reader
+from rosbags.typesys import Stores, get_typestore
 from ruamel.yaml import YAML
 
 from vamr_dataset import (
     BAG_DIR,
+    COMPRESSED_IMAGE_TOPIC,
     FRAME_METADATA_TOPIC,
     GPS_TOPIC,
+    IMAGE_TOPIC,
     MAG_BIAS_TOPIC,
     MAG_TOPIC,
     METADATA_FILE,
     PRESSURE_TOPIC,
     DatasetWriter,
     RecordingError,
+    decode_jpeg,
+    encode_jpeg,
+    jpeg_info,
+    jpeg_problem,
     validate_recording,
 )
 from vamr_dataset.check import check_dataset, main
+from vamr_dataset.convert import convert_images
+from vamr_dataset.convert import main as convert_main
+from vamr_dataset.jpeg import JpegInfo
 from vamr_dataset.format import FRAME_METADATA_MSG
 from vamr_dataset.writer import TYPESTORE, _magnetic_field
 
@@ -93,7 +104,7 @@ def test_message_definition_copy_matches_ros_package():
     ],
 )
 def test_invalid_recordings(change, expected):
-    doc = {"format": "vamr-dataset", "format_version": 4}
+    doc = {"format": "vamr-dataset", "format_version": 5}
     doc.update(change)
     problems = validate_recording(doc)
     assert problems and any(expected in p for p in problems), problems
@@ -125,7 +136,7 @@ def test_full_roundtrip(tmp_path):
     assert report.ok and not report.warnings, report.format()
 
     meta = load_yaml(out / METADATA_FILE)
-    assert meta["format"] == "vamr-dataset" and meta["format_version"] == 4
+    assert meta["format"] == "vamr-dataset" and meta["format_version"] == 5
     assert "image_size" not in meta["camera"]
     assert meta["camera"]["facing"] == "back"
     assert meta["imu"] == {"rate_hz": 200, "bias_corrected": False}
@@ -168,7 +179,7 @@ def test_writer_rejects_invalid_recording_before_writing(tmp_path):
 
 def test_minimal_recording_yaml(tmp_path):
     out = write(tmp_path / "ds", GOOD_CAM)
-    assert load_yaml(out / METADATA_FILE) == {"format": "vamr-dataset", "format_version": 4}
+    assert load_yaml(out / METADATA_FILE) == {"format": "vamr-dataset", "format_version": 5}
     assert check_dataset(out).ok
 
 
@@ -269,7 +280,12 @@ def test_long_exposure_warns(tmp_path):
 
 @pytest.mark.parametrize(
     "version, expected",
-    [(1, "Convert the recording again"), (2, "change format_version to 4"), (3, "change format_version to 4")],
+    [
+        (1, "Convert the recording again"),
+        (2, "change format_version to 5"),
+        (3, "change format_version to 5"),
+        (4, "change format_version to 5"),
+    ],
 )
 def test_older_dataset_is_rejected(tmp_path, version, expected):
     out = write(tmp_path / "ds", GOOD_CAM)
@@ -299,7 +315,7 @@ def test_missing_metadata_and_cli_exit_code(tmp_path, capsys):
     ],
 )
 def test_non_finite_recording_values_are_rejected(camera, imu):
-    doc = {"format": "vamr-dataset", "format_version": 4, "camera": {**camera}}
+    doc = {"format": "vamr-dataset", "format_version": 5, "camera": {**camera}}
     if imu is not None:
         doc["imu"] = imu
     problems = validate_recording(doc)
@@ -308,14 +324,14 @@ def test_non_finite_recording_values_are_rejected(camera, imu):
 
 def test_non_finite_values_are_rejected_from_yaml_text():
     doc = YAML(typ="safe").load(
-        "format: vamr-dataset\nformat_version: 4\n"
+        "format: vamr-dataset\nformat_version: 5\n"
         "camera: {rolling_shutter_readout_s: .nan}\n"
     )
     assert any("camera.rolling_shutter_readout_s" in p for p in validate_recording(doc))
 
 
 def test_extra_may_contain_anything():
-    doc = {"format": "vamr-dataset", "format_version": 4, "extra": {"x": float("nan")}}
+    doc = {"format": "vamr-dataset", "format_version": 5, "extra": {"x": float("nan")}}
     assert validate_recording(doc) == []
 
 
@@ -434,3 +450,246 @@ def test_mag_bias_must_pair_one_to_one(tmp_path, bias_at, expected):
                          _magnetic_field(t, BIAS_T))
     errors = check_dataset(out).errors
     assert any(expected in e for e in errors), errors
+
+
+# JPEG images
+
+def textured(h=48, w=64, seed=0):
+    """A grayscale image with edges and noise, so JPEG has something to do."""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:h, 0:w]
+    img = 128 + 60 * np.sign(np.sin(x / 5.0) * np.cos(y / 7.0)) + rng.normal(0, 4, (h, w))
+    return np.clip(img, 0, 255).astype(np.uint8)
+
+
+def write_jpeg(out, image_ns=GOOD_CAM, imu_ns=GOOD_IMU, quality=90, recording=None):
+    events = sorted([(t, 0) for t in imu_ns] + [(t, 1) for t in image_ns])
+    with DatasetWriter(out, recording or {}, jpeg_quality=quality) as w:
+        for t, kind in events:
+            if kind == 0:
+                w.add_imu(t, (0.0, 0.0, 0.0), GRAVITY)
+            else:
+                w.add_image(t, textured())
+                w.add_frame_metadata(t, exposure_time_s=0.005)
+    return out
+
+
+def test_jpeg_roundtrip(tmp_path):
+    out = write_jpeg(tmp_path / "ds", recording={"camera": {"facing": "back"}})
+    report = check_dataset(out)
+    assert report.ok and not report.warnings, report.format()
+    assert any("/camera/image_raw/compressed: 64x48 JPEG quality 90" in i for i in report.info), report.format()
+    assert load_yaml(out / METADATA_FILE)["camera"] == {"facing": "back", "jpeg_quality": 90}
+
+    with Reader(out / BAG_DIR) as reader:
+        conns = {c.topic: c for c in reader.connections}
+        assert IMAGE_TOPIC not in conns
+        conn = conns[COMPRESSED_IMAGE_TOPIC]
+        assert conn.msgtype == "sensor_msgs/msg/CompressedImage"
+        assert conn.msgcount == len(GOOD_CAM)
+        _, t, raw = next(reader.messages(connections=[conn]))
+        msg = TYPESTORE.deserialize_cdr(raw, conn.msgtype)
+    assert msg.format == "mono8; jpeg compressed mono8"
+    assert msg.header.frame_id == "camera" and t == GOOD_CAM[0]
+    decoded = decode_jpeg(bytes(msg.data))
+    assert decoded.shape == (48, 64)
+    assert np.abs(decoded.astype(int) - textured()).mean() < 3
+
+
+def test_jpeg_info_and_luma_of_colour_jpeg():
+    """Android's encoder writes YCbCr JPEGs with neutral colour; the image is their luma."""
+    import io
+
+    from PIL import Image
+
+    gray = textured()
+    buf = io.BytesIO()
+    Image.fromarray(np.stack([gray] * 3, axis=-1), "RGB").save(buf, "JPEG", quality=90)
+    colour = buf.getvalue()
+    assert jpeg_info(colour) == JpegInfo(64, 48, 3, 8)
+    assert jpeg_info(encode_jpeg(gray, 90)) == JpegInfo(64, 48, 1, 8)
+    assert np.array_equal(decode_jpeg(colour), decode_jpeg(encode_jpeg(gray, 90)))
+    with pytest.raises(ValueError, match="not a JPEG"):
+        jpeg_info(b"\x89PNG\r\n")
+
+
+def test_colour_jpeg_is_a_valid_image(tmp_path):
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.fromarray(np.stack([textured()] * 3, axis=-1), "RGB").save(buf, "JPEG", quality=90)
+    out = tmp_path / "ds"
+    with DatasetWriter(out, {}, jpeg_quality=90) as w:
+        for t in GOOD_CAM:
+            w.add_jpeg(t, buf.getvalue())
+    report = check_dataset(out)
+    assert report.ok and not report.warnings, report.format()
+
+
+def test_broken_jpeg_is_error(tmp_path):
+    from vamr_dataset.format import COMPRESSED_IMAGE_MSGTYPE
+    from vamr_dataset.writer import _CompressedImage, _header
+
+    out = tmp_path / "ds"
+    with DatasetWriter(out, {}, jpeg_quality=90) as w:
+        for t in GOOD_CAM:
+            msg = _CompressedImage(header=_header(t, "camera"), format="mono8; jpeg compressed mono8",
+                                   data=np.frombuffer(b"not a jpeg", dtype=np.uint8))
+            w._write(COMPRESSED_IMAGE_TOPIC, COMPRESSED_IMAGE_MSGTYPE, t, msg)
+    errors = check_dataset(out).errors
+    assert any("aren't valid JPEGs for the format (first: not a JPEG" in e for e in errors), errors
+
+
+def _pillow_jpeg(**options) -> bytes:
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.fromarray(textured(), "L").save(buf, "JPEG", quality=90, **options)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize(
+    "data, expected",
+    [
+        (_pillow_jpeg(progressive=True), "not a baseline JPEG"),
+        (_pillow_jpeg()[:-200], "cut short"),
+        (_pillow_jpeg()[:200], "cut short"),
+    ],
+    ids=["progressive", "truncated", "header only"],
+)
+def test_jpegs_the_format_doesnt_allow(tmp_path, data, expected):
+    from vamr_dataset.format import COMPRESSED_IMAGE_MSGTYPE
+    from vamr_dataset.writer import _CompressedImage, _header
+
+    assert jpeg_problem(data)[1].startswith(expected)
+    assert jpeg_problem(_pillow_jpeg())[1] is None
+    assert jpeg_problem(_pillow_jpeg() + b"\x00\x00")[1] is None  # padding after the end
+    with pytest.raises(ValueError, match=expected):
+        with DatasetWriter(tmp_path / "w", {}, jpeg_quality=90) as w:
+            w.add_jpeg(GOOD_CAM[0], data)
+    out = tmp_path / "ds"
+    with DatasetWriter(out, {}, jpeg_quality=90) as w:
+        for t in GOOD_CAM:
+            msg = _CompressedImage(header=_header(t, "camera"), format="mono8; jpeg compressed mono8",
+                                   data=np.frombuffer(data, dtype=np.uint8))
+            w._write(COMPRESSED_IMAGE_TOPIC, COMPRESSED_IMAGE_MSGTYPE, t, msg)
+    errors = check_dataset(out).errors
+    assert any(expected in e for e in errors), errors
+
+
+def test_both_image_topics_is_error(tmp_path):
+    out = tmp_path / "ds"
+    with DatasetWriter(out, {}, jpeg_quality=90) as w:
+        for t in GOOD_CAM:
+            w.add_image(t, textured())
+            w._write_serialized(  # and a lossless copy
+                IMAGE_TOPIC, "sensor_msgs/msg/Image", t,
+                TYPESTORE.serialize_cdr(_lossless_msg(t), "sensor_msgs/msg/Image"),
+            )
+    assert any("both /camera/image_raw and" in e for e in check_dataset(out).errors)
+
+
+def _lossless_msg(t):
+    from vamr_dataset.writer import _Image, _header
+
+    return _Image(header=_header(t, "camera"), height=4, width=6, encoding="mono8",
+                  is_bigendian=0, step=6, data=IMG.reshape(-1))
+
+
+def test_jpeg_quality_without_jpeg_images_is_error(tmp_path):
+    out = write(tmp_path / "ds", GOOD_CAM)
+    doc = load_yaml(out / METADATA_FILE)
+    doc["camera"] = {"jpeg_quality": 90}
+    YAML().dump(doc, out / METADATA_FILE)
+    assert any("camera.jpeg_quality, but the images aren't JPEGs" in e for e in check_dataset(out).errors)
+
+
+def test_writer_checks_jpeg_quality(tmp_path):
+    with pytest.raises(RecordingError, match="only for JPEG images"):
+        DatasetWriter(tmp_path / "a", {"camera": {"jpeg_quality": 90}})
+    with pytest.raises(RecordingError, match="quality 80"):
+        DatasetWriter(tmp_path / "b", {"camera": {"jpeg_quality": 90}}, jpeg_quality=80)
+    with pytest.raises(RecordingError, match="jpeg_quality"):
+        DatasetWriter(tmp_path / "c", {}, jpeg_quality=101)
+    with pytest.raises(ValueError, match="need a DatasetWriter with jpeg_quality"):
+        with DatasetWriter(tmp_path / "d", {}) as w:
+            w.add_jpeg(0, encode_jpeg(IMG, 90))
+    assert not any(tmp_path.iterdir())
+
+
+# convert-images
+
+
+def test_convert_lossless_to_jpeg_and_back(tmp_path):
+    src = tmp_path / "src"
+    events = sorted([(t, 0) for t in GOOD_IMU] + [(t, 1) for t in GOOD_CAM])
+    with DatasetWriter(src, {"camera": {"facing": "back"}, "imu": {"rate_hz": 200}}) as w:
+        for t, kind in events:
+            if kind == 0:
+                w.add_imu(t, (0.0, 0.1, 0.0), GRAVITY)
+            else:
+                w.add_image(t, textured(seed=t % 7))
+                w.add_frame_metadata(t, exposure_time_s=0.005, post_raw_gain=1.5)
+        w.add_gps(GOOD_CAM[-1], 47.37, 8.54, 400.0)
+
+    assert convert_main([str(src), str(tmp_path / "jpeg"), "--jpeg-quality", "90"]) == 0
+    jpeg = tmp_path / "jpeg"
+    report = check_dataset(jpeg)
+    assert report.ok and not report.warnings, report.format()
+    assert load_yaml(jpeg / METADATA_FILE)["camera"] == {"facing": "back", "jpeg_quality": 90}
+    with Reader(src / BAG_DIR) as a, Reader(jpeg / BAG_DIR) as b:
+        counts_a = {c.topic: c.msgcount for c in a.connections}
+        counts_b = {c.topic: c.msgcount for c in b.connections}
+        assert counts_b.pop(COMPRESSED_IMAGE_TOPIC) == counts_a.pop(IMAGE_TOPIC)
+        assert counts_a == counts_b
+        # Everything but the images is copied byte for byte.
+        same = lambda r: [(c.topic, t, bytes(raw)) for c, t, raw in r.messages() if "image" not in c.topic]  # noqa: E731
+        assert same(a) == same(b)
+
+    assert convert_images(jpeg, tmp_path / "back", None)[IMAGE_TOPIC] == len(GOOD_CAM)
+    back = tmp_path / "back"
+    assert check_dataset(back).ok
+    assert load_yaml(back / METADATA_FILE)["camera"] == {"facing": "back"}
+
+
+def test_convert_copies_topics_of_unknown_types(tmp_path):
+    """A recorder may add its own topics; check-dataset only warns about them."""
+    from rosbags.rosbag2 import StoragePlugin, Writer
+    from rosbags.typesys import get_types_from_msg
+
+    src = write(tmp_path / "src", GOOD_CAM)
+    msgdef = "uint32 count\nstring note\n"
+    store = get_typestore(Stores.ROS2_HUMBLE)
+    store.register(get_types_from_msg(msgdef, "my_recorder/msg/Note"))
+    note = store.types["my_recorder/msg/Note"](count=7, note="hello")
+    # Rewrite the bag with an extra topic of a type vamr_dataset doesn't know.
+    with Reader(src / BAG_DIR) as r:
+        messages = [(c, t, bytes(raw)) for c, t, raw in r.messages()]
+    shutil.rmtree(src / BAG_DIR)
+    with Writer(src / BAG_DIR, version=8, storage_plugin=StoragePlugin.MCAP) as w:
+        image = w.add_connection(IMAGE_TOPIC, "sensor_msgs/msg/Image", typestore=TYPESTORE)
+        extra = w.add_connection("/my/note", "my_recorder/msg/Note", typestore=store)
+        for _, t, raw in messages:
+            w.write(image, t, raw)
+        w.write(extra, GOOD_CAM[0], store.serialize_cdr(note, "my_recorder/msg/Note"))
+
+    convert_images(src, tmp_path / "out", 90)
+    with Reader(tmp_path / "out" / BAG_DIR) as r:
+        conn = next(c for c in r.connections if c.topic == "/my/note")
+        assert conn.msgtype == "my_recorder/msg/Note" and conn.msgdef.data.startswith("uint32 count")
+        _, _, raw = next(r.messages(connections=[conn]))
+    assert store.deserialize_cdr(bytes(raw), "my_recorder/msg/Note").note == "hello"
+
+
+def test_convert_upgrades_older_versions(tmp_path):
+    src = write(tmp_path / "src", GOOD_CAM)
+    doc = load_yaml(src / METADATA_FILE)
+    doc["format_version"] = 4
+    YAML().dump(doc, src / METADATA_FILE)
+    convert_images(src, tmp_path / "out", 90)
+    assert load_yaml(tmp_path / "out" / METADATA_FILE)["format_version"] == 5
+    assert check_dataset(tmp_path / "out").ok

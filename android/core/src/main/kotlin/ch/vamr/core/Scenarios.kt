@@ -27,6 +27,7 @@ class Scenarios(text: String) {
         val gps: Boolean = true,
         val magnetometer: Boolean = true,
         val barometer: Boolean = true,
+        val losslessImages: Boolean = false,
         /** Null for the fixture's (or the profile's). */
         val imuOnCameraClock: Boolean? = null,
         /** Seconds the recording has been running, or null for not recording. */
@@ -189,7 +190,7 @@ class Scenarios(text: String) {
         }
         return AppState(
             permissions = Permissions(spec.camera, spec.motion, spec.location, spec.localNetwork),
-            settings = Settings(spec.imu, spec.gps, spec.magnetometer, spec.barometer, spec.frameRate, spec.cameraChoice, spec.exposure),
+            settings = Settings(spec.imu, spec.gps, spec.magnetometer, spec.barometer, spec.frameRate, spec.cameraChoice, spec.exposure, spec.losslessImages),
             measurements = m,
             recordings = recordings,
             recording = spec.recordingFor?.let {
@@ -242,6 +243,7 @@ class Scenarios(text: String) {
             gps = s["gps"]?.jsonPrimitive?.boolean ?: true,
             magnetometer = s["magnetometer"]?.jsonPrimitive?.boolean ?: true,
             barometer = s["barometer"]?.jsonPrimitive?.boolean ?: true,
+            losslessImages = s["losslessImages"]?.jsonPrimitive?.boolean ?: false,
             imuOnCameraClock = s["imuOnCameraClock"]?.jsonPrimitive?.boolean,
             recordingFor = s["recordingFor"]?.jsonPrimitive?.double,
             page = enum("page", PageId.entries.toTypedArray()),

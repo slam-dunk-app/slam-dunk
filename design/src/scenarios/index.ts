@@ -44,6 +44,7 @@ export interface StateSpec {
   readonly gps?: boolean;
   readonly magnetometer?: boolean;
   readonly barometer?: boolean;
+  readonly losslessImages?: boolean;
   /** False for an IMU whose timestamps can't be put on the camera's clock. Default true. */
   readonly imuOnCameraClock?: boolean;
   /** Seconds the recording has been running, or absent for not recording. */
@@ -277,6 +278,7 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
         barometer: spec.barometer ?? true,
         frameRate,
         exposure,
+        losslessImages: spec.losslessImages ?? false,
       },
       measurements: m,
       recordings,
@@ -417,4 +419,4 @@ export function validateScenarios(s: Scenarios): Scenarios {
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|autoExposure|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|25|30|50|60)|exposure:(start|5|10|20)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|autoExposure|losslessImages|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|25|30|50|60)|exposure:(start|5|10|20)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;
