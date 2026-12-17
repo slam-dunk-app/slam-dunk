@@ -367,42 +367,124 @@ class StateTest {
 
     private val toggleAutoExposure = Event.ToggleSetting(Setting.AUTO_EXPOSURE)
     private fun pickExposure(c: ExposureChoice) = Event.PickExposure(c)
+    private val one = ExposureChoice.Periods(1)
+    private val two = ExposureChoice.Periods(2)
 
     @Test
-    fun `exposure is 10 ms by default and takes taps on the choices`() {
+    fun `exposure is one flicker period by default and takes taps on the choices`() {
         var s = state()
-        assertEquals(ExposureSetting(false, ExposureChoice.Time(10)), s.settings.exposure)
-        s = run(s, 0 to pickExposure(ExposureChoice.Time(5)))
-        assertEquals(ExposureSetting(false, ExposureChoice.Time(5)), s.settings.exposure)
+        assertEquals(ExposureSetting(false, one), s.settings.exposure)
+        assertEquals(10.0, s.heldExposure())
+        s = run(s, 0 to pickExposure(two))
+        assertEquals(ExposureSetting(false, two), s.settings.exposure)
+        assertEquals(20.0, s.heldExposure())
         s = run(s, 0 to pickExposure(ExposureChoice.AtStart))
         assertEquals(ExposureSetting(false, ExposureChoice.AtStart), s.settings.exposure)
+        assertNull(s.heldExposure())
     }
 
     @Test
     fun `exposure keeps the choice while automatic, and ignores taps meanwhile`() {
-        var s = run(state(), 0 to pickExposure(ExposureChoice.Time(20)), 0 to toggleAutoExposure, 0 to pickExposure(ExposureChoice.Time(5)))
-        assertEquals(ExposureSetting(true, ExposureChoice.Time(20)), s.settings.exposure)
+        var s = run(state(), 0 to pickExposure(two), 0 to toggleAutoExposure, 0 to pickExposure(one))
+        assertEquals(ExposureSetting(true, two), s.settings.exposure)
         s = run(s, 0 to toggleAutoExposure)
-        assertEquals(ExposureSetting(false, ExposureChoice.Time(20)), s.settings.exposure)
+        assertEquals(ExposureSetting(false, two), s.settings.exposure)
     }
 
     @Test
     fun `exposure takes no times without manual exposure`() {
         val spec = Scenarios.StateSpec(profile = "laptop", exposure = ExposureSetting(false, ExposureChoice.AtStart))
-        val s = run(state(spec), 0 to pickExposure(ExposureChoice.Time(10)))
+        val s = run(state(spec), 0 to pickExposure(one))
         assertEquals(ExposureChoice.AtStart, s.settings.exposure.choice)
     }
 
     @Test
     fun `the phone's frame rates apply while the phone exposes`() {
-        var s = state(Scenarios.StateSpec(frameRates = listOf(10, 25, 30, 50), autoFrameRates = listOf(10, 30)))
-        assertEquals(50, s.frameRate())
+        var s = state(Scenarios.StateSpec(frameRates = listOf(10, 15, 30, 60), autoFrameRates = listOf(10, 15, 30)))
+        assertEquals(60, s.frameRate())
         s = run(s, 0 to toggleAutoExposure)
         assertEquals(30, s.frameRate())
         s = run(s, 0 to toggleAutoExposure, 0 to pickExposure(ExposureChoice.AtStart))
         assertEquals(30, s.frameRate())
-        s = run(s, 0 to pickExposure(ExposureChoice.Time(10)))
-        assertEquals(50, s.frameRate())
+        s = run(s, 0 to pickExposure(one))
+        assertEquals(60, s.frameRate())
+    }
+
+    // Power grid
+
+    private val toggleAutoGrid = Event.ToggleSetting(Setting.AUTO_GRID)
+
+    @Test
+    fun `the grid is automatic by default, the one guessed, and taps don't change it`() {
+        var s = run(state(Scenarios.StateSpec(mainsHz = 60)), 0 to Event.PickGrid(50))
+        assertEquals(GridSetting.Auto, s.settings.grid)
+        assertEquals(60, s.grid())
+        assertEquals(1000.0 / 120, s.heldExposure()!!, 1e-12)
+        s = run(s, 100 to Event.MainsChanged(50))
+        assertEquals(50, s.grid())
+    }
+
+    @Test
+    fun `turning the automatic grid off keeps the grid in use, and taps count then`() {
+        var s = run(state(Scenarios.StateSpec(mainsHz = 60)), 0 to toggleAutoGrid)
+        assertEquals(GridSetting.Set(60), s.settings.grid)
+        s = run(s, 100 to Event.PickGrid(50), 200 to Event.MainsChanged(60))
+        assertEquals(50, s.grid())
+        s = run(s, 300 to toggleAutoGrid)
+        assertEquals(60, s.grid())
+    }
+
+    @Test
+    fun `the grid changes the exposure time, not the choice`() {
+        val spec = Scenarios.StateSpec(grid = GridSetting.Set(50), exposure = ExposureSetting(false, two))
+        val s = run(state(spec), 0 to Event.PickGrid(60))
+        assertEquals(two, s.settings.exposure.choice)
+        assertEquals(1000.0 / 60, s.heldExposure()!!, 1e-12)
+    }
+
+    // Frame rate and exposure time
+
+    private fun both(rate: FrameRateSetting, choice: ExposureChoice, auto: Boolean = false, mainsHz: Int? = null) =
+        Scenarios.StateSpec(frameRate = rate, exposure = ExposureSetting(auto, choice), mainsHz = mainsHz)
+
+    @Test
+    fun `automatic picks the fastest rate the time fits`() {
+        assertEquals(60, state().frameRate())
+        assertEquals(30, state(both(FrameRateSetting.Auto, two)).frameRate())
+        assertEquals(30, state(both(FrameRateSetting.Auto, two, mainsHz = 60)).frameRate())
+        // With automatic, any time can be picked; the rate follows.
+        val s = run(state(), 0 to pickExposure(two))
+        assertEquals(two, s.settings.exposure.choice)
+        assertEquals(30, s.frameRate())
+    }
+
+    @Test
+    fun `at a manual 60 fps two periods can't be picked`() {
+        val s = run(state(rates(FrameRateSetting.Manual(60))), 0 to pickExposure(two))
+        assertEquals(one, s.settings.exposure.choice)
+        assertFalse(s.exposureFits(two))
+        assertTrue(s.exposureFits(one))
+    }
+
+    @Test
+    fun `at two periods a manual 60 fps can't be picked`() {
+        val s = run(state(both(FrameRateSetting.Manual(30), two)), 0 to Event.PickFrameRate(60))
+        assertEquals(FrameRateSetting.Manual(30), s.settings.frameRate)
+        assertEquals(listOf(10, 15, 30), s.possibleRates())
+    }
+
+    @Test
+    fun `the time comes first where both are set and conflict, the rate chosen is kept`() {
+        val s = state(both(FrameRateSetting.Manual(60), two))
+        assertEquals(FrameRateSetting.Manual(60), s.settings.frameRate)
+        assertEquals(30, s.frameRate())
+        assertEquals(20.0, s.heldExposure())
+        assertEquals(Overall.WARNING, overall(s))
+    }
+
+    @Test
+    fun `the time puts no limit on the rate while the phone exposes`() {
+        assertEquals(60, state(both(FrameRateSetting.Manual(60), two, auto = true)).frameRate())
     }
 
     // Frame rate
@@ -417,47 +499,48 @@ class StateTest {
 
     @Test
     fun `frame rate is automatic by default and ignores taps on the rates`() {
-        val s = run(state(), 0 to Event.PickFrameRate(25))
+        val s = run(state(), 0 to Event.PickFrameRate(15))
         assertEquals(FrameRateSetting.Auto, s.settings.frameRate)
-        assertEquals(50, s.frameRate())
+        assertEquals(60, s.frameRate())
     }
 
     @Test
     fun `turning automatic off keeps the rate in use`() {
-        val s = run(state(rates(frameRates = listOf(10, 25, 30, 60))), 0 to toggleAuto)
-        assertEquals(FrameRateSetting.Manual(60), s.settings.frameRate)
+        val s = run(state(rates(frameRates = listOf(10, 15, 30))), 0 to toggleAuto)
+        assertEquals(FrameRateSetting.Manual(30), s.settings.frameRate)
     }
 
     @Test
     fun `a rate the camera can do is taken, and only such a rate`() {
-        var s = run(state(rates(FrameRateSetting.Manual(50), listOf(10, 25, 30, 50))), 0 to Event.PickFrameRate(25))
-        assertEquals(25, s.frameRate())
+        var s = run(state(rates(FrameRateSetting.Manual(30), listOf(10, 15, 30))), 0 to Event.PickFrameRate(15))
+        assertEquals(15, s.frameRate())
         s = run(s, 100 to Event.PickFrameRate(60))
-        assertEquals(FrameRateSetting.Manual(25), s.settings.frameRate)
+        assertEquals(FrameRateSetting.Manual(15), s.settings.frameRate)
     }
 
     @Test
     fun `a manual choice the camera can no longer do is kept, and used again when it can`() {
-        var s = run(state(rates(FrameRateSetting.Manual(60))), 0 to Event.FrameRatesChanged(listOf(10, 25, 30, 50)))
+        var s = run(state(rates(FrameRateSetting.Manual(60))), 0 to Event.FrameRatesChanged(listOf(10, 15, 30)))
         assertEquals(FrameRateSetting.Manual(60), s.settings.frameRate)
-        assertEquals(50, s.frameRate())
+        assertEquals(30, s.frameRate())
         s = run(s, 100 to Event.FrameRatesChanged(FRAME_RATES))
         assertEquals(60, s.frameRate())
     }
 
     @Test
-    fun `automatic again follows the grid`() {
-        var s = run(state(rates(FrameRateSetting.Manual(25))), 0 to toggleAuto)
+    fun `automatic again takes the fastest`() {
+        var s = run(state(rates(FrameRateSetting.Manual(15))), 0 to toggleAuto)
         assertEquals(FrameRateSetting.Auto, s.settings.frameRate)
+        assertEquals(60, s.frameRate())
         s = run(s, 100 to Event.MainsChanged(60))
         assertEquals(60, s.frameRate())
     }
 
     @Test
     fun `the data written per second scales with the rate`() {
-        val s0 = state(rates(FrameRateSetting.Manual(50)))
-        val s = run(s0, 0 to Event.PickFrameRate(25))
-        assertEquals(25, s.measurements.camera.fps)
+        val s0 = state(rates(FrameRateSetting.Manual(30)))
+        val s = run(s0, 0 to Event.PickFrameRate(15))
+        assertEquals(15, s.measurements.camera.fps)
         assertEquals(s0.measurements.dataRate / 2, s.measurements.dataRate, 1.0)
     }
 
@@ -471,27 +554,27 @@ class StateTest {
 
     @Test
     fun `a recording keeps the rate it started with, a change takes effect when it stops`() {
-        val s0 = state(rates(FrameRateSetting.Manual(50)))
-        var s = run(s0, 0 to Event.TapShutter, 10_000 to Event.FrameRatesChanged(listOf(10, 25, 30)))
-        assertEquals(50, s.measurements.camera.fps)
+        val s0 = state(rates(FrameRateSetting.Manual(30)))
+        var s = run(s0, 0 to Event.TapShutter, 10_000 to Event.FrameRatesChanged(listOf(10, 15)))
+        assertEquals(30, s.measurements.camera.fps)
         assertEquals(s0.measurements.dataRate, s.measurements.dataRate)
         s = run(s, 20_000 to Event.TapShutter)
         assertEquals((20 * s0.measurements.dataRate).roundToLong(), s.recordings.first().sizeBytes)
-        assertEquals(25, s.measurements.camera.fps)
+        assertEquals(15, s.measurements.camera.fps)
     }
 
     @Test
     fun `an unavailable manual choice warns once, outside the settings page`() {
-        val s = run(state(rates(FrameRateSetting.Manual(60))), 0 to Event.FrameRatesChanged(listOf(10, 25, 30, 50)))
+        val s = run(state(rates(FrameRateSetting.Manual(60))), 0 to Event.FrameRatesChanged(listOf(10, 15, 30)))
         assertEquals(Overall.WARNING, overall(s))
-        assertEquals("60 fps not available – recording at 50 fps", s.card?.text)
+        assertEquals("60 fps not available – recording at 30 fps", s.card?.text)
     }
 
     @Test
     fun `an unavailable manual choice made on the settings page warns without a card`() {
         var s = run(
             state(rates(FrameRateSetting.Manual(60), page = PageId.SETTINGS)),
-            0 to Event.FrameRatesChanged(listOf(10, 25, 30, 50)),
+            0 to Event.FrameRatesChanged(listOf(10, 15, 30)),
             100 to tap(PageId.SETTINGS),
         )
         s = run(s, 100 + close to Event.Tick)
@@ -502,14 +585,14 @@ class StateTest {
 
     @Test
     fun `the warning goes once automatic is on`() {
-        val s = run(state(rates(FrameRateSetting.Manual(60), listOf(10, 25, 30, 50))), 0 to toggleAuto)
+        val s = run(state(rates(FrameRateSetting.Manual(60), listOf(10, 15, 30))), 0 to toggleAuto)
         assertEquals(Overall.OK, overall(s))
     }
 
     @Test
     fun `the warning on the status page leads straight to settings`() {
         var s = run(
-            state(rates(FrameRateSetting.Manual(60), listOf(10, 25, 30, 50), PageId.STATUS)),
+            state(rates(FrameRateSetting.Manual(60), listOf(10, 15, 30), PageId.STATUS)),
             0 to Event.OpenPage(PageId.SETTINGS),
         )
         assertEquals(PageId.SETTINGS, s.page?.id)
@@ -548,9 +631,9 @@ class StateTest {
     @Test
     fun `a new camera brings its frame rate along`() {
         val s = run(state(), 0 to toggleAutoCamera, 100 to Event.PickCamera("1"))
-        // The front camera does 10, 25 and 30; on a 50 Hz grid automatic falls back to 25.
-        assertEquals(25, s.frameRate())
-        assertEquals(25, s.measurements.camera.fps)
+        // The front camera does 10, 15 and 30: automatic takes the fastest.
+        assertEquals(30, s.frameRate())
+        assertEquals(30, s.measurements.camera.fps)
     }
 
     @Test

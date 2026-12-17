@@ -149,8 +149,8 @@ scenarios:
 
 A state names only what differs from the defaults (camera, motion and location
 allowed; IMU and GPS on, the IMU on the camera's clock; a phone with an
-ultra-wide, a main and a front camera; automatic camera and frame rate, the
-ultra-wide able to do every rate, a 50 Hz grid; not recording; no page open;
+ultra-wide, a main and a front camera; automatic camera, frame rate and power grid, the
+ultra-wide able to do every rate, a 50 Hz grid guessed; not recording; no page open;
 the sample recordings; the native app on a phone that can do everything).
 `profile` picks a device from `fixtures.profiles`: its cameras, what they
 and its IMU can do (a lens that stays stabilised, Chrome or Firefox on a phone, a laptop's
@@ -163,7 +163,7 @@ haven't been downloaded yet.
 The Android app plays a scenario's `profile` but not `web`: it has no web
 version, so web scenarios play as the app on that device.
 Actions tap controls by name (`recordings`, `close`, `toggle:gps`,
-`camera:0`, `fps:25`, `select:1`, …), go `back`, change `permissions`, change
+`camera:0`, `fps:15`, `exposure:2`, `grid:60`, `select:1`, …), go `back`, change `permissions`, change
 the rates the camera in use can do (`frameRates`), swap the device's cameras
 for a set of `cameraSets` (`cameras`), or fill the storage (`storageFull`). [`src/scenarios/index.ts`](src/scenarios/index.ts) has the
 full list.

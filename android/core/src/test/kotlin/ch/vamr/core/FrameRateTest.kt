@@ -9,56 +9,45 @@ class FrameRateTest {
     private fun manual(fps: Int) = FrameRateSetting.Manual(fps)
 
     @Test
-    fun `fallback order from each rate`() {
-        assertEquals(listOf(60, 50, 30, 25, 10), fallbackOrder(60, 50))
-        assertEquals(listOf(50, 60, 25, 30, 10), fallbackOrder(50, 50))
-        assertEquals(listOf(30, 25, 60, 50, 10), fallbackOrder(30, 50))
-        assertEquals(listOf(25, 30, 50, 60, 10), fallbackOrder(25, 60))
-        assertEquals(listOf(10, 25, 30, 50, 60), fallbackOrder(10, 50))
-        assertEquals(listOf(10, 30, 25, 60, 50), fallbackOrder(10, 60))
+    fun `fallback order from each rate - itself, the lower rates down, then the higher up`() {
+        assertEquals(listOf(60, 30, 15, 10), fallbackOrder(60))
+        assertEquals(listOf(30, 15, 10, 60), fallbackOrder(30))
+        assertEquals(listOf(15, 10, 30, 60), fallbackOrder(15))
+        assertEquals(listOf(10, 15, 30, 60), fallbackOrder(10))
     }
 
     @Test
-    fun `a manual choice follows its own grid, not the local one`() {
-        assertEquals(fallbackOrder(30, 60), fallbackOrder(30, 50))
-        assertEquals(fallbackOrder(25, 50), fallbackOrder(25, 60))
+    fun `automatic takes the fastest rate possible`() {
+        assertEquals(60, rateInUse(FrameRateSetting.Auto, listOf(10, 15, 30, 60)))
+        assertEquals(30, rateInUse(FrameRateSetting.Auto, listOf(10, 15, 30)))
+        assertEquals(10, rateInUse(FrameRateSetting.Auto, listOf(10)))
+        assertNull(rateInUse(FrameRateSetting.Auto, emptyList()))
     }
 
     @Test
-    fun `automatic wants the high rate of the local grid`() {
-        assertEquals(50, wantedRate(FrameRateSetting.Auto, 50))
-        assertEquals(60, wantedRate(FrameRateSetting.Auto, 60))
+    fun `a manual choice is used where it's possible`() {
+        assertEquals(15, rateInUse(manual(15), FRAME_RATES))
+        assertNull(unavailableChoice(manual(15), FRAME_RATES))
     }
 
     @Test
-    fun `automatic prefers the other high rate to a middle one`() {
-        assertEquals(60, rateInUse(FrameRateSetting.Auto, listOf(10, 25, 30, 60), 50))
-        assertEquals(50, rateInUse(FrameRateSetting.Auto, listOf(10, 25, 30, 50), 60))
-    }
-
-    @Test
-    fun `automatic picks 10 only when nothing else works`() {
-        assertEquals(30, rateInUse(FrameRateSetting.Auto, listOf(10, 30), 50))
-        assertEquals(10, rateInUse(FrameRateSetting.Auto, listOf(10), 50))
-        assertNull(rateInUse(FrameRateSetting.Auto, emptyList(), 50))
-    }
-
-    @Test
-    fun `a manual choice is used where the camera can do it`() {
-        assertEquals(25, rateInUse(manual(25), FRAME_RATES, 60))
-        assertNull(unavailableChoice(manual(25), FRAME_RATES))
-    }
-
-    @Test
-    fun `a manual choice falls back to the nearest rate where it can't, and stays the choice`() {
-        assertEquals(30, rateInUse(manual(25), listOf(10, 30, 50, 60), 50))
-        assertEquals(50, rateInUse(manual(25), listOf(10, 50, 60), 50))
-        assertEquals(25, unavailableChoice(manual(25), listOf(10, 30, 50, 60)))
+    fun `a manual choice falls back to the next lower rate, else the next higher, and stays the choice`() {
+        assertEquals(30, rateInUse(manual(60), listOf(10, 15, 30)))
+        assertEquals(10, rateInUse(manual(15), listOf(10, 30, 60)))
+        assertEquals(30, rateInUse(manual(10), listOf(30, 60)))
+        assertEquals(60, unavailableChoice(manual(60), listOf(10, 15, 30)))
     }
 
     @Test
     fun `automatic is never an unavailable choice`() {
         assertNull(unavailableChoice(FrameRateSetting.Auto, listOf(10)))
+    }
+
+    @Test
+    fun `rates stored by earlier versions migrate - 25 and 50 fps become 30 and 60`() {
+        assertEquals(listOf(10, 30, 30, 60, 60), listOf(10, 25, 30, 50, 60).map(::migrateFrameRate))
+        assertEquals(15, migrateFrameRate(15))
+        assertNull(migrateFrameRate(24))
     }
 
     @Test
@@ -68,5 +57,11 @@ class FrameRateTest {
         assertEquals(60, mainsHz("jp"))
         assertEquals(50, mainsHz(""))
         assertEquals(50, mainsHz(null))
+    }
+
+    @Test
+    fun `the grid is the one guessed while automatic, else the one set`() {
+        assertEquals(60, gridInUse(GridSetting.Auto, 60))
+        assertEquals(50, gridInUse(GridSetting.Set(50), 60))
     }
 }

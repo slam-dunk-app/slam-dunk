@@ -69,6 +69,9 @@ import ch.vamr.core.Page
 import ch.vamr.core.PageId
 import ch.vamr.core.Sensor
 import ch.vamr.core.FRAME_RATES
+import ch.vamr.core.GRIDS
+import ch.vamr.core.GridSetting
+import ch.vamr.core.grid
 import ch.vamr.core.ExposureChoice
 import ch.vamr.core.FrameRateSetting
 import ch.vamr.core.cameraCapabilities
@@ -227,6 +230,9 @@ private class ScreenMotion {
     /** The exposure control, likewise. */
     val exposureThumb = Animated(Double.NaN)
     val exposureEnabled = Animated(Double.NaN)
+    /** The power grid control, likewise. */
+    val gridThumb = Animated(Double.NaN)
+    val gridEnabled = Animated(Double.NaN)
     /** The camera list, likewise: its thumb is a row index. */
     val cameraThumb = Animated(Double.NaN)
     val camerasEnabled = Animated(Double.NaN)
@@ -277,6 +283,12 @@ private class ScreenMotion {
         if (exposureThumb.target.isNaN()) exposureThumb.jump(choice) else exposureThumb.set(choice, now, move(Tokens.motion.segmented.thumb))
         if (exposureEnabled.target.isNaN()) exposureEnabled.jump(exposureOn)
         exposureEnabled.set(exposureOn, now, Tokens.motion.switch.color)
+
+        val grid = GRIDS.indexOf(s.grid()).toDouble()
+        val gridOn = if (s.settings.grid == GridSetting.Auto) 0.0 else 1.0
+        if (gridThumb.target.isNaN()) gridThumb.jump(grid) else gridThumb.set(grid, now, move(Tokens.motion.segmented.thumb))
+        if (gridEnabled.target.isNaN()) gridEnabled.jump(gridOn)
+        gridEnabled.set(gridOn, now, Tokens.motion.switch.color)
 
         val row = ch.vamr.core.cameraOptions(s).indexOfFirst { it.inUse }.toDouble()
         val camerasOn = if (s.settings.camera == ch.vamr.core.CameraSetting.Auto) 0.0 else 1.0
@@ -446,6 +458,7 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
             toggle = { host.dispatch(Event.ToggleSetting(it)) },
             pickFrameRate = { host.dispatch(Event.PickFrameRate(it)) },
             pickExposure = { host.dispatch(Event.PickExposure(it)) },
+            pickGrid = { host.dispatch(Event.PickGrid(it)) },
             pickCamera = { host.dispatch(Event.PickCamera(it)) },
             openPage = { host.dispatch(Event.OpenPage(it)) },
             select = { host.dispatch(Event.SelectRecording(it)) },
@@ -484,6 +497,8 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
                 frameRatesEnabled = { motion.frameRatesEnabled.value(frame()) },
                 exposureThumb = { motion.exposureThumb.value(frame()) },
                 exposureEnabled = { motion.exposureEnabled.value(frame()) },
+                gridThumb = { motion.gridThumb.value(frame()) },
+                gridEnabled = { motion.gridEnabled.value(frame()) },
                 cameraThumb = { motion.cameraThumb.value(frame()) },
                 camerasEnabled = { motion.camerasEnabled.value(frame()) },
                 thumbnail = host.thumbnail,

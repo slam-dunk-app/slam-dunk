@@ -25,8 +25,17 @@ import {
   type CameraCapabilities,
   type CameraSetting,
 } from "./cameras.ts";
-import { rateInUse, type FrameRate, type FrameRateSetting, type MainsHz } from "./frame-rate.ts";
-import { phoneExposes, type ExposureChoice, type ExposureSetting } from "./exposure.ts";
+import { rateInUse, type FrameRate, type FrameRateSetting } from "./frame-rate.ts";
+import {
+  exposureMs,
+  fitsFrame,
+  heldExposureMs,
+  phoneExposes,
+  ratesFitting,
+  type ExposureChoice,
+  type ExposureSetting,
+} from "./exposure.ts";
+import { gridInUse, type GridSetting, type MainsHz } from "./grid.ts";
 
 export type PageId = "status" | "recordings" | "settings";
 export type DropId = PageId | "shutter";
@@ -67,6 +76,8 @@ export interface Settings {
   readonly frameRate: FrameRateSetting;
   /** Who decides the exposure, and how (see exposure.ts). */
   readonly exposure: ExposureSetting;
+  /** The power grid the exposure times are whole flicker periods of (see grid.ts). */
+  readonly grid: GridSetting;
   /** Images as the camera delivered them, rather than as JPEG (about 6 times smaller). */
   readonly losslessImages: boolean;
 }
@@ -76,6 +87,7 @@ export type Toggle =
   | "autoCamera"
   | "autoFrameRate"
   | "autoExposure"
+  | "autoGrid"
   | "losslessImages"
   | "imu"
   | "gps"
@@ -89,7 +101,9 @@ export const toggleOn = (on: Settings, t: Toggle): boolean =>
       ? on.frameRate === "auto"
       : t === "autoExposure"
         ? on.exposure.auto
-        : on[t];
+        : t === "autoGrid"
+          ? on.grid === "auto"
+          : on[t];
 
 /** A frame of a recording, used as its thumbnail: a crop of a feed image. */
 export interface Thumbnail {
@@ -157,7 +171,10 @@ export interface Measurements {
   readonly storageKept: boolean;
   /** Bytes written per second of recording, at the rate in use. */
   readonly dataRate: number;
-  /** The local power grid, guessed from the country. Never shown. */
+  /**
+   * The local power grid, guessed from the country (see grid.ts). Shown only as the grid in use
+   * while the grid setting is automatic; the country never is.
+   */
   readonly mainsHz: MainsHz;
 }
 
@@ -302,6 +319,8 @@ export type AppEvent =
   | { readonly type: "pickFrameRate"; readonly rate: FrameRate }
   /** Tap on a segment of the exposure control. */
   | { readonly type: "pickExposure"; readonly choice: ExposureChoice }
+  /** Tap on a segment of the power grid control. */
+  | { readonly type: "pickGrid"; readonly mains: MainsHz }
   | { readonly type: "selectRecording"; readonly id: string }
   | { readonly type: "deleteRecording"; readonly id: string }
   /** Bring back the recording deleted last, while its undo card is up. */
@@ -400,12 +419,33 @@ export const cameraCapabilities = (s: AppState): CameraCapabilities => ({
   ...camera(s)?.capabilities,
 });
 
-/** The rates the camera in use can do. */
+/** The rates the camera in use can do, with the phone's auto-exposure where that runs it. */
 export function cameraRates(s: AppState): readonly FrameRate[] {
   const c = camera(s);
   if (!c) return [];
   const phone = phoneExposes(s.settings.exposure, cameraCapabilities(s).manualExposure);
   return phone ? (c.autoFrameRates ?? c.frameRates) : c.frameRates;
+}
+
+/** The power grid the app goes by: the one set, else the one guessed. */
+export const grid = (s: AppState): MainsHz => gridInUse(s.settings.grid, s.measurements.mainsHz);
+
+/** The exposure time the app holds, in ms; null where the phone's auto-exposure decides. */
+export const heldExposure = (s: AppState): number | null =>
+  heldExposureMs(s.settings.exposure, cameraCapabilities(s).manualExposure, grid(s));
+
+/** The rates possible: those the camera can do that fit the exposure time (see exposure.ts). */
+export const possibleRates = (s: AppState): readonly FrameRate[] =>
+  ratesFitting(cameraRates(s), heldExposure(s));
+
+/**
+ * A time of the exposure control fits the frame rate. Only a manual rate limits the time;
+ * automatic picks a rate the time fits (behaviour.md, "Exposure").
+ */
+export function exposureFits(s: AppState, c: ExposureChoice): boolean {
+  if (c === "start" || s.settings.frameRate === "auto") return true;
+  const rate = frameRate(s);
+  return rate === null || fitsFrame(exposureMs(c, grid(s)), rate);
 }
 
 /** Whether the platform's back does something here; if not, it leaves the app as usual. */
@@ -418,7 +458,7 @@ export function update(s: AppState, e: AppEvent, ctx: Context): AppState {
 
 /** The rate the camera records at now. */
 export const frameRate = (s: AppState): FrameRate | null =>
-  rateInUse(s.settings.frameRate, cameraRates(s), s.measurements.mainsHz);
+  rateInUse(s.settings.frameRate, possibleRates(s));
 
 /**
  * A new rate in use: the camera restarts with it and delivers that many frames, and the data
@@ -527,6 +567,11 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
             : "auto";
         return { ...s, settings: { ...s.settings, camera: choice } };
       }
+      if (e.setting === "autoGrid") {
+        // Off keeps the grid in use, now set, like the frame rate.
+        const choice: GridSetting = s.settings.grid === "auto" ? grid(s) : "auto";
+        return { ...s, settings: { ...s.settings, grid: choice } };
+      }
       if (e.setting === "autoExposure") {
         const exposure = { ...s.settings.exposure, auto: !s.settings.exposure.auto };
         return { ...s, settings: { ...s.settings, exposure } };
@@ -552,7 +597,7 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
 
     case "pickFrameRate":
       // Only rates the camera can do take taps, and only while automatic is off.
-      if (s.settings.frameRate === "auto" || !cameraRates(s).includes(e.rate)) {
+      if (s.settings.frameRate === "auto" || !possibleRates(s).includes(e.rate)) {
         return s;
       }
       return s.settings.frameRate === e.rate
@@ -560,12 +605,18 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
         : { ...s, settings: { ...s.settings, frameRate: e.rate } };
 
     case "pickExposure": {
-      // Only while automatic is off, and a time only with manual exposure.
+      // Only while automatic is off, and a time only with manual exposure and if it fits.
       const on = s.settings.exposure;
       const manual = cameraCapabilities(s).manualExposure;
-      if (on.auto || on.choice === e.choice || (e.choice !== "start" && !manual)) return s;
+      if (on.auto || on.choice === e.choice) return s;
+      if (e.choice !== "start" && (!manual || !exposureFits(s, e.choice))) return s;
       return { ...s, settings: { ...s.settings, exposure: { ...on, choice: e.choice } } };
     }
+
+    case "pickGrid":
+      // Only while automatic is off.
+      if (s.settings.grid === "auto" || s.settings.grid === e.mains) return s;
+      return { ...s, settings: { ...s.settings, grid: e.mains } };
 
     case "frameRatesChanged": {
       const used = camera(s);

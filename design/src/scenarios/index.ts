@@ -7,7 +7,9 @@
 
 import {
   DEFAULT_EXPOSURE,
+  heldExposureMs,
   phoneExposes,
+  ratesFitting,
   type ExposureChoice,
   type ExposureSetting,
 } from "../core/exposure.ts";
@@ -32,8 +34,8 @@ import {
   rateInUse,
   type FrameRate,
   type FrameRateSetting,
-  type MainsHz,
 } from "../core/frame-rate.ts";
+import { gridInUse, isMainsHz, type GridSetting, type MainsHz } from "../core/grid.ts";
 
 export interface StateSpec {
   readonly feed?: string;
@@ -55,8 +57,10 @@ export interface StateSpec {
   readonly recordings?: "fixtures" | "none";
   /** "auto" (the default) or a manual choice. */
   readonly frameRate?: FrameRateSetting;
-  /** Default: 10 ms, fixed. */
+  /** Default: one flicker period (10 ms on a 50 Hz grid), fixed. */
   readonly exposure?: ExposureSetting;
+  /** "auto" (the default: the grid guessed, `mainsHz`) or a grid set. */
+  readonly grid?: GridSetting;
   /** The device's cameras: a set of `fixtures.cameraSets`. Default: the profile's, else the fixture's. */
   readonly cameraSet?: string;
   /** "auto" (the default) or a manual choice. */
@@ -65,6 +69,7 @@ export interface StateSpec {
   readonly frameRates?: readonly FrameRate[];
   /** The rates the camera in use can do with the phone's auto-exposure; null for `frameRates`. */
   readonly autoFrameRates?: readonly FrameRate[];
+  /** The grid guessed from the country. Default: the fixture's. */
   readonly mainsHz?: MainsHz;
   /** A device from `fixtures.profiles`: what its camera and IMU can do. */
   readonly profile?: string;
@@ -131,6 +136,7 @@ export type TapTarget =
   | `camera:${string}`
   | `fps:${FrameRate}`
   | `exposure:${ExposureChoice}`
+  | `grid:${MainsHz}`
   | `select:${number}`
   | "pair"
   | "allowLocalNetwork"
@@ -225,14 +231,16 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
         }
       : c,
   );
-  const used = cameraInUse(cameraChoice, cameras);
   const exposure = spec.exposure ?? DEFAULT_EXPOSURE;
+  const grid = spec.grid ?? "auto";
+  const mainsHz = spec.mainsHz ?? fixture.mainsHz;
+  const used = cameraInUse(cameraChoice, cameras);
   const manual = { ...fixture.camera, ...used?.capabilities }.manualExposure;
   const frameRates =
     (phoneExposes(exposure, manual) ? used?.autoFrameRates : undefined) ?? used?.frameRates ?? [];
-  const mainsHz = spec.mainsHz ?? fixture.mainsHz;
+  const held = heldExposureMs(exposure, manual, gridInUse(grid, mainsHz));
   // The fixture's data rate is for its own frame rate; the camera records at the rate in use.
-  const fps = rateInUse(frameRate, frameRates, mainsHz) ?? fixture.camera.fps;
+  const fps = rateInUse(frameRate, ratesFitting(frameRates, held)) ?? fixture.camera.fps;
   const m: Measurements = {
     ...fixture,
     cameras,
@@ -278,6 +286,7 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
         barometer: spec.barometer ?? true,
         frameRate,
         exposure,
+        grid,
         losslessImages: spec.losslessImages ?? false,
       },
       measurements: m,
@@ -389,6 +398,16 @@ export function validateScenarios(s: Scenarios): Scenarios {
         fail(path, `no frame rate ${JSON.stringify(r)}`);
       }
     }
+    const grids: unknown[] = [spec.grid, spec.mainsHz];
+    for (const g of grids) {
+      if (g !== undefined && g !== "auto" && !(typeof g === "number" && isMainsHz(g))) {
+        fail(path, `no power grid ${JSON.stringify(g)}`);
+      }
+    }
+    const c: unknown = spec.exposure?.choice;
+    if (c !== undefined && c !== "start" && c !== 1 && c !== 2) {
+      fail(path, `no exposure choice ${JSON.stringify(c)}`);
+    }
   };
   const sets = [s.fixtures.measurements.cameras, ...Object.values(s.fixtures.cameraSets)];
   for (const c of sets.flat()) {
@@ -419,4 +438,4 @@ export function validateScenarios(s: Scenarios): Scenarios {
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|autoExposure|losslessImages|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|25|30|50|60)|exposure:(start|5|10|20)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|autoExposure|autoGrid|losslessImages|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|15|30|60)|exposure:(start|1|2)|grid:(50|60)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;

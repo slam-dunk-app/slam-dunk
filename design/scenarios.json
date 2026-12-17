@@ -15,14 +15,14 @@
           "facing": "back",
           "fovDeg": 108,
           "main": false,
-          "frameRates": [10, 25, 30, 50, 60]
+          "frameRates": [10, 15, 30, 60]
         },
         {
           "id": "0",
           "facing": "back",
           "fovDeg": 72,
           "main": true,
-          "frameRates": [10, 25, 30, 50, 60],
+          "frameRates": [10, 15, 30, 60],
           "capabilities": {
             "focusM": 1.5
           }
@@ -32,7 +32,7 @@
           "facing": "front",
           "fovDeg": 74,
           "main": true,
-          "frameRates": [10, 25, 30],
+          "frameRates": [10, 15, 30],
           "capabilities": {
             "focus": "fixed",
             "readoutMs": 18.2
@@ -126,14 +126,14 @@
           "facing": "back",
           "fovDeg": 112,
           "main": false,
-          "frameRates": [10, 25, 30, 50, 60]
+          "frameRates": [10, 15, 30, 60]
         },
         {
           "id": "0",
           "facing": "back",
           "fovDeg": 72,
           "main": true,
-          "frameRates": [10, 25, 30, 50, 60],
+          "frameRates": [10, 15, 30, 60],
           "capabilities": {
             "focusM": 1.5
           }
@@ -143,7 +143,7 @@
           "facing": "back",
           "fovDeg": 27.2,
           "main": false,
-          "frameRates": [10, 25, 30, 50, 60],
+          "frameRates": [10, 15, 30, 60],
           "capabilities": {
             "stabilisation": "on",
             "focusM": 3.2
@@ -154,7 +154,7 @@
           "facing": "back",
           "fovDeg": 16.5,
           "main": false,
-          "frameRates": [10, 25, 30],
+          "frameRates": [10, 15, 30],
           "capabilities": {
             "stabilisation": "on",
             "focusM": 3.2
@@ -165,7 +165,7 @@
           "facing": "front",
           "fovDeg": 72,
           "main": true,
-          "frameRates": [10, 25, 30],
+          "frameRates": [10, 15, 30],
           "capabilities": {
             "focus": "fixed",
             "readoutMs": 18.2
@@ -176,7 +176,7 @@
           "facing": "front",
           "fovDeg": 96,
           "main": false,
-          "frameRates": [10, 25, 30],
+          "frameRates": [10, 15, 30],
           "capabilities": {
             "focus": "fixed",
             "readoutMs": 18.2
@@ -189,7 +189,7 @@
           "facing": "back",
           "fovDeg": 70,
           "main": true,
-          "frameRates": [10, 25, 30],
+          "frameRates": [10, 15, 30],
           "capabilities": {
             "focusM": 1.5
           }
@@ -199,7 +199,7 @@
           "facing": "front",
           "fovDeg": 72,
           "main": true,
-          "frameRates": [10, 25, 30],
+          "frameRates": [10, 15, 30],
           "capabilities": {
             "focus": "fixed",
             "readoutMs": 18.2
@@ -212,14 +212,14 @@
           "facing": "back",
           "fovDeg": null,
           "main": true,
-          "frameRates": [10, 25, 30]
+          "frameRates": [10, 15, 30]
         },
         {
           "id": "front",
           "facing": "front",
           "fovDeg": null,
           "main": true,
-          "frameRates": [10, 25, 30]
+          "frameRates": [10, 15, 30]
         }
       ],
       "webcam": [
@@ -228,7 +228,7 @@
           "facing": "front",
           "fovDeg": null,
           "main": true,
-          "frameRates": [10, 25, 30]
+          "frameRates": [10, 15, 30]
         }
       ]
     },
@@ -377,7 +377,7 @@
     {
       "name": "status-frame-rate",
       "description": "Status page when the manual 60 fps can't be used: pinned, the camera row still healthy.",
-      "state": { "page": "status", "frameRate": 60, "frameRates": [10, 25, 30, 50] }
+      "state": { "page": "status", "frameRate": 60, "frameRates": [10, 15, 30] }
     },
     {
       "name": "status-camera-unavailable",
@@ -459,18 +459,43 @@
     { "name": "settings", "description": "Settings page.", "state": { "page": "settings" } },
     {
       "name": "settings-manual",
-      "description": "Settings page with Automatic off and 25 fps chosen.",
-      "state": { "page": "settings", "frameRate": 25 }
+      "description": "Settings page with Automatic off and 15 fps chosen.",
+      "state": { "page": "settings", "frameRate": 15 }
     },
     {
       "name": "settings-unavailable",
-      "description": "A manual 60 fps this camera can't do: outlined, and it records at 50 fps.",
-      "state": { "page": "settings", "frameRate": 60, "frameRates": [10, 25, 30, 50] }
+      "description": "A manual 60 fps this camera can't do: outlined, and it records at 30 fps.",
+      "state": { "page": "settings", "frameRate": 60, "frameRates": [10, 15, 30] }
     },
     {
       "name": "settings-auto-fallback",
-      "description": "Automatic on a camera that can only do 30 (and 10 by dropping frames): it picks 30.",
+      "description": "Automatic on a camera that can only do 30 (and 10 by keeping every third frame): it picks 30.",
       "state": { "page": "settings", "frameRates": [10, 30] }
+    },
+    {
+      "name": "settings-grid-60",
+      "description": "A 60 Hz grid guessed: the grid control shows it, greyed out, and the exposure times are 8.3 and 16.7 ms.",
+      "state": { "page": "settings", "mainsHz": 60 }
+    },
+    {
+      "name": "settings-grid-set",
+      "description": "Automatic power grid off and 60 Hz set on a 50 Hz guess.",
+      "state": { "page": "settings", "grid": 60 }
+    },
+    {
+      "name": "settings-60-fps",
+      "description": "A manual 60 fps: two periods (20 ms) don't fit its frames, so that segment is dimmed, with a note.",
+      "state": { "page": "settings", "frameRate": 60 }
+    },
+    {
+      "name": "settings-two-periods",
+      "description": "20 ms with a manual 30 fps: 60 fps is dimmed, with a note; Automatic would pick 30 too.",
+      "state": { "page": "settings", "frameRate": 30, "exposure": { "auto": false, "choice": 2 } }
+    },
+    {
+      "name": "settings-rate-exposure-conflict",
+      "description": "A backup with 60 fps and 20 ms: the exposure is used, 60 fps is kept outlined, and it records at 30 fps.",
+      "state": { "page": "settings", "frameRate": 60, "exposure": { "auto": false, "choice": 2 } }
     },
     {
       "name": "settings-camera-manual",
@@ -485,7 +510,7 @@
     },
     {
       "name": "settings-camera-front",
-      "description": "The front camera chosen: Automatic frame rate falls back to 25 fps.",
+      "description": "The front camera chosen: Automatic frame rate picks its fastest, 30 fps.",
       "state": {
         "page": "settings",
         "cameraChoice": {
@@ -651,20 +676,32 @@
       "state": { "page": "settings" },
       "actions": [
         { "at": 600, "event": "tap", "target": "toggle:autoFrameRate" },
-        { "at": 1600, "event": "tap", "target": "fps:25" },
+        { "at": 1600, "event": "tap", "target": "fps:15" },
         { "at": 2600, "event": "tap", "target": "fps:60" },
-        { "at": 3800, "event": "frameRates", "set": [10, 25, 30, 50] },
+        { "at": 3800, "event": "frameRates", "set": [10, 15, 30] },
         { "at": 5400, "event": "tap", "target": "toggle:autoFrameRate" }
       ],
       "duration": 6600
     },
     {
+      "name": "grid",
+      "description": "Automatic power grid off, 60 Hz and then 50 Hz picked (the exposure times follow), then Automatic on again.",
+      "state": { "page": "settings" },
+      "actions": [
+        { "at": 600, "event": "tap", "target": "toggle:autoGrid" },
+        { "at": 1600, "event": "tap", "target": "grid:60" },
+        { "at": 2800, "event": "tap", "target": "grid:50" },
+        { "at": 4000, "event": "tap", "target": "toggle:autoGrid" }
+      ],
+      "duration": 5200
+    },
+    {
       "name": "fix-frame-rate",
       "description": "Change on the frame rate warning leads from the status page straight to settings.",
-      "state": { "page": "status", "frameRate": 60, "frameRates": [10, 25, 30, 50] },
+      "state": { "page": "status", "frameRate": 60, "frameRates": [10, 15, 30] },
       "actions": [
         { "at": 800, "event": "tap", "target": "open:settings" },
-        { "at": 2400, "event": "tap", "target": "fps:50" },
+        { "at": 2400, "event": "tap", "target": "fps:30" },
         { "at": 3600, "event": "tap", "target": "close" }
       ],
       "duration": 4800

@@ -43,9 +43,10 @@ by row without its padding.
 | Distortion correction | Off, where the camera allows it. The status page's "Distortion correction off" line says "Off" once the capture results show it off, "Always on" where the camera can't turn it off, "May be on" where it lists no modes to control it. | The recorded distortion must match the reported (or calibrated) one. |
 | Edge enhancement | Off, where the camera allows it. | It creates false corners. |
 | White balance | Automatic until it settles, then locked. | It shifts the gray levels. |
-| Exposure | A setting (below): by default 10 ms, with the ISO picked when recording starts, then fixed. | Exposure changes alter what the tracker sees. |
+| Exposure | A setting (below): by default one period of the lights' flicker (10 ms on a 50 Hz grid, 8.3 ms on 60 Hz), with the ISO picked when recording starts, then fixed. | Exposure changes alter what the tracker sees; a whole flicker period shows no banding. |
 | Images | JPEG of quality 90 (`/camera/image_raw/compressed`), or lossless (`/camera/image_raw`) with the setting Lossless images. See below. | JPEG takes about a sixth of the storage; at quality 90 it moves tracked features by a few hundredths of a pixel. |
-| Frame rate | A setting: 10, 25, 30, 50 or 60 fps, by default chosen automatically: the highest the camera can do, among equally high ones the local power grid's (25 and 50 on 50 Hz, 30 and 60 on 60 Hz). See `design/behaviour.md`, "Frame rate". | A rate that divides the lights' flicker keeps any banding still from frame to frame. |
+| Frame rate | A setting: 10, 15, 30 or 60 fps, by default chosen automatically: the fastest the camera can do at the recording size that the exposure time fits (two flicker periods don't fit a 60 fps frame). See `design/behaviour.md`, "Frame rate". | More frames help tracking; the exposure time, not the rate, deals with flicker. |
+| Power grid | A setting: 50 or 60 Hz, by default guessed from the country (mobile network, else SIM, else the language setting's region; 50 Hz without any). | The exposure times are whole periods of its lights' flicker. |
 
 **Images.** The camera delivers YUV; the app records the luma (Y) plane, 8-bit
 grayscale. By default it stores each image as a JPEG of quality 90, encoded
@@ -63,14 +64,23 @@ are, and only the bag's zstd compression applies. If the writer can't keep up
 
 **Exposure.** Phones' auto-exposure lets the exposure time grow to a whole
 frame (33 ms) in dim light, which blurs images whenever the phone moves. So by
-default the app holds the exposure time at **10 ms** and picks the sensitivity
-(ISO) itself: a noisy image tracks better than a blurred one, and 10 ms spans
-a whole number of 50 Hz flicker periods. It steers the middle of the image to
-a middle grey, smoothly, and fixes the ISO when recording starts. The settings
-offer 5 and 20 ms too, At start (the phone's auto-exposure picks it when
-recording starts, then it's fixed) and Automatic exposure (the phone adjusts
-it throughout); with the phone's auto-exposure, only the frame rates it lists
-are possible. `recording.yaml` records which (`recorder.exposure`). Each
+default the app holds the exposure time at **one period of the lights'
+flicker**, 10 ms on a 50 Hz grid (lights flicker at 100 Hz) and 8.3 ms on a
+60 Hz grid (120 Hz), and picks the sensitivity (ISO) itself: a noisy image
+tracks better than a blurred one, and an exposure of whole flicker periods
+catches the same light in every row, so no bands show. It steers the middle of
+the image to a middle grey, smoothly, and fixes the ISO when recording starts.
+The settings offer two periods too (20 or 16.7 ms, for frame rates up to
+30 fps), At start (the phone's auto-exposure picks it when recording starts,
+then it's fixed) and Automatic exposure (the phone adjusts it throughout, with
+its own anti-banding); with the phone's auto-exposure, only the frame rates it
+lists are possible, plus 10 and 15 fps made from 30 by keeping every third or
+second frame. The power grid is a setting of its own, guessed from the country
+by default. `recording.yaml` records the choice (`extra.recorder.exposure`:
+`automatic`, `at_start`, or the time in ms such as `10` or `8.3`) and the grid
+(`extra.recorder.power_grid_hz`, and `extra.recorder.power_grid`: `automatic`
+or `set`). Only light so bright that even the lowest ISO can't make up for it
+shortens a set time, and then banding can show. Each
 frame's exposure time, ISO (with any gain the phone adds after the
 sensor), focus distance and rolling-shutter readout go
 into `/camera/frame_metadata`. In very dark scenes, images come out dark

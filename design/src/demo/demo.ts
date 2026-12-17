@@ -207,8 +207,8 @@ const fitControls = () => {
 /** Fewer rates than the camera reports, to see what the app does without them. */
 const RATE_PRESETS: readonly (readonly [string, readonly FrameRate[] | null])[] = [
   ["All", null],
-  ["No 60", [10, 25, 30, 50]],
-  ["Only 30", [10, 30]],
+  ["No 60", [10, 15, 30]],
+  ["Only 30", [30]],
 ];
 
 /** The rates the camera in use reports, in the cameras shown. */
@@ -324,7 +324,7 @@ const panel = h(
     ),
     segmented(
       "mains",
-      "Power grid",
+      "Local grid",
       [
         ["50", "50 Hz"],
         ["60", "60 Hz"],

@@ -33,7 +33,14 @@ import ch.vamr.core.NetworkAccess
 import ch.vamr.core.Permissions
 import ch.vamr.core.Settings as AppSettings
 import ch.vamr.core.Timing
-import ch.vamr.core.FRAME_RATES
+import ch.vamr.core.GRIDS
+import ch.vamr.core.GridSetting
+import ch.vamr.core.exposureMs
+import ch.vamr.core.formatMs
+import ch.vamr.core.gridInUse
+import ch.vamr.core.heldExposureMs
+import ch.vamr.core.migrateFrameRate
+import ch.vamr.core.ratesFitting
 import ch.vamr.core.ExposureChoice
 import ch.vamr.core.ExposureSetting
 import ch.vamr.core.FrameRateSetting
@@ -214,6 +221,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             frameRate = loadFrameRate(),
             camera = loadCamera(),
             exposure = loadExposure(),
+            grid = loadGrid(),
             losslessImages = prefs.getBoolean(KEY_LOSSLESS_IMAGES, false),
         )
         mutableStateOf(
@@ -291,6 +299,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     is CameraSetting.Chosen -> putString(KEY_CAMERA_ID, c.id).putString(KEY_CAMERA_NAME, c.name)
                 }
                 putBoolean(KEY_EXPOSURE_AUTO, after.settings.exposure.auto).putString(KEY_EXPOSURE_CHOICE, after.settings.exposure.choice.key)
+                putString(KEY_GRID, (after.settings.grid as? GridSetting.Set)?.mainsHz?.toString() ?: "auto")
                 putBoolean(KEY_LOSSLESS_IMAGES, after.settings.losslessImages)
             }
             applySensors()
@@ -375,11 +384,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** The cameras as the state knows them, with the rates each can do now. */
     private fun devices() = choices.map { it.device(availableRates(it), if (it.manualFrameDuration) availableAutoRates(it) else null) }
 
-    /** With [settings], the exposure time the app holds, in ns; null where the phone exposes. */
-    private fun heldExposureNs(c: CameraChoice, settings: AppSettings): Long? {
-        if (phoneExposes(settings.exposure, c.manualFrameDuration)) return null
-        return (settings.exposure.choice as? ExposureChoice.Time)?.let { it.ms * 1_000_000L }
-    }
+    /** With [settings], the exposure time the app holds, in ms; null where the phone exposes. */
+    private fun heldMs(c: CameraChoice, settings: AppSettings): Double? =
+        heldExposureMs(settings.exposure, c.manualFrameDuration, gridInUse(settings.grid, mains))
+
+    /** Likewise in ns, as Camera2 takes it. */
+    private fun heldExposureNs(c: CameraChoice, settings: AppSettings): Long? =
+        heldMs(c, settings)?.let { Math.round(it * 1_000_000) }
 
     private fun openCamera() {
         if (!started || camera != null || cameraClosing) return
@@ -485,7 +496,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
     /** The rate the camera runs at, or would with [settings]. */
     private fun rateNow(settings: AppSettings): Int =
-        camera?.fps ?: choiceFor(settings)?.let { rateInUse(settings.frameRate, ratesFor(it, settings), mains) } ?: DEFAULT_FPS
+        camera?.fps ?: choiceFor(settings)?.let { rateInUse(settings.frameRate, ratesFitting(ratesFor(it, settings), heldMs(it, settings))) } ?: DEFAULT_FPS
 
     /**
      * The country the phone is in, for the power grid, as ISO 3166 alpha-2: the mobile network's,
@@ -501,22 +512,30 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         return candidates.firstOrNull { it != null && it.length == 2 }
     }
 
+    /** A manual rate, also as stored by earlier versions (25 and 50 fps become 30 and 60). */
     private fun loadFrameRate(): FrameRateSetting =
-        prefs.getString(KEY_FRAME_RATE, null)?.toIntOrNull()?.takeIf { it in FRAME_RATES }
+        prefs.getString(KEY_FRAME_RATE, null)?.toIntOrNull()?.let(::migrateFrameRate)
             ?.let { FrameRateSetting.Manual(it) } ?: FrameRateSetting.Auto
 
+    /** The exposure, also as stored by earlier versions in ms (5 and 10 ms become one period, 20 ms two). */
     private fun loadExposure(): ExposureSetting = ExposureSetting(
         auto = prefs.getBoolean(KEY_EXPOSURE_AUTO, false),
-        choice = prefs.getString(KEY_EXPOSURE_CHOICE, null)?.let(ExposureChoice::parse) ?: ExposureChoice.Time(10),
+        choice = prefs.getString(KEY_EXPOSURE_CHOICE, null)?.let(ExposureChoice::migrate) ?: ExposureChoice.Periods(1),
     )
 
-    /** As recording.yaml names it (behaviour.md, "Exposure"): automatic, at_start, or the time in ms. */
-    private fun exposureName(e: ExposureSetting, manual: Boolean, fixed: Boolean): Any = when {
+    private fun loadGrid(): GridSetting =
+        prefs.getString(KEY_GRID, null)?.toIntOrNull()?.takeIf { it in GRIDS }?.let { GridSetting.Set(it) } ?: GridSetting.Auto
+
+    /**
+     * As recording.yaml names it (behaviour.md, "Exposure"): automatic, at_start, or the time in
+     * ms, to a tenth (10, 8.3).
+     */
+    private fun exposureName(e: ExposureSetting, manual: Boolean, fixed: Boolean, mainsHz: Int): Any = when {
         // At start on a camera whose auto-exposure can't be locked adjusts throughout.
         e.auto || !fixed -> "automatic"
         else -> when (val c = choiceInUse(e, manual)) {
             ExposureChoice.AtStart -> "at_start"
-            is ExposureChoice.Time -> c.ms
+            is ExposureChoice.Periods -> formatMs(exposureMs(c, mainsHz)).let { it.toIntOrNull() ?: it.toDouble() }
         }
     }
 
@@ -632,7 +651,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     "imu_rate" to if (measuredRate != null) "measured" else "nominal",
                     "magnetometer_sensor" to magnetometer.description(),
                     "barometer_sensor" to barometer.description(),
-                    "exposure" to exposureName(s.settings.exposure, c.manualFrameDuration, fixedRecording),
+                    "exposure" to exposureName(s.settings.exposure, c.manualFrameDuration, fixedRecording, gridInUse(s.settings.grid, mains)),
+                    "power_grid_hz" to gridInUse(s.settings.grid, mains),
+                    "power_grid" to if (s.settings.grid == GridSetting.Auto) "automatic" else "set",
                     "manual_exposure" to !phone,
                     "stabilisation" to stabilisation(c).name.lowercase(),
                     "distortion_correction" to distortionCorrection(c).name.lowercase(),
@@ -950,7 +971,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         /** A manual camera choice: its id and name; neither for automatic. */
         private const val KEY_CAMERA_ID = "cameraId"
         private const val KEY_CAMERA_NAME = "cameraName"
-        /** Automatic exposure on, and the choice below it ("start" or the time in ms). */
+        /** Automatic exposure on, and the choice below it ("start" or the flicker periods). */
         private const val KEY_EXPOSURE_AUTO = "exposureAuto"
 
         /** How long a fixed recording waits for its first fixed frame before it stops. */
@@ -958,7 +979,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
         /** Unfixed frames in a fixed recording before the fixing is asked for again: about a second. */
         private const val MAX_UNFIXED_FRAMES = 30
+        /** Its values were the time in ms before the power grid setting: migrated on loading. */
         private const val KEY_EXPOSURE_CHOICE = "exposureChoice"
+        /** "auto", or the mains frequency set. */
+        private const val KEY_GRID = "grid"
         private const val DEFAULT_FPS = 30
 
         /** Below this share of the rate asked for, a rate counts as unavailable. */

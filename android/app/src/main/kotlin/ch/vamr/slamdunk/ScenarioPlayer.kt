@@ -109,6 +109,7 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
             "toggle" -> dispatch(Event.ToggleSetting(Setting.valueOf(arg!!.replace(Regex("([A-Z])"), "_$1").uppercase())))
             "fps" -> dispatch(Event.PickFrameRate(arg!!.toInt()))
             "exposure" -> ExposureChoice.parse(arg!!)?.let { dispatch(Event.PickExposure(it)) }
+            "grid" -> dispatch(Event.PickGrid(arg!!.toInt()))
             "camera" -> dispatch(Event.PickCamera(arg!!))
             "open" -> dispatch(Event.OpenPage(PageId.valueOf(arg!!.uppercase())))
             "select" -> s.recordings.getOrNull(arg!!.toInt())?.let { dispatch(Event.SelectRecording(it.id)) }
