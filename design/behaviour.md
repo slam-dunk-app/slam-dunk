@@ -844,6 +844,10 @@ and the page to download it where not (docs/phone-transfer.md).
   goes on being sent when the app goes to the background or the screen turns
   off, until it's done: the system shows a notification, "Sending to charge ·
   45 %", for as long as that takes. Then nothing runs in the background.
+  Where the system asks for notifications (Android 13 and later), the app
+  asks once, right after Pair (after the network question, if there is one):
+  laptops are why it shows any. Refused, sending works all the same, just
+  without the notification; nothing in the app asks again.
 - **Not while recording.** Starting a recording pauses sending at once, so
   reading files never competes with writing them; the laptop waits, and gets
   the rest after the recording stops.
