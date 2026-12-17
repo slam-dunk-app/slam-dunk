@@ -64,7 +64,10 @@ In addition:
 | `/gps/fix` | `sensor_msgs/NavSatFix` | no |
 
 All topics except `/recording/info` are exactly the topics of the
-[dataset format](dataset-format.md#topics), with the same contents.
+[dataset format](dataset-format.md#topics), with the same contents, except
+that images always come as `sensor_msgs/Image` on `/camera/image_raw`: a
+dataset may store them as JPEG on `/camera/image_raw/compressed`, and the
+dataset player decodes them. A backend never sees the difference.
 
 ### `/recording/info`
 

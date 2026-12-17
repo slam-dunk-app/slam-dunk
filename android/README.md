@@ -77,7 +77,7 @@ key is lost, a new one works, but every phone has to uninstall once.
 | Module | What | Mirrors in `design/` |
 |---|---|---|
 | [`core`](core) | The state machine, content (all text), layout, springs, stage, scenarios. Pure Kotlin, no Android. | `src/core`, `src/scenarios` |
-| [`dataset`](dataset) | Writes datasets without ROS: MCAP (zstd chunks, summary), CDR messages, rosbag2's `metadata.yaml`, `recording.yaml`; sorts samples into time order; repairs unfinished files; zips for sharing. Pure Kotlin. | — |
+| [`dataset`](dataset) | Writes datasets without ROS: MCAP (zstd chunks, summary), CDR messages, images lossless or as JPEG (the encoder comes from the app), rosbag2's `metadata.yaml`, `recording.yaml`; sorts samples into time order; repairs unfinished files; zips for sharing. Pure Kotlin. | — |
 | [`app`](app) | Camera, IMU, GPS ([`capture`](app/src/main/kotlin/ch/vamr/slamdunk/capture)), the recorder and storage ([`recording`](app/src/main/kotlin/ch/vamr/slamdunk/recording)), the glass renderer and the Compose UI ([`ui`](app/src/main/kotlin/ch/vamr/slamdunk/ui)), and the [`Controller`](app/src/main/kotlin/ch/vamr/slamdunk/Controller.kt) that connects them. | `src/render` |
 | [`build-logic`](build-logic) | The Gradle plugin that reads `design/`. | `src/tokens/dtcg.ts` |
 

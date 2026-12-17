@@ -71,7 +71,7 @@ def test_generate_without_imu_raises(tmp_path: Path) -> None:
 def test_radtan_5_coeffs_are_refit_to_4(tmp_path: Path) -> None:
     rec = {
         "format": "vamr-dataset",
-        "format_version": 4,
+        "format_version": 5,
         "camera": {
             "device": {
                 "intrinsics": [404.0, 404.0, 512.0, 383.0],
@@ -109,7 +109,7 @@ def test_radtan_refit_refuses_a_model_that_cannot_be_inverted() -> None:
 def test_values_derived_from_the_camera(tmp_path: Path) -> None:
     rec = {
         "format": "vamr-dataset",
-        "format_version": 4,
+        "format_version": 5,
         "camera": {
             "timestamp_refers_to": "start_of_exposure",
             "rolling_shutter_readout_s": 0.032,

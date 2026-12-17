@@ -6,6 +6,7 @@ import ch.vamr.dataset.AsyncDatasetWriter
 import ch.vamr.dataset.DatasetWriter
 import ch.vamr.dataset.FrameSample
 import ch.vamr.dataset.GpsSample
+import ch.vamr.dataset.Images
 import ch.vamr.dataset.ImuSample
 import ch.vamr.dataset.MagSample
 import ch.vamr.dataset.PressureSample
@@ -18,6 +19,7 @@ import java.io.File
 /**
  * One recording in progress: takes frames, IMU samples, GPS fixes and magnetometer and barometer
  * samples from the capture threads and hands them to the dataset writer's thread. Thread-safe.
+ * Images are stored as JPEG of [jpegQuality], or lossless if it's null; [info] says the same.
  */
 class Recorder(
     val dir: File,
@@ -26,10 +28,14 @@ class Recorder(
     val withGps: Boolean,
     val withMagnetometer: Boolean,
     val withBarometer: Boolean,
+    jpegQuality: Int?,
     library: String,
     private val onWriteError: (Throwable) -> Unit,
 ) {
-    private val writer = DatasetWriter(dir, info, ZstdCompression, library)
+    private val writer = DatasetWriter(
+        dir, info, ZstdCompression, library,
+        images = jpegQuality?.let { Images.Jpeg(it, AndroidJpeg()) } ?: Images.Lossless,
+    )
     private val async = AsyncDatasetWriter(writer, withImu, onError = onWriteError)
 
     @Volatile

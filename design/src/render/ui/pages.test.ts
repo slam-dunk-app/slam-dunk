@@ -87,16 +87,18 @@ describe("settings page", () => {
       "true",
       "true",
       "false",
+      "false",
       "true",
       "false",
       "false",
       "true",
     ]);
-    // The camera first: the frame rates depend on it.
+    // The camera first: the frame rates depend on it. JPEG by default: lossless is off.
     expect(switchLabels(el)).toEqual([
       "Automatic camera",
       "Automatic frame rate",
       "Automatic exposure",
+      "Lossless images",
       "IMU",
       "GPS",
       "Magnetometer",
@@ -113,9 +115,23 @@ describe("settings page", () => {
       "Automatic camera",
       "Automatic frame rate",
       "Automatic exposure",
+      "Lossless images",
       "IMU",
       "GPS",
     ]);
+  });
+
+  it("turns lossless images on and off", () => {
+    expect(
+      render("settings", {})
+        .querySelector('[data-action="toggle:losslessImages"]')
+        ?.getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(
+      render("settings", { losslessImages: true })
+        .querySelector('[data-action="toggle:losslessImages"]')
+        ?.getAttribute("aria-checked"),
+    ).toBe("true");
   });
 
   const switchLabels = (el: HTMLElement) =>

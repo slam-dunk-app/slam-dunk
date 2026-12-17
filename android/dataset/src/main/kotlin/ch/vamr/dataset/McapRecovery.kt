@@ -118,7 +118,7 @@ object McapRecovery {
             val imu = topics.entries.firstOrNull { it.value == Topic.IMU }?.key
             val lastImu = if (imu == null) Long.MAX_VALUE else chunks.flatMap { it.messages }.filter { it.channel == imu }.maxOfOrNull { it.time } ?: Long.MIN_VALUE
             fun outlasts(m: Message) =
-                m.time > lastImu && topics[m.channel].let { it == Topic.IMAGE || it == Topic.FRAME_METADATA }
+                m.time > lastImu && topics[m.channel].let { it == Topic.IMAGE || it == Topic.COMPRESSED_IMAGE || it == Topic.FRAME_METADATA }
             val firstBad = chunks.indexOfFirst { c -> c.messages.any(::outlasts) }
 
             val kept = ArrayList<ChunkInfo>()

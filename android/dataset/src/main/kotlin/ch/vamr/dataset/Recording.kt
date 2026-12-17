@@ -23,6 +23,8 @@ data class RecordingInfo(
         val facing: Facing? = null,
         val timestampRefersTo: TimestampRefersTo? = null,
         val rollingShutterReadoutS: Double? = null,
+        /** The quality of JPEG images; null for lossless ones. */
+        val jpegQuality: Int? = null,
         val device: CameraParameters? = null,
         val calibration: CameraParameters? = null,
     )
@@ -91,6 +93,7 @@ data class RecordingInfo(
                     c.facing?.let { put("facing", it.yaml) }
                     c.timestampRefersTo?.let { put("timestamp_refers_to", it.yaml) }
                     c.rollingShutterReadoutS?.let { put("rolling_shutter_readout_s", it) }
+                    c.jpegQuality?.let { put("jpeg_quality", it) }
                     c.device?.takeUnless { it.isEmpty }?.let { put("device", it.toTree()) }
                     c.calibration?.takeUnless { it.isEmpty }?.let { put("calibration", it.toTree()) }
                 },
@@ -129,6 +132,6 @@ data class RecordingInfo(
 
     companion object {
         const val FORMAT_NAME = "vamr-dataset"
-        const val FORMAT_VERSION = 4
+        const val FORMAT_VERSION = 5
     }
 }

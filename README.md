@@ -94,7 +94,8 @@ with Lichtblick, see [`docs/backend-tutorial.md`](docs/backend-tutorial.md).
 ## 🧰 Converting a recording
 
 All recordings are converted into one [dataset format](docs/dataset-format.md)
-(rosbag2 with `/camera/image_raw` and `/imu/data_raw`, plus `recording.yaml`)
+(rosbag2 with camera images, lossless or JPEG, and `/imu/data_raw`, plus
+`recording.yaml`)
 before anything else touches them. The Python tools need
 [uv](https://docs.astral.sh/uv/getting-started/installation/):
 

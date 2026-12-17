@@ -250,6 +250,7 @@ object Text {
         Setting.BAROMETER to SettingText("Barometer", "Air pressure"),
         Setting.AUTO_FRAME_RATE to SettingText("Automatic frame rate", "Best rate for this camera and the local lights"),
         Setting.AUTO_EXPOSURE to SettingText("Automatic exposure", "The phone adjusts it, also while recording"),
+        Setting.LOSSLESS_IMAGES to SettingText("Lossless images", "Exact pixels, about 6 times the storage"),
     )
     const val FRAME_RATE_GROUP = "Frame rate"
     const val EXPOSURE_GROUP = "Exposure"

@@ -210,6 +210,7 @@ function settings(s: AppState, ctx: PageContext): HTMLElement {
     cameraGroup(s, toggle),
     h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
     h("div", { class: "setting-group" }, toggle("autoExposure"), ...exposure(s)),
+    toggle("losslessImages"),
     toggle("imu"),
     toggle("gps"),
     // Only where the device has them.

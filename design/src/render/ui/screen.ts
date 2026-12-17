@@ -394,6 +394,7 @@ export class Screen {
     for (const key of [
       "autoCamera",
       "autoFrameRate",
+      "losslessImages",
       "imu",
       "gps",
       "magnetometer",

@@ -11,12 +11,13 @@ from vamr_hub.library import Library
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = (REPO_ROOT / "docs" / "examples" / "recording-android.yaml").read_text(encoding="utf-8")
 
+# JPEG images, as the app records by default.
 BAG_METADATA = """rosbag2_bagfile_information:
   duration: {nanoseconds: 2500000000}
   storage_identifier: mcap
   topics_with_message_count:
   - message_count: 50
-    topic_metadata: {name: /camera/image_raw, type: sensor_msgs/msg/Image}
+    topic_metadata: {name: /camera/image_raw/compressed, type: sensor_msgs/msg/CompressedImage}
   - message_count: 1000
     topic_metadata: {name: /imu/data_raw, type: sensor_msgs/msg/Imu}
 """
@@ -54,6 +55,32 @@ def test_folder_upload_is_found_one_level_down(lib: Library) -> None:
     assert not (lib.recording_dir(rec.id) / "upload").exists()
 
 
+def test_lossless_images_are_counted_too(lib: Library) -> None:
+    rec = lib.create("lossless")
+    files = _recording()
+    files["recording.yaml"] = EXAMPLE.replace("  jpeg_quality: 90\n", "").encode()
+    files["bag/metadata.yaml"] = (
+        BAG_METADATA.replace("/camera/image_raw/compressed", "/camera/image_raw")
+        .replace("CompressedImage", "Image")
+        .encode()
+    )
+    _upload(lib, rec.id, files)
+    rec = lib.finish(rec.id)
+    assert rec.status == "ready", rec.message
+    assert rec.info["images"] == 50
+
+
+def test_recording_with_both_image_topics_is_refused(lib: Library) -> None:
+    rec = lib.create("both")
+    files = _recording()
+    lossless = "  - message_count: 50\n    topic_metadata: {name: /camera/image_raw, type: sensor_msgs/msg/Image}\n"
+    files["bag/metadata.yaml"] = (BAG_METADATA + lossless).encode()
+    _upload(lib, rec.id, files)
+    rec = lib.finish(rec.id)
+    assert rec.status == "failed"
+    assert "twice" in (rec.message or "")
+
+
 def test_zip_upload_is_extracted(lib: Library, tmp_path: Path) -> None:
     z = tmp_path / "walk.zip"
     with zipfile.ZipFile(z, "w") as f:
@@ -76,7 +103,7 @@ def test_something_else_is_refused_with_a_reason(lib: Library) -> None:
 def test_recording_without_camera_images_is_refused(lib: Library) -> None:
     rec = lib.create("imu only")
     files = _recording()
-    files["bag/metadata.yaml"] = BAG_METADATA.replace("/camera/image_raw", "/other").encode()
+    files["bag/metadata.yaml"] = BAG_METADATA.replace("/camera/image_raw/compressed", "/other").encode()
     _upload(lib, rec.id, files)
     rec = lib.finish(rec.id)
     assert rec.status == "failed"

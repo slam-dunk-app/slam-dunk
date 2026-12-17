@@ -52,3 +52,22 @@ object Reference {
 
 /** Minimal JSON field access for test assertions. */
 fun String.jsonHas(fragment: String) = replace(" ", "").contains(fragment.replace(" ", ""))
+
+/** A grayscale JPEG encoder from the JDK (javax.imageio), standing in for Android's in tests. */
+object ImageIoJpeg : JpegEncoder {
+    override fun encode(src: ByteArray, offset: Int, rowStride: Int, width: Int, height: Int, quality: Int, out: java.io.OutputStream) {
+        val image = java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_BYTE_GRAY)
+        val pixels = (image.raster.dataBuffer as java.awt.image.DataBufferByte).data
+        for (y in 0 until height) System.arraycopy(src, offset + y * rowStride, pixels, y * width, width)
+        val writer = javax.imageio.ImageIO.getImageWritersByFormatName("jpeg").next()
+        val param = writer.defaultWriteParam.apply {
+            compressionMode = javax.imageio.ImageWriteParam.MODE_EXPLICIT
+            compressionQuality = quality / 100f
+        }
+        javax.imageio.ImageIO.createImageOutputStream(out).use { stream ->
+            writer.output = stream
+            writer.write(null, javax.imageio.IIOImage(image, null, null), param)
+        }
+        writer.dispose()
+    }
+}

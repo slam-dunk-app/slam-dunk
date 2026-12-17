@@ -25,6 +25,17 @@ enum class Topic(
         uint8[] data
         """.trimIndent() + "\n" + Schemas.HEADER + Schemas.TIME,
     ),
+    /** JPEG images; a dataset has these or [IMAGE] (docs/dataset-format.md, "Images"). */
+    COMPRESSED_IMAGE(
+        "/camera/image_raw/compressed",
+        "sensor_msgs/msg/CompressedImage",
+        "RIHS01_15640771531571185e2efc8a100baf923961a4d15d5569652e6cb6691e8e371a",
+        """
+        std_msgs/Header header
+        string format
+        uint8[] data
+        """.trimIndent() + "\n" + Schemas.HEADER + Schemas.TIME,
+    ),
     IMU(
         "/imu/data_raw",
         "sensor_msgs/msg/Imu",
@@ -174,6 +185,12 @@ class Cdr(private val sink: ByteSink) {
     }
 
     fun f64s(values: DoubleArray) = values.forEach(::f64)
+
+    /** A uint8[] sequence of [length] bytes of [src] from [offset]. */
+    fun bytes(src: ByteArray, offset: Int, length: Int) {
+        u32(length.toLong())
+        sink.bytes(src, offset, length)
+    }
 
     /** A uint8[] sequence: count, then bytes. Copies [height] rows of [width] bytes. */
     fun rows(src: ByteArray, offset: Int, rowStride: Int, width: Int, height: Int) {

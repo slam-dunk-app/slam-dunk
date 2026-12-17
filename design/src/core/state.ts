@@ -67,11 +67,20 @@ export interface Settings {
   readonly frameRate: FrameRateSetting;
   /** Who decides the exposure, and how (see exposure.ts). */
   readonly exposure: ExposureSetting;
+  /** Images as the camera delivered them, rather than as JPEG (about 6 times smaller). */
+  readonly losslessImages: boolean;
 }
 
 /** The settings that are switches. */
 export type Toggle =
-  "autoCamera" | "autoFrameRate" | "autoExposure" | "imu" | "gps" | "magnetometer" | "barometer";
+  | "autoCamera"
+  | "autoFrameRate"
+  | "autoExposure"
+  | "losslessImages"
+  | "imu"
+  | "gps"
+  | "magnetometer"
+  | "barometer";
 
 export const toggleOn = (on: Settings, t: Toggle): boolean =>
   t === "autoCamera"
