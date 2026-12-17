@@ -58,7 +58,7 @@ class FakePhone:
     def scan(self, code: str) -> None:
         """What the app does with a scanned pairing code."""
         q = parse_qs(urlsplit(code).fragment)
-        assert code.startswith("https://vamr-team.github.io/pair#") and q["v"] == [str(PROTOCOL)]
+        assert code.startswith("https://slam-dunk-app.github.io/pair#") and q["v"] == [str(PROTOCOL)]
         self.hubs[q["hub"][0]] = {"name": q["name"][0], "key": q["key"][0]}
         self.removed.pop(q["hub"][0], None)
 

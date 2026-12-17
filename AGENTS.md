@@ -15,7 +15,7 @@
 ## Keeping the report up to date
 
 Our report, in
-[VAMR-Team/slam_smartphone_report](https://github.com/VAMR-Team/slam_smartphone_report),
+[slam-dunk-app/slam-dunk-report](https://github.com/slam-dunk-app/slam-dunk-report),
 describes this repository: its architecture, components and results. When a
 change here makes something the report says or shows outdated, such as a
 component's name, the flow of data, the dataset format, the backend interface

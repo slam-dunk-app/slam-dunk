@@ -4,7 +4,7 @@
   <name>vamr_openvins</name>
   <version>0.1.0</version>
   <description>OpenVINS wrapper implementing docs/backend-interface.md from /recording/info.</description>
-  <maintainer email="vamr@uzh.ch">VAMR Team</maintainer>
+  <maintainer email="vamr@uzh.ch">SLAM Dunk Team</maintainer>
   <license>MIT</license>
 
   <exec_depend>ament_index_python</exec_depend>

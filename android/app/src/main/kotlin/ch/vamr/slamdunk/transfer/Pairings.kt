@@ -17,7 +17,7 @@ class Pairings(context: Context) {
     data class Laptop(val id: String, val name: String, val key: ByteArray, val pairedAt: Long, val lastSeen: Long?)
 
     /**
-     * A pairing code from the hub's QR code, `https://vamr-team.github.io/pair#v=1&hub=…&name=…&key=…`,
+     * A pairing code from the hub's QR code, `https://slam-dunk-app.github.io/pair#v=1&hub=…&name=…&key=…`,
      * or the same as `vamr://pair?v=1&…` (docs/phone-transfer.md).
      */
     data class Code(val hub: String, val name: String, val key: ByteArray)
@@ -139,7 +139,7 @@ class Pairings(context: Context) {
         const val KEEP_REMOVED_MS = 30L * 24 * 3600 * 1000
 
         /** The pairing link: opens the app where it's installed, its download page where not. */
-        const val LINK = "https://vamr-team.github.io/pair#"
+        const val LINK = "https://slam-dunk-app.github.io/pair#"
         private const val SCHEME = "vamr://pair?"
 
         /** The code a QR code or a link holds, or null if it's another kind of code. */

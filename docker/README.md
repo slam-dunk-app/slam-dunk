@@ -24,7 +24,7 @@ and `result.json` saying whether the backend processed the whole recording. It
 stops once the backend has, and exits with an error if it couldn't.
 
 The first run pulls the pre-built multi-arch image
-(`ghcr.io/vamr-team/slam_smartphone:latest`, supporting both `linux/amd64` and
+(`ghcr.io/slam-dunk-app/slam-dunk:latest`, supporting both `linux/amd64` and
 `linux/arm64`) so setup typically finishes in under a minute, falling back to a
 local build if the registry image isn't reachable.
 
@@ -34,7 +34,7 @@ local build if the registry image isn't reachable.
   `VAMR_IMAGE=vamr-ros2-backend:local ./scripts/run_demo.sh ... --build`).
 
 > **Maintainer note:** After the first `Backend image` workflow run publishes
-> the package to GHCR, set the `slam_smartphone` package visibility to
+> the package to GHCR, set the `slam-dunk` package visibility to
 > **Public** in GitHub Packages so anyone can pull without `docker login`.
 
 ### Viewing in the browser (Lichtblick / Foxglove)

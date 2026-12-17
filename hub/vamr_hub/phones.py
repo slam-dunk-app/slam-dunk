@@ -41,7 +41,7 @@ UNPAIRED = 410
 # The pairing code is a link: the camera app opens it in SLAM Dunk where it's installed, and in
 # the browser at the app's download page where not. The fields are after the "#", so they never
 # leave the phone (docs/phone-transfer.md).
-PAIRING_LINK = "https://vamr-team.github.io/pair#"
+PAIRING_LINK = "https://slam-dunk-app.github.io/pair#"
 # How often the hub looks for the phone, and how long it waits for an answer.
 POLL_S = 2.0
 TIMEOUT_S = 2.0

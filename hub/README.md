@@ -42,7 +42,7 @@ the top right shows the phone's connection; click it for the details.
 | `VAMR_HUB_LIBRARY` | `./library` | where recordings and runs are kept |
 | `VAMR_HUB_NAME` | the computer's name | the name phones show for this laptop |
 | `VAMR_HUB_RATE` | `1.0` | playback speed for the backend; lower it if the computer can't keep up (the run then fails with a message saying so) |
-| `VAMR_IMAGE` | `ghcr.io/vamr-team/slam_smartphone:latest` | backend Docker image to pull or build |
+| `VAMR_IMAGE` | `ghcr.io/slam-dunk-app/slam-dunk:latest` | backend Docker image to pull or build |
 
 ## The viewer
 
