@@ -40,7 +40,7 @@ by row without its padding.
 | Focus | Fixed: infinity on the ultra-wide (usually fixed-focus anyway); on a main camera the hyperfocal distance the phone reports, if calibrated, else infinity. | Changing focus changes the intrinsics. |
 | Optical stabilisation | Off, where the lens allows it. Otherwise the status page's "Stabilisation off" line says "Always on". | It moves the image against the IMU. |
 | Video stabilisation | Off. | It warps the image. |
-| Distortion correction | Off, where the camera allows it. | The recorded distortion must match the reported (or calibrated) one. |
+| Distortion correction | Off, where the camera allows it. The status page's "Distortion correction off" line says "Off" once the capture results show it off, "Always on" where the camera can't turn it off, "May be on" where it lists no modes to control it. | The recorded distortion must match the reported (or calibrated) one. |
 | Edge enhancement | Off, where the camera allows it. | It creates false corners. |
 | White balance | Automatic until it settles, then locked. | It shifts the gray levels. |
 | Exposure | A setting (below): by default 10 ms, with the ISO picked when recording starts, then fixed. | Exposure changes alter what the tracker sees. |

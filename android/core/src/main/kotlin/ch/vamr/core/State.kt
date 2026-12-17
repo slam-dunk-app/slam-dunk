@@ -145,6 +145,8 @@ data class Measurements(
         /** Where a locked focus is, in metres; null for infinity. */
         val focusM: Double? = null,
         val stabilisation: Stabilisation = Stabilisation.OFF,
+        /** The camera's own distortion correction; unknown where the platform can't say. */
+        val distortionCorrection: DistortionCorrection = DistortionCorrection.OFF,
         val frameTiming: Timing = Timing.SAMPLE,
         /** The rolling shutter's readout time the frames report, or null if they don't. */
         val readoutMs: Double? = null,
@@ -153,6 +155,8 @@ data class Measurements(
     enum class Focus { LOCKED, FIXED, AUTOMATIC, UNKNOWN }
 
     enum class Stabilisation { OFF, ON, UNKNOWN }
+
+    enum class DistortionCorrection { OFF, ON, UNKNOWN }
 
     /**
      * When a frame or sample was taken: its own timestamp (for frames, the start of exposure), or

@@ -204,6 +204,14 @@ fun capabilities(s: AppState): Map<Sensor?, List<Capability>> {
                 Measurements.Stabilisation.ON -> Capability("stabilisation", "Stabilisation off", Has.NO, "Always on")
                 Measurements.Stabilisation.UNKNOWN -> Capability("stabilisation", "Stabilisation off", Has.UNKNOWN, "May be on")
             },
+            when (c.distortionCorrection) {
+                Measurements.DistortionCorrection.OFF ->
+                    Capability("distortion-correction", "Distortion correction off", Has.YES, "Off")
+                Measurements.DistortionCorrection.ON ->
+                    Capability("distortion-correction", "Distortion correction off", Has.NO, "Always on")
+                Measurements.DistortionCorrection.UNKNOWN ->
+                    Capability("distortion-correction", "Distortion correction off", Has.UNKNOWN, "May be on")
+            },
             line("frame-timing", "Frame timing", c.frameTiming == Measurements.Timing.SAMPLE, "Start of exposure", "Arrival time"),
             line("readout", "Rolling-shutter readout", c.readoutMs != null, "%.1f ms".format(java.util.Locale.ROOT, c.readoutMs ?: 0.0), "Not reported"),
         )

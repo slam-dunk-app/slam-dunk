@@ -21,6 +21,11 @@ export interface CameraCapabilities {
   readonly focusM: number | null;
   /** "unknown" where the platform can't say, as in browsers. */
   readonly stabilisation: "off" | "on" | "unknown";
+  /**
+   * The camera's own distortion correction: off as the app asks, always on, or "unknown" where
+   * the platform can't say, as in browsers.
+   */
+  readonly distortionCorrection: "off" | "on" | "unknown";
   /** What a frame's timestamp marks: the start of its exposure, or when it arrived. */
   readonly frameTiming: "exposure" | "arrival";
   /** The rolling shutter's readout time in ms, null if the camera doesn't report it. */

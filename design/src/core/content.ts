@@ -433,6 +433,15 @@ export function capabilities(s: AppState): Record<Row["id"], Capability[]> {
               unknown: { has: "unknown" as const, value: "May be on" },
             }[c.stabilisation],
           },
+          {
+            id: "distortion-correction",
+            name: "Distortion correction off",
+            ...{
+              off: { has: "yes" as const, value: "Off" },
+              on: { has: "no" as const, value: "Always on" },
+              unknown: { has: "unknown" as const, value: "May be on" },
+            }[c.distortionCorrection],
+          },
           line(
             "frame-timing",
             "Frame timing",

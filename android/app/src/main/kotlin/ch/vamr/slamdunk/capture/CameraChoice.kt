@@ -115,6 +115,21 @@ data class CameraChoice(
     val manualFocus: Boolean
         get() = characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)?.contains(CameraMetadata.CONTROL_AF_MODE_OFF) == true
 
+    /**
+     * The distortion correction modes the camera that records lists; empty where it lists none
+     * (it has no control, but may still correct inside).
+     */
+    private val distortionCorrectionModes: IntArray
+        get() = characteristics.get(CameraCharacteristics.DISTORTION_CORRECTION_AVAILABLE_MODES) ?: IntArray(0)
+
+    /** Distortion correction can be controlled at all: the camera lists its modes. */
+    val controlsDistortionCorrection: Boolean
+        get() = distortionCorrectionModes.isNotEmpty()
+
+    /** Distortion correction can be turned off: the camera lists that mode. */
+    val canDisableDistortionCorrection: Boolean
+        get() = distortionCorrectionModes.contains(CameraMetadata.DISTORTION_CORRECTION_MODE_OFF)
+
     /** True if the lens has optical stabilisation at all. */
     val hasOis: Boolean
         get() = characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)

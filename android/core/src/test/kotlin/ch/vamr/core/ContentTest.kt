@@ -82,6 +82,18 @@ class ContentTest {
     }
 
     @Test
+    fun `a camera that keeps its distortion correction is a limitation, not a warning`() {
+        val s = measured { it.copy(camera = it.camera.copy(distortionCorrection = Measurements.DistortionCorrection.ON)) }
+        assertEquals(RowState.HEALTHY, rows(s)[0].state)
+        assertEquals("Healthy", rows(s)[0].word)
+        assertEquals(emptyList(), issues(s))
+        assertEquals(
+            Capability("distortion-correction", "Distortion correction off", Has.NO, "Always on"),
+            capabilities(s).getValue(Sensor.CAMERA).single { it.id == "distortion-correction" },
+        )
+    }
+
+    @Test
     fun `camera only on a phone without motion sensors, without a warning`() {
         val s = measured { it.copy(imu = it.imu.copy(available = false)) }
         assertEquals(Row(Sensor.IMU, IconName.IMU, "IMU", RowState.INFO, "None", "Camera only"), rows(s)[1])
@@ -98,6 +110,7 @@ class ContentTest {
                     listOf("Manual exposure", "YES", "Exposure time and ISO"),
                     listOf("Focus locked", "YES", "At infinity"),
                     listOf("Stabilisation off", "YES", "Off"),
+                    listOf("Distortion correction off", "YES", "Off"),
                     listOf("Frame timing", "YES", "Start of exposure"),
                     listOf("Rolling-shutter readout", "YES", "12.4 ms"),
                 ),
@@ -122,6 +135,7 @@ class ContentTest {
                 listOf("Manual exposure", "NO", "Auto-exposure only"),
                 listOf("Focus locked", "UNKNOWN", "Can't be controlled"),
                 listOf("Stabilisation off", "UNKNOWN", "May be on"),
+                listOf("Distortion correction off", "UNKNOWN", "May be on"),
                 listOf("Frame timing", "NO", "Arrival time"),
                 listOf("Rolling-shutter readout", "NO", "Not reported"),
             ),
@@ -149,7 +163,7 @@ class ContentTest {
 
     @Test
     fun `capabilities never make the status amber on their own`() {
-        for (profile in listOf("chrome-android", "firefox-android", "laptop", "stabilised-lens")) {
+        for (profile in listOf("chrome-android", "firefox-android", "laptop", "stabilised-lens", "distortion-corrected")) {
             assertEquals(Overall.OK, overall(state(Scenarios.StateSpec(profile = profile))), profile)
         }
     }
