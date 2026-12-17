@@ -28,5 +28,6 @@ icons (`settings`, `camera`, `camera-off`, `activity`, `map-pin`, `hard-drive`,
 `x`, `globe`, `magnet`, `gauge`), used under the ISC
 licence in [`LICENSE-lucide`](LICENSE-lucide). The others are our own.
 
-Android converts these files to vector drawables at build time; iOS asset
-catalogs and the web use them as they are.
+Android turns these files into path data at build time
+([`DesignPlugin.kt`](../../android/build-logic/src/main/kotlin/DesignPlugin.kt));
+iOS asset catalogs and the web are to use them as they are.

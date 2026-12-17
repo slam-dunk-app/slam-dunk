@@ -4,9 +4,10 @@ Converts recordings from the [MARS logger](https://github.com/OSUPCVLab/marslogg
 Android app into the project's [dataset format](../../docs/dataset-format.md),
 then checks the result.
 
-MARS is our first recorder, not a permanent part of the pipeline. Nothing
-outside this directory depends on it, so it can be removed by deleting this
-directory.
+MARS is our first recorder, not a permanent part of the pipeline. No other
+code depends on it. To remove it, delete this directory, run `uv lock`, and
+drop its tests from `.github/workflows/ci.yml` and its commands from the
+top-level README.
 
 ## Usage
 

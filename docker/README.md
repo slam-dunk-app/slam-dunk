@@ -7,6 +7,10 @@ and browser visualization bridge (`foxglove_bridge`) defined in
 For a full walkthrough (including downloading and converting a public UZH demo
 dataset), see [`docs/backend-tutorial.md`](../docs/backend-tutorial.md).
 
+The same image also runs the hub (the `hub` service in
+[`docker-compose.yml`](docker-compose.yml), started by `scripts/hub.sh`; see
+[`hub/README.md`](../hub/README.md)).
+
 ## Prerequisites
 
 - **macOS (Apple Silicon or Intel):** Install [OrbStack](https://orbstack.dev/)
@@ -51,5 +55,5 @@ local build if the registry image isn't reachable.
 ./scripts/run_tests.sh
 ```
 
-runs the config-generation and dataset-validation tests inside the image, with
-the Python packages the nodes actually use.
+runs the tests of the ROS 2 packages (`vamr_player`, `vamr_openvins`) and of
+the hub inside the image, with the Python packages they actually use.

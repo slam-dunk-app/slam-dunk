@@ -14,42 +14,54 @@ your laptop.
 
 ## 🎯 Project Overview
 
-This project builds an end-to-end, zero-friction pipeline enabling anyone with a standard smartphone and a laptop to:
-1. Capture synchronized camera frames (with locked focus & exposure) and high-rate IMU streams.
-2. Transfer or stream the dataset directly to a laptop via a simple QR code pairing mechanism.
-3. Automatically calibrate or use pre-calibrated sensor profiles via Kalibr.
-4. Execute and benchmark state-of-the-art Visual-Inertial Odometry / SLAM backends (**OpenVINS**, **ORB-SLAM3**, **VINS-Mono**) inside a containerized ROS 2 environment with a single command.
-5. Quantitatively evaluate trajectory accuracy (ATE / RPE) using [`evo`](https://github.com/MichaelGrupp/evo).
+Record a dataset with an Android phone and watch visual-inertial SLAM run on
+it on your laptop, with as little setup as possible:
+
+1. **Record** with the SLAM Dunk app: camera frames with their exposure
+   metadata, the IMU, GPS, magnetometer and barometer (each sensor can be
+   switched off), written straight into one
+   [dataset format](docs/dataset-format.md). Focus is
+   fixed; exposure is held at one flicker period of the local lights by
+   default.
+2. **Transfer:** pair the phone with the laptop once by scanning a QR code.
+   From then on, whenever the laptop is on the phone's hotspot and the app is
+   open, the laptop fetches new recordings by itself.
+3. **Process and view:** the hub on the laptop plays a recording through
+   [OpenVINS](https://docs.openvins.com) in a ROS 2 Docker image and shows the
+   result in a viewer made for SLAM.
+
+Not built yet: live streaming, calibration (the app records the phone's own
+factory calibration), other backends such as ORB-SLAM3 or VINS-Mono, and
+trajectory evaluation. The [backend interface](docs/backend-interface.md) is
+designed so other backends can be added.
+
+```
+[ Laptop: ./scripts/hub.sh ]  -->  Hub opens in the browser, shows a pairing code
+              |
+[ Phone: scan the code ]      -->  Paired, with the laptop on the phone's hotspot
+              |
+[ Phone: record ]             -->  The hub fetches the recording by itself
+              |
+[ Hub: Process ]              -->  OpenVINS in Docker, through ROS 2
+              |
+[ Hub: Play ]                 -->  Trajectory, map, features and status in the viewer
+```
 
 ---
 
-## 📖 Key Documentation
+## 📖 Documentation
 
-For the full architectural blueprint, technical specifications, roadmap, and reference catalog, see:
-👉 **[PROJECT_PLAN.md](PROJECT_PLAN.md)**
-
-The plan covers:
-- **System Architecture**: High-level flow, phone sensor interface, transfer layer, ROS 2 data backbone, and web dashboard.
-- **VIO/SLAM Challenges**: Rolling shutter compensation, camera-IMU hardware synchronization, auto-focus/exposure locks, and coordinate frame alignment.
-- **Backends**: Comparison between OpenVINS (filter-based, native rolling shutter), ORB-SLAM3 (graph-based optimization), and VINS-Mono.
-- **Phased Checklist**: Pragmatic, milestone-driven steps from initial prototype to final benchmark.
-- **LLM Context & Guidelines**: Explicit instructions for AI agents working in this codebase.
-
----
-
-## 🚀 Vision: Target User Workflow
-
-```
-[ Laptop: ./quickstart.sh ]  -->  Opens Web Dashboard with QR Code
-              |
-[ Smartphone Scans QR ]     -->  Connects to Local Bridge
-              |
-[ Capture / Stream Run ]    -->  Synced frames (30fps) + IMU (200Hz)
-              |
-[ Dockerized ROS 2 Stack ]  -->  Runs Kalibr (if needed) & SLAM Backend
-              |
-[ Interactive Output ]      -->  Real-time 3D trajectory in Foxglove / Web UI
-```
+- [`docs/dataset-format.md`](docs/dataset-format.md): the dataset format every
+  recording is stored in.
+- [`docs/recorder.md`](docs/recorder.md): how the app records, and why.
+- [`docs/phone-transfer.md`](docs/phone-transfer.md): pairing and the
+  phone-to-laptop protocol.
+- [`docs/backend-interface.md`](docs/backend-interface.md) and
+  [`docs/backend-tutorial.md`](docs/backend-tutorial.md): the ROS 2 topics a
+  backend uses, and how to run one.
+- [`hub/README.md`](hub/README.md), [`android/README.md`](android/README.md),
+  [`design/README.md`](design/README.md),
+  [`docker/README.md`](docker/README.md): the parts.
 
 ---
 
@@ -81,11 +93,11 @@ the READMEs then work unchanged. Nix is never required.
 ```
 
 pulls the pre-built multi-arch Docker image on first run (typically under a
-minute; pass `--build` to build locally) and opens the hub in the browser. Drop
-a recording from the recording app onto it (the folder or the `.zip` the app
-shares): it is played through OpenVINS and then opens in a viewer made for
-SLAM, with the trajectory, the map, the camera image with the tracked features,
-and the tracking status. Earlier runs stay listed. See
+minute; pass `--build` to build locally) and opens the hub in the browser.
+Pair the phone there, or drop a recording onto the page (the folder or the
+`.zip` the app shares). *Process* plays it through OpenVINS; *Play* opens the
+result in a viewer made for SLAM, with the trajectory, the map, the camera
+image with the tracked features, and the tracking status. See
 [`hub/README.md`](hub/README.md); to run the backend from the command line or
 with Lichtblick, see [`docs/backend-tutorial.md`](docs/backend-tutorial.md).
 
@@ -106,7 +118,8 @@ uv run pytest vamr_dataset/tests importers/mars/tests    # tests
 ```
 
 - [`vamr_dataset/`](vamr_dataset): writes and checks the format.
-- [`importers/mars/`](importers/mars): MARS logger importer. Removable by deleting the directory.
+- [`importers/mars/`](importers/mars): importer for the MARS logger, our
+  first recorder.
 
 ---
 
@@ -114,16 +127,18 @@ uv run pytest vamr_dataset/tests importers/mars/tests    # tests
 
 The recording app's design system lives in [`design/`](design): design tokens,
 the behaviour of every screen, the liquid glass, icons, and an interactive
-reference mock with stills and videos built from them. Android, iOS and the
-web read it at build time. Start with [`design/README.md`](design/README.md).
+reference mock with stills and videos built from them. The Android app reads
+it at build time; it is meant to serve iOS and web apps as well. Start with [`design/README.md`](design/README.md).
 
 ---
 
 ## 📱 Recording app
 
-The Android app in [`android/`](android) records camera, IMU and GPS straight
-into the dataset format, with the ultra-wide lens, fixed focus and a fixed
-exposure of one flicker period of the local lights (10 ms on a 50 Hz grid). It runs on Android 10 and later.
+The Android app in [`android/`](android) records camera, IMU, GPS,
+magnetometer and barometer straight into the dataset format, with fixed focus.
+By default it uses the widest back camera and holds exposure at one flicker
+period of the local lights (10 ms on a 50 Hz grid); camera, frame rate,
+exposure and power grid are settings. It runs on Android 10 and later.
 [Download the latest release](https://github.com/slam-dunk-app/slam-dunk/releases/latest/download/slam-dunk.apk) ([all releases](https://github.com/slam-dunk-app/slam-dunk/releases)).
 Build, test, install and release:
 [`android/README.md`](android/README.md). How it records:

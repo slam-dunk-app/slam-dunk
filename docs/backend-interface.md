@@ -11,27 +11,31 @@ backends can be swapped without touching anything else.
 
 ## Overview
 
-Everything is a ROS 2 node, and nodes only talk to each other through topics:
+Source and backend are ROS 2 nodes that talk to each other only through
+topics, and viewing uses only those topics:
 
 ```
  source                     backend                   viewing
 ┌──────────────────┐      ┌──────────────────┐      ┌──────────────────┐
-│ dataset player   │      │ OpenVINS, …      │      │ overlay          │
+│ dataset player   │      │ OpenVINS, …      │      │ hub viewer       │
 │   or             │─────►│                  │─────►│ bridge → browser │
-│ phone receiver   │      │                  │      │ recorder         │
+│ live phone (*)   │      │                  │      │ recorder         │
 └──────────────────┘      └──────────────────┘      └──────────────────┘
       input topics              output topics
 ```
 
 - **Source:** publishes the input topics. The dataset player replays a
-  [dataset](dataset-format.md) in real time; the phone receiver publishes
-  what a phone streams live. A backend can't tell the two apart, so live
-  operation and replay are the same thing with a different source.
+  [dataset](dataset-format.md) in real time. A receiver publishing what a
+  phone streams live (*: not built yet) would take its place; a backend
+  can't tell the two apart, so live operation and replay are the same thing
+  with a different source.
 - **Backend:** subscribes to the input topics and publishes the output topics.
-- **Viewing:** shared nodes that work with every backend. The overlay draws
-  features and tracks onto the camera image, a bridge forwards topics to
-  [Lichtblick](https://github.com/lichtblick-suite/lichtblick) in the browser,
-  and a recorder saves the output.
+- **Viewing:** shared parts that work with every backend. A recorder saves
+  the output (see [Recorded output](#recorded-output)), and the hub's viewer
+  shows it, drawing the features and their tracks onto the camera image. A
+  bridge forwards the topics live to
+  [Lichtblick](https://github.com/lichtblick-suite/lichtblick) in the
+  browser.
 
 How a phone gets its stream to the laptop is not part of this interface.
 
@@ -62,6 +66,9 @@ In addition:
 | `/imu/data_raw` | `sensor_msgs/Imu` | no |
 | `/camera/frame_metadata` | `vamr_msgs/FrameMetadata` | no |
 | `/gps/fix` | `sensor_msgs/NavSatFix` | no |
+| `/imu/mag` | `sensor_msgs/MagneticField` | no |
+| `/imu/mag_bias` | `sensor_msgs/MagneticField` | no |
+| `/baro/pressure` | `sensor_msgs/FluidPressure` | no |
 
 All topics except `/recording/info` are exactly the topics of the
 [dataset format](dataset-format.md#topics), with the same contents, except
@@ -76,7 +83,7 @@ intrinsics, camera–IMU transform, time offset, IMU noise. The message holds
 the contents of a dataset's `recording.yaml` as a YAML string, so it is
 defined by the same [schema](dataset-format.md#recordingyaml) and checked by
 the same validator. The dataset player publishes the dataset's
-`recording.yaml`; a phone sends its own.
+`recording.yaml`; a live phone would send its own.
 
 The source publishes it once, before any other input, with durability
 `transient_local` and reliability `reliable`. Nodes that subscribe later
@@ -155,13 +162,20 @@ where they appear, they follow these rules:
    in both. A backend that can't guarantee this leaves the ids out of one of
    the two topics.
 
+## Recorded output
+
+A run started with `scripts/run_demo.sh --record` (which the hub uses) saves
+`/slam/pose`, `/slam/features`, `/slam/landmarks` and `/recording/info` as an
+MCAP bag in `bag/`, and `result.json`, which says whether the backend
+processed the whole recording.
+
 ## Not yet defined
 
 These are left out until we need them:
 
-- **What a run writes to disk** (trajectory files, recorded output).
-- **A corrected trajectory** (`/slam/path`) and **a persistent map**, for
-  backends that correct past poses.
+- **A corrected trajectory** and **a persistent map**, for backends that
+  correct past poses. The OpenVINS wrapper publishes its path on `/slam/path`
+  for Lichtblick, but that's not part of this interface.
 - **Tracking status** (initializing, tracking, lost).
 - **Online calibration estimates**, which could be written back into the
   `calibration` part of `recording.yaml`.

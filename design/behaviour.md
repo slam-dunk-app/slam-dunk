@@ -803,7 +803,8 @@ and a pairing code in view says so on its own card.
   mirrored).
 - Reduced motion: rows don't rise or slide; the highlight, the pills and the
   undo card fade.
-- No replay: frames are stored raw, not as a video. No health badges.
+- No replay: frames are stored as single images, not as a video. No health
+  badges.
 - **On a laptop.** A recording a paired laptop has fetched and checked ends
   its detail in "On charge" (the laptop's name; "On 2 laptops" for more). While
   a laptop fetches it: "Sending to charge · 45 %", updated as it goes.
