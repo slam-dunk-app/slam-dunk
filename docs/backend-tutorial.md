@@ -5,12 +5,14 @@
 - Docker (OrbStack / Docker Desktop on macOS or Windows, Docker Engine + Compose on Linux) with ~10 GB free disk space
 - `uv` and `curl` (only if converting the sample demo dataset)
 
-## 1. Clone and check out `main`
+## 1. Get the repository
 
 ```sh
-git fetch origin
-git checkout main
+git clone https://github.com/slam-dunk-app/slam-dunk.git
+cd slam-dunk
 ```
+
+In an existing clone, `git checkout main && git pull` instead.
 
 ## 2. Get a dataset
 

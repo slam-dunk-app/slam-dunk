@@ -1,6 +1,6 @@
 # The recording app for Android
 
-Records camera, IMU and GPS into the project's
+Records camera, IMU, GPS, magnetometer and barometer into the project's
 [dataset format](../docs/dataset-format.md), straight on the phone. It looks
 and behaves as the [design](../design/README.md) describes, and records as
 [docs/recorder.md](../docs/recorder.md) describes.
@@ -40,11 +40,11 @@ Pushing a version tag builds a signed release and publishes it on GitHub as
 `slam-dunk.apk` ([workflow](../.github/workflows/release-android.yml)):
 
 ```sh
-git tag v0.2.0 && git push origin v0.2.0
+git tag v1.2.3 && git push origin v1.2.3
 ```
 
-The tag sets the version: `versionName` 0.2.0, `versionCode` 200 (1.2.3 →
-10203), so each release installs as an update of the one before. Local builds
+The tag sets the version: `versionName` 1.2.3, `versionCode` 10203 (major ×
+10000 + minor × 100 + patch), so each release installs as an update of the one before. Local builds
 are `0.0.0-dev`, and recordings name the version that made them. To install a
 release, download the APK on the phone and open it (allow installing from the
 browser when asked).
@@ -69,7 +69,7 @@ The workflow reads the key from two repository secrets:
 
 To build a signed release locally, set `VAMR_KEYSTORE_FILE` and
 `VAMR_KEYSTORE_PASSWORD` and run `./gradlew assembleRelease
--Pvamr.versionName=0.2.0`. Without them the release build is unsigned. If the
+-Pvamr.versionName=1.2.3`. Without them the release build is unsigned. If the
 key is lost, a new one works, but every phone has to uninstall once.
 
 ## Modules
@@ -78,7 +78,7 @@ key is lost, a new one works, but every phone has to uninstall once.
 |---|---|---|
 | [`core`](core) | The state machine, content (all text), layout, springs, stage, scenarios. Pure Kotlin, no Android. | `src/core`, `src/scenarios` |
 | [`dataset`](dataset) | Writes datasets without ROS: MCAP (zstd chunks, summary), CDR messages, images lossless or as JPEG (the encoder comes from the app), rosbag2's `metadata.yaml`, `recording.yaml`; sorts samples into time order; repairs unfinished files; zips for sharing. Pure Kotlin. | — |
-| [`app`](app) | Camera, IMU, GPS ([`capture`](app/src/main/kotlin/ch/vamr/slamdunk/capture)), the recorder and storage ([`recording`](app/src/main/kotlin/ch/vamr/slamdunk/recording)), the glass renderer and the Compose UI ([`ui`](app/src/main/kotlin/ch/vamr/slamdunk/ui)), and the [`Controller`](app/src/main/kotlin/ch/vamr/slamdunk/Controller.kt) that connects them. | `src/render` |
+| [`app`](app) | Camera, IMU, GPS, magnetometer and barometer ([`capture`](app/src/main/kotlin/ch/vamr/slamdunk/capture)), the recorder and storage ([`recording`](app/src/main/kotlin/ch/vamr/slamdunk/recording)), pairing with laptops and serving them recordings ([`transfer`](app/src/main/kotlin/ch/vamr/slamdunk/transfer)), the glass renderer and the Compose UI ([`ui`](app/src/main/kotlin/ch/vamr/slamdunk/ui)), and the [`Controller`](app/src/main/kotlin/ch/vamr/slamdunk/Controller.kt) that connects them. | `src/render` |
 | [`build-logic`](build-logic) | The Gradle plugin that reads `design/`. | `src/tokens/dtcg.ts` |
 
 The glass is drawn with OpenGL ES 3 by the design's own WebGL 2 shaders; the

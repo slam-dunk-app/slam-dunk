@@ -5,8 +5,8 @@
 #   importers/*/    one package per recorder app; each converts that app's
 #                   recordings into the dataset format
 #
-# Importers depend on vamr_dataset, never the other way round, so an importer
-# can be removed by deleting its directory.
+# Importers depend on vamr_dataset, never the other way round, so removing an
+# importer needs no code changes elsewhere (see importers/mars/README.md).
 
 [tool.uv.workspace]
 members = ["vamr_dataset", "importers/*"]
