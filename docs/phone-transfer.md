@@ -29,7 +29,7 @@ Measured on a Pixel 9a (Android 17) and a ThinkPad T470: 63-70 MB/s, so a
 The hub's page shows a QR code. It holds a link:
 
 ```
-https://vamr-team.github.io/pair#v=1&hub=<hub id>&name=<laptop name>&key=<pairing key>
+https://slam-dunk-app.github.io/pair#v=1&hub=<hub id>&name=<laptop name>&key=<pairing key>
 ```
 
 Scanned with the phone's camera app, the link opens SLAM Dunk where it's

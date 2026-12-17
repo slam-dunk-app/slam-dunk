@@ -15,7 +15,7 @@ setup(
     ],
     install_requires=["setuptools", "pyyaml", "numpy"],
     zip_safe=True,
-    maintainer="VAMR Team",
+    maintainer="SLAM Dunk Team",
     maintainer_email="vamr@uzh.ch",
     description="OpenVINS wrapper implementing docs/backend-interface.md.",
     license="MIT",

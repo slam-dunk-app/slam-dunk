@@ -13,7 +13,7 @@ setup(
     package_data={package_name: ["recording.schema.json"]},
     install_requires=["setuptools", "pyyaml", "jsonschema"],
     zip_safe=True,
-    maintainer="VAMR Team",
+    maintainer="SLAM Dunk Team",
     maintainer_email="vamr@uzh.ch",
     description="Replays VAMR datasets (recording.yaml + MCAP rosbag2).",
     license="MIT",

@@ -36,13 +36,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- The hub's pairing code, scanned with the camera app (docs/phone-transfer.md):
-                 vamr-team.github.io vouches for this app (.well-known/assetlinks.json), so the
+                 slam-dunk-app.github.io vouches for this app (.well-known/assetlinks.json), so the
                  link opens it, and its download page where it isn't installed. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="vamr-team.github.io" android:path="/pair" />
+                <data android:scheme="https" android:host="slam-dunk-app.github.io" android:path="/pair" />
             </intent-filter>
             <!-- The same, from that page's "Open in SLAM Dunk" where the link didn't open the app. -->
             <intent-filter>
