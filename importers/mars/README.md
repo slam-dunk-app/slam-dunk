@@ -6,8 +6,7 @@ then checks the result.
 
 MARS is our first recorder, not a permanent part of the pipeline. No other
 code depends on it. To remove it, delete this directory, run `uv lock`, and
-drop its tests from `.github/workflows/ci.yml` and its commands from the
-top-level README.
+drop it from `.github/workflows/ci.yml` and the top-level README.
 
 ## Usage
 
