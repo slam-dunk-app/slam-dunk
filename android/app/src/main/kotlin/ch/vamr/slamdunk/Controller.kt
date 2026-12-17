@@ -129,6 +129,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** The stabilisation the last results showed: it stays while the camera restarts. */
     private var stabilisationSeen = Measurements.Stabilisation.UNKNOWN
 
+    /** The distortion correction the last results showed: it stays while the camera restarts. */
+    private var distortionCorrectionSeen = Measurements.DistortionCorrection.UNKNOWN
+
     /**
      * The IMU's recent samples, for the rate it delivers and for the start of a recording. Guarded
      * by itself: the IMU thread adds a sample and passes it to the recorder in one step, so a
@@ -436,6 +439,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             // What the last camera's results showed says nothing about this one.
             readoutMs = null
             stabilisationSeen = Measurements.Stabilisation.UNKNOWN
+            distortionCorrectionSeen = Measurements.DistortionCorrection.UNKNOWN
             cameraClock = CameraClock.UNKNOWN
         }
         camera = null
@@ -631,6 +635,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     "exposure" to exposureName(s.settings.exposure, c.manualFrameDuration, fixedRecording),
                     "manual_exposure" to !phone,
                     "stabilisation" to stabilisation(c).name.lowercase(),
+                    "distortion_correction" to distortionCorrection(c).name.lowercase(),
                 ),
             ),
         )
@@ -875,6 +880,17 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         return stabilisationSeen
     }
 
+    /**
+     * Distortion correction as far as known: unknown for a camera that lists no modes (it may
+     * still correct inside), on for one that can't turn it off, else what the results show.
+     */
+    private fun distortionCorrection(c: CameraChoice?): Measurements.DistortionCorrection {
+        if (c == null || !c.controlsDistortionCorrection) return Measurements.DistortionCorrection.UNKNOWN
+        if (!c.canDisableDistortionCorrection) return Measurements.DistortionCorrection.ON
+        camera?.distortionCorrection?.takeIf { it != Measurements.DistortionCorrection.UNKNOWN }?.let { distortionCorrectionSeen = it }
+        return distortionCorrectionSeen
+    }
+
     private fun measure(settings: AppSettings = state.value.settings): Measurements {
         val c = choiceFor(settings)
         camera?.readoutMs?.let { readoutMs = it }
@@ -894,6 +910,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 },
                 focusM = c?.focusDiopters?.takeIf { it > 0f }?.let { 1.0 / it },
                 stabilisation = stabilisation(c),
+                distortionCorrection = distortionCorrection(c),
                 // Android's frame timestamp is the start of exposure.
                 frameTiming = Measurements.Timing.SAMPLE,
                 readoutMs = readoutMs,

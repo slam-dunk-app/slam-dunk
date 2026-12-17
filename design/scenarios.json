@@ -46,6 +46,7 @@
         "focus": "locked",
         "focusM": null,
         "stabilisation": "off",
+        "distortionCorrection": "off",
         "frameTiming": "exposure",
         "readoutMs": 12.4
       },
@@ -69,10 +70,14 @@
       "stabilised-lens": {
         "camera": { "stabilisation": "on" }
       },
+      "distortion-corrected": {
+        "camera": { "distortionCorrection": "on" }
+      },
       "chrome-android": {
         "cameraSet": "web-phone",
         "camera": {
           "stabilisation": "unknown",
+          "distortionCorrection": "unknown",
           "readoutMs": null
         },
         "imu": { "rateHz": 60, "raw": false, "rounded": true },
@@ -85,6 +90,7 @@
           "manualExposure": false,
           "focus": "unknown",
           "stabilisation": "unknown",
+          "distortionCorrection": "unknown",
           "frameTiming": "arrival",
           "readoutMs": null
         },
@@ -99,6 +105,7 @@
           "manualExposure": false,
           "focus": "unknown",
           "stabilisation": "unknown",
+          "distortionCorrection": "unknown",
           "frameTiming": "arrival",
           "readoutMs": null
         },
@@ -392,6 +399,11 @@
       "name": "status-stabilised-lens",
       "description": "A lens whose stabilisation can't be turned off: a cross under the camera, no warning.",
       "state": { "page": "status", "profile": "stabilised-lens" }
+    },
+    {
+      "name": "status-distortion-corrected",
+      "description": "A camera whose distortion correction can't be turned off: a cross under the camera, no warning.",
+      "state": { "page": "status", "profile": "distortion-corrected" }
     },
     {
       "name": "web-intro",

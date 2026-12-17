@@ -319,6 +319,8 @@ class Scenarios(text: String) {
             focus = o.enum("focus", Measurements.Focus.entries) ?: base.focus,
             focusM = if ("focusM" in o) o.nullableNum("focusM") else base.focusM,
             stabilisation = o.enum("stabilisation", Measurements.Stabilisation.entries) ?: base.stabilisation,
+            distortionCorrection = o.enum("distortionCorrection", Measurements.DistortionCorrection.entries)
+                ?: base.distortionCorrection,
             frameTiming = o.timing("frameTiming") ?: base.frameTiming,
             readoutMs = if ("readoutMs" in o) o.nullableNum("readoutMs") else base.readoutMs,
         )
@@ -339,6 +341,7 @@ class Scenarios(text: String) {
                         focus = c.enum("focus", Measurements.Focus.entries),
                         focusM = if ("focusM" in c) Given(c.nullableNum("focusM")) else null,
                         stabilisation = c.enum("stabilisation", Measurements.Stabilisation.entries),
+                        distortionCorrection = c.enum("distortionCorrection", Measurements.DistortionCorrection.entries),
                         frameTiming = c.timing("frameTiming"),
                         readoutMs = if ("readoutMs" in c) Given(c.nullableNum("readoutMs")) else null,
                     )

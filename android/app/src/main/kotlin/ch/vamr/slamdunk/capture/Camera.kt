@@ -162,6 +162,14 @@ class Camera(
     var stabilisation = Measurements.Stabilisation.UNKNOWN
         private set
 
+    /**
+     * Distortion correction as the capture results show it: on once any result shows a mode other
+     * than off; off while results show it off; unknown until then, or where they don't say.
+     */
+    @Volatile
+    var distortionCorrection = Measurements.DistortionCorrection.UNKNOWN
+        private set
+
     /** Exposure fixed as it is (a recording that started with it fixed): no more adjusting. */
     @Volatile
     private var locked = false
@@ -286,8 +294,9 @@ class Camera(
         b.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
         b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
         if (choice.canDisableOis) b.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF)
-        if (c.get(CameraCharacteristics.DISTORTION_CORRECTION_AVAILABLE_MODES)?.contains(CameraMetadata.DISTORTION_CORRECTION_MODE_OFF) == true) {
-            b.set(CaptureRequest.DISTORTION_CORRECTION_MODE, CameraMetadata.DISTORTION_CORRECTION_MODE_OFF)
+        // Off where the camera that records allows it, for it as well as the logical camera.
+        if (choice.canDisableDistortionCorrection) {
+            set(CaptureRequest.DISTORTION_CORRECTION_MODE, CameraMetadata.DISTORTION_CORRECTION_MODE_OFF)
         }
         if (c.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES)?.contains(CameraMetadata.EDGE_MODE_OFF) == true) {
             b.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
@@ -328,6 +337,7 @@ class Camera(
             results[t] = r
             readoutMs = r.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW)?.let { it / 1e6 }
             observeStabilisation(result, physical)
+            observeDistortionCorrection(result, physical)
             while (results.size > 16) results.remove(results.keys.first())
             pending.remove(t)?.let {
                 observeExposure(it.data, r)
@@ -355,6 +365,20 @@ class Camera(
             video == CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF &&
                 (ois == CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF || (ois == null && !choice.hasOis)) -> Measurements.Stabilisation.OFF
             else -> Measurements.Stabilisation.UNKNOWN
+        }
+    }
+
+    /**
+     * Distortion correction of the recording camera: the physical camera's result, if any and if
+     * it says, else the logical camera's.
+     */
+    private fun observeDistortionCorrection(logical: CaptureResult, physical: CaptureResult?) {
+        if (distortionCorrection == Measurements.DistortionCorrection.ON) return
+        val mode = physical?.get(CaptureResult.DISTORTION_CORRECTION_MODE) ?: logical.get(CaptureResult.DISTORTION_CORRECTION_MODE)
+        distortionCorrection = when (mode) {
+            null -> Measurements.DistortionCorrection.UNKNOWN
+            CameraMetadata.DISTORTION_CORRECTION_MODE_OFF -> Measurements.DistortionCorrection.OFF
+            else -> Measurements.DistortionCorrection.ON
         }
     }
 
