@@ -73,7 +73,6 @@ import ch.vamr.core.cameraChoice
 import ch.vamr.core.cameraLabel
 import ch.vamr.core.cameraNote
 import ch.vamr.core.cameraOptions
-import ch.vamr.core.cameraRates
 import ch.vamr.core.Issue
 import ch.vamr.core.Level
 import ch.vamr.core.PageId
@@ -88,6 +87,14 @@ import ch.vamr.core.formatSize
 import ch.vamr.core.formatWhen
 import ch.vamr.core.issues
 import ch.vamr.core.recordingsSummary
+import ch.vamr.core.GRIDS
+import ch.vamr.core.GridSetting
+import ch.vamr.core.Note
+import ch.vamr.core.exposureFits
+import ch.vamr.core.grid
+import ch.vamr.core.gridLabel
+import ch.vamr.core.gridSegment
+import ch.vamr.core.possibleRates
 import ch.vamr.core.rows
 import ch.vamr.core.tokens.Tokens
 
@@ -99,6 +106,8 @@ class PageActions(
     val pickFrameRate: (Int) -> Unit,
     /** Tap on a segment of the exposure control. */
     val pickExposure: (ExposureChoice) -> Unit,
+    /** Tap on a segment of the power grid control, by mains frequency. */
+    val pickGrid: (Int) -> Unit,
     /** Tap on a camera of the camera list, by id. */
     val pickCamera: (String) -> Unit,
     /** A fix that leads to another page. */
@@ -129,6 +138,9 @@ fun PageContent(
     /** The exposure control's, likewise. */
     exposureThumb: () -> Double,
     exposureEnabled: () -> Double,
+    /** The power grid control's, likewise. */
+    gridThumb: () -> Double,
+    gridEnabled: () -> Double,
     /** The camera list's, likewise: its thumb is a row index. */
     cameraThumb: () -> Double,
     camerasEnabled: () -> Double,
@@ -150,7 +162,8 @@ fun PageContent(
         when (id) {
             PageId.STATUS -> StatusPage(s, actions)
             PageId.SETTINGS -> {
-                SettingsPage(s, switchOn, frameRateThumb, frameRatesEnabled, exposureThumb, exposureEnabled, cameraThumb, camerasEnabled, actions)
+                val thumbs = SegmentedMotion(frameRateThumb, frameRatesEnabled, exposureThumb, exposureEnabled, gridThumb, gridEnabled, cameraThumb, camerasEnabled)
+                SettingsPage(s, switchOn, thumbs, actions)
                 Laptops(s, wallNow, actions)
             }
             PageId.RECORDINGS -> RecordingsPage(s, wallNow, thumbnail, actions, reducedMotion)
@@ -320,17 +333,7 @@ private fun Mark(r: StatusRow) {
 }
 
 @Composable
-private fun SettingsPage(
-    s: AppState,
-    switchOn: (Setting) -> Double,
-    frameRateThumb: () -> Double,
-    frameRatesEnabled: () -> Double,
-    exposureThumb: () -> Double,
-    exposureEnabled: () -> Double,
-    cameraThumb: () -> Double,
-    camerasEnabled: () -> Double,
-    actions: PageActions,
-) {
+private fun SettingsPage(s: AppState, switchOn: (Setting) -> Double, m: SegmentedMotion, actions: PageActions) {
     // The camera first: the frame rates depend on it. Magnetometer and barometer only where the
     // device has them.
     val shown = Setting.entries.filter {
@@ -342,17 +345,22 @@ private fun SettingsPage(
     }
     Rows(shown) { key ->
         if (key == Setting.AUTO_CAMERA) {
-            CameraSettings(s, switchOn(key), cameraThumb(), camerasEnabled(), actions)
+            CameraSettings(s, switchOn(key), m.cameraThumb(), m.camerasEnabled(), actions)
         } else if (key == Setting.AUTO_FRAME_RATE) {
             // The switch, the rates and a note below them: one block, without dividers.
             Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) {
                 SwitchRow(key, s.settings[key], switchOn(key), actions)
-                FrameRates(s, frameRateThumb(), frameRatesEnabled(), actions)
+                FrameRates(s, m.frameRateThumb(), m.frameRatesEnabled(), actions)
             }
         } else if (key == Setting.AUTO_EXPOSURE) {
             Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) {
                 SwitchRow(key, s.settings[key], switchOn(key), actions)
-                Exposures(s, exposureThumb(), exposureEnabled(), actions)
+                Exposures(s, m.exposureThumb(), m.exposureEnabled(), actions)
+            }
+        } else if (key == Setting.AUTO_GRID) {
+            Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) {
+                SwitchRow(key, s.settings[key], switchOn(key), actions)
+                Grids(s, m.gridThumb(), m.gridEnabled(), actions)
             }
         } else {
             SwitchRow(key, s.settings[key], switchOn(key), actions)
@@ -551,7 +559,7 @@ private fun Cameras(s: AppState, thumb: Double, enabled: Double, actions: PageAc
 @Composable
 private fun FrameRates(s: AppState, thumb: Double, enabled: Double, actions: PageActions) {
     val auto = s.settings.frameRate == FrameRateSetting.Auto
-    val available = s.cameraRates()
+    val available = s.possibleRates()
     val used = s.frameRate()
     val chosen = unavailableChoice(s.settings.frameRate, available)
     val segments = FRAME_RATES.map { fps ->
@@ -574,13 +582,37 @@ private fun Exposures(s: AppState, thumb: Double, enabled: Double, actions: Page
     val manual = s.cameraCapabilities().manualExposure
     val used = choiceInUse(on, manual)
     val chosen = unavailableExposure(on, manual)
+    val mains = s.grid()
     val segments = ExposureChoice.ALL.map { c ->
-        val can = c == ExposureChoice.AtStart || manual
-        Segment(exposureSegment(c), exposureLabel(c, c == chosen), can, c == used, c == chosen) { actions.pickExposure(c) }
+        val can = c == ExposureChoice.AtStart || (manual && s.exposureFits(c))
+        Segment(exposureSegment(c, mains), exposureLabel(c, mains, c == chosen), can, c == used, c == chosen) { actions.pickExposure(c) }
     }
     Segmented(Text.EXPOSURE_GROUP, segments, thumb, enabled, takesTaps = !on.auto)
     NoteBelow(exposureNote(s))
 }
+
+/**
+ * The power grid below its Automatic switch: greyed out while automatic, then showing the grid
+ * guessed.
+ */
+@Composable
+private fun Grids(s: AppState, thumb: Double, enabled: Double, actions: PageActions) {
+    val used = s.grid()
+    val segments = GRIDS.map { hz -> Segment(gridSegment(hz), gridLabel(hz), true, hz == used, false) { actions.pickGrid(hz) } }
+    Segmented(Text.GRID_GROUP, segments, thumb, enabled, takesTaps = s.settings.grid != GridSetting.Auto)
+}
+
+/** The settings page's segmented controls: where each one's thumb is and how enabled it looks. */
+class SegmentedMotion(
+    val frameRateThumb: () -> Double,
+    val frameRatesEnabled: () -> Double,
+    val exposureThumb: () -> Double,
+    val exposureEnabled: () -> Double,
+    val gridThumb: () -> Double,
+    val gridEnabled: () -> Double,
+    val cameraThumb: () -> Double,
+    val camerasEnabled: () -> Double,
+)
 
 /** A segment of a segmented control: its text, what a screen reader says, and its state. */
 private class Segment(
@@ -651,15 +683,12 @@ private fun Segmented(group: String, segments: List<Segment>, thumb: Double, ena
     }
 }
 
-/** The note below a segmented control, if any: a choice that can't be used. */
+/** The note below a segmented control, if any: a choice that can't be used, or why one can't be picked. */
 @Composable
-private fun NoteBelow(note: String?) {
+private fun NoteBelow(note: Note?) {
     if (note == null) return
-    BasicText(
-        note,
-        Modifier.padding(top = Tokens.space.segmented.below.dp),
-        style = Tokens.typography.detail.onFeed(Tokens.color.status.warning.color),
-    )
+    val color = if (note.level == NoteLevel.WARNING) Tokens.color.status.warning.color else Tokens.color.text.tertiary.color
+    BasicText(note.text, Modifier.padding(top = Tokens.space.segmented.below.dp), style = Tokens.typography.detail.onFeed(color))
 }
 
 /** The switch, drawn at [on] between off (0) and on (1) as it animates. */

@@ -122,8 +122,8 @@ web read it at build time. Start with [`design/README.md`](design/README.md).
 ## 📱 Recording app
 
 The Android app in [`android/`](android) records camera, IMU and GPS straight
-into the dataset format, with the ultra-wide lens, fixed focus and exposure
-capped at 10 ms. It runs on Android 10 and later.
+into the dataset format, with the ultra-wide lens, fixed focus and a fixed
+exposure of one flicker period of the local lights (10 ms on a 50 Hz grid). It runs on Android 10 and later.
 [Download the latest release](https://github.com/slam-dunk-app/slam-dunk/releases/latest/download/slam-dunk.apk) ([all releases](https://github.com/slam-dunk-app/slam-dunk/releases)).
 Build, test, install and release:
 [`android/README.md`](android/README.md). How it records:

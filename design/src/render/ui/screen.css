@@ -521,7 +521,7 @@
   );
 }
 
-/* ---------- Camera and frame rate: the Automatic switch, the control, the lines below ---------- */
+/* ---------- Camera, frame rate, exposure, grid: the Automatic switch, the control, the lines below ---------- */
 
 .setting-group {
   padding-bottom: var(--space-segmented-end);
@@ -549,8 +549,8 @@
   top: var(--size-segmented-inset);
   bottom: var(--size-segmented-inset);
   left: var(--size-segmented-inset);
-  /* --count: the segments (5 rates; 4 exposure choices). */
-  width: calc((100% - 2 * var(--size-segmented-inset)) / var(--count, 5));
+  /* --count: the segments (4 rates; 3 exposure choices; 2 grids). */
+  width: calc((100% - 2 * var(--size-segmented-inset)) / var(--count, 4));
   border-radius: var(--radius-full);
   background: var(--color-segmented-thumb);
   opacity: var(--thumb-visible);

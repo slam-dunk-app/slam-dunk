@@ -68,7 +68,7 @@ fun issues(s: AppState): List<Issue> {
             "Change", "${missing.name} not available – recording with $instead", opens = PageId.SETTINGS,
         )
     }
-    val chosen = unavailableChoice(on.frameRate, s.cameraRates())
+    val chosen = unavailableChoice(on.frameRate, s.possibleRates())
     val rate = s.frameRate()
     if (chosen != null && rate != null) {
         list += Issue(
@@ -256,12 +256,14 @@ object Text {
         Setting.GPS to SettingText("GPS", "Position"),
         Setting.MAGNETOMETER to SettingText("Magnetometer", "Magnetic field"),
         Setting.BAROMETER to SettingText("Barometer", "Air pressure"),
-        Setting.AUTO_FRAME_RATE to SettingText("Automatic frame rate", "Best rate for this camera and the local lights"),
+        Setting.AUTO_FRAME_RATE to SettingText("Automatic frame rate", "The fastest the camera and exposure allow"),
         Setting.AUTO_EXPOSURE to SettingText("Automatic exposure", "The phone adjusts it, also while recording"),
+        Setting.AUTO_GRID to SettingText("Automatic power grid", "Matches the local lights"),
         Setting.LOSSLESS_IMAGES to SettingText("Lossless images", "Exact pixels, about 6 times the storage"),
     )
     const val FRAME_RATE_GROUP = "Frame rate"
     const val EXPOSURE_GROUP = "Exposure"
+    const val GRID_GROUP = "Power grid"
     const val EXPOSURE_NOT_FIXED = "Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure."
     const val CAMERA_GROUP = "Camera"
     /** The camera setting where there's nothing to choose. */
@@ -389,39 +391,81 @@ fun cameraChoice(s: AppState): CameraChoiceView {
 fun cameraLabel(o: CameraOption): String =
     "${o.name}, ${o.detail}${if (o.chosenButUnavailable) ", chosen, not available" else ""}"
 
-/** The note while a manual choice can't be used on this camera, else null. */
-fun frameRateNote(s: AppState): String? {
-    val chosen = unavailableChoice(s.settings.frameRate, s.cameraRates()) ?: return null
-    val used = s.frameRate() ?: return null
-    // Possible with an exposure time, but not while the phone's auto-exposure runs the camera.
-    if (s.camera()?.frameRates?.contains(chosen) == true) return "$chosen fps needs an exposure time set. Recording at $used fps."
-    return "$chosen fps isn't available on this camera. Recording at $used fps."
+/** "10 ms", "8.3 ms": an exposure time as the controls and notes show it. */
+private fun ms(c: ExposureChoice.Periods, mainsHz: Int) = "${formatMs(exposureMs(c, mainsHz))} ms"
+
+/** The longest time of the exposure control that fits a frame at [fps], as text; null if none. */
+private fun longestFitting(fps: Int, mainsHz: Int): String? =
+    EXPOSURE_PERIODS.map(ExposureChoice::Periods).lastOrNull { fitsFrame(exposureMs(it, mainsHz), fps) }?.let { ms(it, mainsHz) }
+
+/**
+ * The note under the frame rate control, else null: why a manual choice isn't used (a warning),
+ * or which rate the exposure time rules out (info).
+ */
+fun frameRateNote(s: AppState): Note? {
+    val possible = s.possibleRates()
+    val chosen = unavailableChoice(s.settings.frameRate, possible)
+    val used = s.frameRate()
+    val mains = s.grid()
+    if (chosen != null && used != null) {
+        val instead = "Recording at $used fps."
+        // The camera can do it, but not with the exposure time.
+        val exposure = longestFitting(chosen, mains)
+        if (chosen in s.cameraRates() && exposure != null) {
+            return Note("$chosen fps needs an exposure of $exposure. $instead", NoteLevel.WARNING)
+        }
+        // Possible with an exposure time, but not while the phone's auto-exposure runs the camera.
+        if (s.camera()?.frameRates?.contains(chosen) == true) {
+            return Note("$chosen fps needs an exposure time set. $instead", NoteLevel.WARNING)
+        }
+        return Note("$chosen fps isn't available on this camera. $instead", NoteLevel.WARNING)
+    }
+    val ruledOut = s.cameraRates().firstOrNull { it !in possible } ?: return null
+    val exposure = longestFitting(ruledOut, mains) ?: return null
+    return Note("$ruledOut fps needs an exposure of $exposure.", NoteLevel.INFO)
 }
 
 /** What a screen reader says for a rate of the frame rate control. */
 fun frameRateLabel(fps: Int, chosenButUnavailable: Boolean): String =
     "$fps frames per second${if (chosenButUnavailable) ", chosen, not available on this camera" else ""}"
 
-/** The note while a time is chosen that the camera can't do, else null. */
-fun exposureNote(s: AppState): String? {
-    val chosen = unavailableExposure(s.settings.exposure, s.cameraCapabilities().manualExposure) ?: return null
-    return "${chosen.ms} ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead."
+/**
+ * The note under the exposure control, else null: a time chosen that the camera can't do (a
+ * warning), or a time the manual frame rate rules out (info).
+ */
+fun exposureNote(s: AppState): Note? {
+    val mains = s.grid()
+    val chosen = unavailableExposure(s.settings.exposure, s.cameraCapabilities().manualExposure)
+    if (chosen != null) {
+        return Note("${ms(chosen, mains)} needs manual exposure, which this camera doesn't have. Fixing it at the start instead.", NoteLevel.WARNING)
+    }
+    if (!s.cameraCapabilities().manualExposure) return null
+    val ruledOut = EXPOSURE_PERIODS.map(ExposureChoice::Periods).firstOrNull { !s.exposureFits(it) } ?: return null
+    val time = exposureMs(ruledOut, mains)
+    val fastest = FRAME_RATES.lastOrNull { fitsFrame(time, it) } ?: return null
+    return Note("${ms(ruledOut, mains)} needs $fastest fps or less.", NoteLevel.INFO)
 }
 
-/** The text of a segment of the exposure control. */
-fun exposureSegment(c: ExposureChoice): String = when (c) {
+/** The text of a segment of the exposure control: "At start", "10 ms", "8.3 ms". */
+fun exposureSegment(c: ExposureChoice, mainsHz: Int): String = when (c) {
     ExposureChoice.AtStart -> "At start"
-    is ExposureChoice.Time -> "${c.ms} ms"
+    is ExposureChoice.Periods -> ms(c, mainsHz)
 }
 
 /** What a screen reader says for a segment of the exposure control. */
-fun exposureLabel(c: ExposureChoice, chosenButUnavailable: Boolean): String {
+fun exposureLabel(c: ExposureChoice, mainsHz: Int, chosenButUnavailable: Boolean): String {
     val name = when (c) {
         ExposureChoice.AtStart -> "Set by the phone at the start"
-        is ExposureChoice.Time -> "${c.ms} milliseconds"
+        is ExposureChoice.Periods -> "${formatMs(exposureMs(c, mainsHz))} milliseconds"
     }
     return "$name${if (chosenButUnavailable) ", chosen, not available on this camera" else ""}"
 }
+
+/** The text of a segment of the power grid control: "50 Hz". */
+fun gridSegment(mainsHz: Int): String = "$mainsHz Hz"
+
+/** What a screen reader says for a segment of the power grid control. */
+fun gridLabel(mainsHz: Int): String = "$mainsHz hertz"
 
 fun recordingsSummary(list: List<Recording>): String {
     if (list.isEmpty()) return ""

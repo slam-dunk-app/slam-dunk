@@ -7,7 +7,7 @@ import kotlin.test.assertNull
 /** Ported from design/src/core/cameras.test.ts. */
 class CamerasTest {
     private fun cam(id: String, facing: Facing, fovDeg: Double, main: Boolean = false, rates: Boolean = true) =
-        DeviceCamera(id, facing, fovDeg, main, if (rates) listOf(10, 25, 30) else emptyList())
+        DeviceCamera(id, facing, fovDeg, main, if (rates) listOf(10, 15, 30) else emptyList())
 
     private val phone = listOf(cam("1", Facing.FRONT, 74.0, true), cam("0", Facing.BACK, 72.0, true), cam("0/3", Facing.BACK, 108.0))
 

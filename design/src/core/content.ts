@@ -12,12 +12,24 @@ import {
   unavailableCamera,
   usable,
 } from "./cameras.ts";
-import { rateInUse, unavailableChoice } from "./frame-rate.ts";
-import { unavailableExposure, type ExposureChoice } from "./exposure.ts";
+import { FRAME_RATES, unavailableChoice } from "./frame-rate.ts";
+import {
+  EXPOSURE_PERIODS,
+  exposureMs,
+  fitsFrame,
+  formatMs,
+  unavailableExposure,
+  type ExposureChoice,
+} from "./exposure.ts";
+import type { MainsHz } from "./grid.ts";
 import {
   camera,
   cameraCapabilities,
   cameraRates,
+  exposureFits,
+  frameRate,
+  grid,
+  possibleRates,
   type AppState,
   type Laptop,
   type Level,
@@ -137,8 +149,8 @@ export function issues(s: AppState): Issue[] {
       card: `${missing.name} not available – recording with ${instead}`,
     });
   }
-  const chosen = unavailableChoice(on.frameRate, rates);
-  const rate = rateInUse(on.frameRate, rates, m.mainsHz);
+  const chosen = unavailableChoice(on.frameRate, possibleRates(s));
+  const rate = frameRate(s);
   if (chosen !== null && rate !== null) {
     list.push({
       id: "camera",
@@ -559,12 +571,13 @@ export const SETTINGS = {
   losslessImages: { name: "Lossless images", detail: "Exact pixels, about 6 times the storage" },
   autoFrameRate: {
     name: "Automatic frame rate",
-    detail: "Best rate for this camera and the local lights",
+    detail: "The fastest the camera and exposure allow",
   },
   autoExposure: {
     name: "Automatic exposure",
     detail: "The phone adjusts it, also while recording",
   },
+  autoGrid: { name: "Automatic power grid", detail: "Matches the local lights" },
 } as const;
 
 /** The name of the camera in use: "Ultra-wide", "Front". Null without one. */
@@ -672,17 +685,55 @@ export function cameraChoice(s: AppState): CameraChoice {
 export const cameraLabel = (o: CameraOption): string =>
   `${o.name}, ${o.detail}${o.chosenButUnavailable ? ", chosen, not available" : ""}`;
 
-/** The note while a manual choice can't be used on this camera, else null. */
-export function frameRateNote(s: AppState): string | null {
-  const frameRates = cameraRates(s);
-  const chosen = unavailableChoice(s.settings.frameRate, frameRates);
-  const used = rateInUse(s.settings.frameRate, frameRates, s.measurements.mainsHz);
-  if (chosen === null || used === null) return null;
-  // Possible with an exposure time, but not while the phone's auto-exposure runs the camera.
-  if (camera(s)?.frameRates.includes(chosen)) {
-    return `${chosen} fps needs an exposure time set. Recording at ${used} fps.`;
+/** A note under a control: why a choice isn't used (a warning), or why one can't be picked. */
+export interface Note {
+  readonly text: string;
+  readonly level: "warning" | "info";
+}
+
+/** "10 ms", "8.3 ms": an exposure time as the controls and notes show it. */
+const ms = (c: Exclude<ExposureChoice, "start">, mains: MainsHz): string =>
+  `${formatMs(exposureMs(c, mains))} ms`;
+
+/** The longest time of the exposure control that fits a frame at `fps`, as text; null if none. */
+function longestFitting(fps: number, mains: MainsHz): string | null {
+  const fits = EXPOSURE_PERIODS.filter((p) => fitsFrame(exposureMs(p, mains), fps));
+  const longest = fits[fits.length - 1];
+  return longest === undefined ? null : ms(longest, mains);
+}
+
+/**
+ * The note under the frame rate control, else null: why a manual choice isn't used (a warning),
+ * or which rate the exposure time rules out (info).
+ */
+export function frameRateNote(s: AppState): Note | null {
+  const possible = possibleRates(s);
+  const chosen = unavailableChoice(s.settings.frameRate, possible);
+  const used = frameRate(s);
+  const mains = grid(s);
+  if (chosen !== null && used !== null) {
+    const instead = `Recording at ${used} fps.`;
+    // The camera can do it, but not with the exposure time.
+    const exposure = longestFitting(chosen, mains);
+    if (cameraRates(s).includes(chosen) && exposure) {
+      return {
+        text: `${chosen} fps needs an exposure of ${exposure}. ${instead}`,
+        level: "warning",
+      };
+    }
+    // Possible with an exposure time, but not while the phone's auto-exposure runs the camera.
+    if (camera(s)?.frameRates.includes(chosen)) {
+      return { text: `${chosen} fps needs an exposure time set. ${instead}`, level: "warning" };
+    }
+    return {
+      text: `${chosen} fps isn't available on this camera. ${instead}`,
+      level: "warning",
+    };
   }
-  return `${chosen} fps isn't available on this camera. Recording at ${used} fps.`;
+  const ruledOut = cameraRates(s).find((r) => !possible.includes(r));
+  const exposure = ruledOut === undefined ? null : longestFitting(ruledOut, mains);
+  if (ruledOut === undefined || exposure === null) return null;
+  return { text: `${ruledOut} fps needs an exposure of ${exposure}.`, level: "info" };
 }
 
 /** What a screen reader says for a rate of the frame rate control. */
@@ -690,27 +741,56 @@ export function frameRateLabel(rate: number, chosenButUnavailable: boolean): str
   return `${rate} frames per second${chosenButUnavailable ? ", chosen, not available on this camera" : ""}`;
 }
 
-/** The note while a time is chosen that the camera can't do, else null. */
-export function exposureNote(s: AppState): string | null {
+/**
+ * The note under the exposure control, else null: a time chosen that the camera can't do (a
+ * warning), or a time the manual frame rate rules out (info).
+ */
+export function exposureNote(s: AppState): Note | null {
+  const mains = grid(s);
   const chosen = unavailableExposure(s.settings.exposure, cameraCapabilities(s).manualExposure);
-  if (chosen === null) return null;
-  return `${chosen} ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead.`;
+  if (chosen !== null) {
+    return {
+      text: `${ms(chosen, mains)} needs manual exposure, which this camera doesn't have. Fixing it at the start instead.`,
+      level: "warning",
+    };
+  }
+  if (!cameraCapabilities(s).manualExposure) return null;
+  const ruledOut = EXPOSURE_PERIODS.find((p) => !exposureFits(s, p));
+  if (ruledOut === undefined) return null;
+  const time = exposureMs(ruledOut, mains);
+  const fastest = [...FRAME_RATES].reverse().find((r) => fitsFrame(time, r));
+  if (fastest === undefined) return null;
+  return { text: `${ms(ruledOut, mains)} needs ${fastest} fps or less.`, level: "info" };
 }
 
-/** The text of a segment of the exposure control. */
-export const exposureSegment = (c: ExposureChoice): string =>
-  c === "start" ? "At start" : `${c} ms`;
+/** The text of a segment of the exposure control: "At start", "10 ms", "8.3 ms". */
+export const exposureSegment = (c: ExposureChoice, mains: MainsHz): string =>
+  c === "start" ? "At start" : ms(c, mains);
 
 /** What a screen reader says for a segment of the exposure control. */
-export function exposureLabel(c: ExposureChoice, chosenButUnavailable: boolean): string {
-  const name = c === "start" ? "Set by the phone at the start" : `${c} milliseconds`;
+export function exposureLabel(
+  c: ExposureChoice,
+  mains: MainsHz,
+  chosenButUnavailable: boolean,
+): string {
+  const name =
+    c === "start"
+      ? "Set by the phone at the start"
+      : `${formatMs(exposureMs(c, mains))} milliseconds`;
   return `${name}${chosenButUnavailable ? ", chosen, not available on this camera" : ""}`;
 }
+
+/** The text of a segment of the power grid control: "50 Hz". */
+export const gridSegment = (mains: MainsHz): string => `${mains} Hz`;
+
+/** What a screen reader says for a segment of the power grid control. */
+export const gridLabel = (mains: MainsHz): string => `${mains} hertz`;
 
 export const TEXT = {
   pageTitle: { status: "Status", settings: "Settings", recordings: "Recordings" },
   frameRateGroup: "Frame rate",
   exposureGroup: "Exposure",
+  gridGroup: "Power grid",
   exposureNotFixed:
     "Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure.",
   cameraGroup: "Camera",

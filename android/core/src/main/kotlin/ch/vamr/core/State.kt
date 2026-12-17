@@ -36,7 +36,7 @@ enum class Sensor { CAMERA, IMU, GPS, MAGNETOMETER, BAROMETER }
 enum class Level { WARNING, ERROR }
 
 /** The settings that are switches. */
-enum class Setting { AUTO_CAMERA, AUTO_FRAME_RATE, AUTO_EXPOSURE, LOSSLESS_IMAGES, IMU, GPS, MAGNETOMETER, BAROMETER }
+enum class Setting { AUTO_CAMERA, AUTO_FRAME_RATE, AUTO_EXPOSURE, AUTO_GRID, LOSSLESS_IMAGES, IMU, GPS, MAGNETOMETER, BAROMETER }
 
 data class Permissions(
     val camera: CameraAccess = CameraAccess.GRANTED,
@@ -62,6 +62,8 @@ data class Settings(
     val camera: CameraSetting = CameraSetting.Auto,
     /** Who decides the exposure, and how (see Exposure.kt). */
     val exposure: ExposureSetting = ExposureSetting(),
+    /** The power grid the exposure times are whole flicker periods of (see Grid.kt). */
+    val grid: GridSetting = GridSetting.Auto,
     /** Images as the camera delivered them, rather than as JPEG (about 6 times smaller). */
     val losslessImages: Boolean = false,
 ) {
@@ -74,6 +76,7 @@ data class Settings(
         Setting.BAROMETER -> barometer
         Setting.AUTO_FRAME_RATE -> frameRate == FrameRateSetting.Auto
         Setting.AUTO_EXPOSURE -> exposure.auto
+        Setting.AUTO_GRID -> grid == GridSetting.Auto
         Setting.LOSSLESS_IMAGES -> losslessImages
     }
 }
@@ -131,7 +134,10 @@ data class Measurements(
     val storageKept: Boolean = true,
     /** Bytes written per second of recording, at the rate in use. */
     val dataRate: Double = 1.0,
-    /** The local power grid in Hz, guessed from the country. Never shown. */
+    /**
+     * The local power grid in Hz, guessed from the country (see Grid.kt). Shown only as the grid in
+     * use while the grid setting is automatic; the country never is.
+     */
     val mainsHz: Int = 50,
 ) {
     /** What the camera can do: the capability lines (behaviour.md, "Capabilities"). */
@@ -290,6 +296,9 @@ sealed interface Event {
     /** Tap on a segment of the exposure control. */
     data class PickExposure(val choice: ExposureChoice) : Event
 
+    /** Tap on a segment of the power grid control. */
+    data class PickGrid(val mainsHz: Int) : Event
+
     /** A fix that leads to another page: the open page gives way to it. */
     data class OpenPage(val page: PageId) : Event
 
@@ -425,15 +434,34 @@ fun AppState.camera(): DeviceCamera? {
 fun AppState.cameraCapabilities(): Measurements.Camera =
     camera()?.capabilities?.applyTo(measurements.camera) ?: measurements.camera
 
-/** The rates the camera in use can do. */
+/** The rates the camera in use can do, with the phone's auto-exposure where that runs it. */
 fun AppState.cameraRates(): List<Int> {
     val c = camera() ?: return emptyList()
     val phone = phoneExposes(settings.exposure, cameraCapabilities().manualExposure)
     return if (phone) c.autoFrameRates ?: c.frameRates else c.frameRates
 }
 
+/** The power grid the app goes by: the one set, else the one guessed. */
+fun AppState.grid(): Int = gridInUse(settings.grid, measurements.mainsHz)
+
+/** The exposure time the app holds, in ms; null where the phone's auto-exposure decides. */
+fun AppState.heldExposure(): Double? = heldExposureMs(settings.exposure, cameraCapabilities().manualExposure, grid())
+
+/** The rates possible: those the camera can do that fit the exposure time (see Exposure.kt). */
+fun AppState.possibleRates(): List<Int> = ratesFitting(cameraRates(), heldExposure())
+
 /** The rate the camera records at now; null if it can do none. */
-fun AppState.frameRate(): Int? = rateInUse(settings.frameRate, cameraRates(), measurements.mainsHz)
+fun AppState.frameRate(): Int? = rateInUse(settings.frameRate, possibleRates())
+
+/**
+ * A time of the exposure control fits the frame rate. Only a manual rate limits the time;
+ * automatic picks a rate the time fits (behaviour.md, "Exposure").
+ */
+fun AppState.exposureFits(c: ExposureChoice): Boolean {
+    if (c !is ExposureChoice.Periods || settings.frameRate == FrameRateSetting.Auto) return true
+    val rate = frameRate() ?: return true
+    return fitsFrame(exposureMs(c, grid()), rate)
+}
 
 /** Whether the platform's back does something here; if not, it leaves the app as usual. */
 fun AppState.handlesBack(): Boolean = pageOpen()
@@ -522,6 +550,11 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
             val on = s.settings.exposure
             s.copy(settings = s.settings.copy(exposure = on.copy(auto = !on.auto)))
         }
+        // Off keeps the grid in use, now set, like the frame rate.
+        Setting.AUTO_GRID -> {
+            val choice = if (s.settings.grid == GridSetting.Auto) GridSetting.Set(s.grid()) else GridSetting.Auto
+            s.copy(settings = s.settings.copy(grid = choice))
+        }
         // Off keeps the rate in use, now as a manual choice, so nothing changes until one is picked.
         Setting.AUTO_FRAME_RATE -> {
             val choice = if (s.settings.frameRate == FrameRateSetting.Auto) {
@@ -547,20 +580,28 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
 
     is Event.PickFrameRate -> when {
         // Only rates the camera can do take taps, and only while automatic is off.
-        s.settings.frameRate == FrameRateSetting.Auto || e.fps !in s.cameraRates() -> s
+        s.settings.frameRate == FrameRateSetting.Auto || e.fps !in s.possibleRates() -> s
         s.settings.frameRate == FrameRateSetting.Manual(e.fps) -> s
         else -> s.copy(settings = s.settings.copy(frameRate = FrameRateSetting.Manual(e.fps)))
     }
 
     is Event.PickExposure -> {
-        // Only while automatic is off, and a time only with manual exposure.
+        // Only while automatic is off, and a time only with manual exposure and if it fits.
         val on = s.settings.exposure
         val manual = s.cameraCapabilities().manualExposure
-        if (on.auto || on.choice == e.choice || (e.choice is ExposureChoice.Time && !manual)) {
+        val time = e.choice is ExposureChoice.Periods
+        if (on.auto || on.choice == e.choice || (time && (!manual || !s.exposureFits(e.choice)))) {
             s
         } else {
             s.copy(settings = s.settings.copy(exposure = on.copy(choice = e.choice)))
         }
+    }
+
+    is Event.PickGrid -> when {
+        // Only while automatic is off.
+        s.settings.grid == GridSetting.Auto || e.mainsHz !in GRIDS -> s
+        s.settings.grid == GridSetting.Set(e.mainsHz) -> s
+        else -> s.copy(settings = s.settings.copy(grid = GridSetting.Set(e.mainsHz)))
     }
 
     is Event.OpenPage ->

@@ -14,12 +14,12 @@ class ContentTest {
     fun `status rows show healthy sensors with their measured numbers`() {
         assertEquals(
             listOf(
-                listOf("Camera", "Healthy", "Ultra-wide · 720p · 50 fps"),
+                listOf("Camera", "Healthy", "Ultra-wide · 720p · 60 fps"),
                 listOf("IMU", "Healthy", "200 Hz · synced with camera"),
                 listOf("GPS", "Healthy", "±4 m · once a second"),
                 listOf("Magnetometer", "Healthy", "100 Hz · synced with camera"),
                 listOf("Barometer", "Healthy", "25 Hz · synced with camera"),
-                listOf("Storage", "≈ 16 min left", "23.0 GB free"),
+                listOf("Storage", "≈ 14 min left", "23.0 GB free"),
             ),
             rows(state()).map { listOf(it.name, it.word, it.detail) },
         )
@@ -218,7 +218,7 @@ class ContentTest {
 
     @Test
     fun `the recordings are summed up`() {
-        assertEquals("5 recordings · 10.9 GB", recordingsSummary(state().recordings))
+        assertEquals("5 recordings · 13.1 GB", recordingsSummary(state().recordings))
         assertEquals("", recordingsSummary(emptyList()))
     }
 
@@ -301,7 +301,7 @@ class ContentTest {
     fun `a time without manual exposure gets a note`() {
         assertNull(exposureNote(state()))
         assertEquals(
-            "10 ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead.",
+            Note("10 ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead.", NoteLevel.WARNING),
             exposureNote(state(Scenarios.StateSpec(profile = "laptop"))),
         )
     }
@@ -309,11 +309,42 @@ class ContentTest {
     @Test
     fun `a frame rate that needs an exposure time says so`() {
         val spec = Scenarios.StateSpec(
-            frameRate = FrameRateSetting.Manual(25),
-            frameRates = listOf(10, 25, 30),
+            frameRate = FrameRateSetting.Manual(15),
+            frameRates = listOf(10, 15, 30),
             autoFrameRates = listOf(10, 30),
-            exposure = ExposureSetting(true, ExposureChoice.Time(10)),
+            exposure = ExposureSetting(true, ExposureChoice.Periods(1)),
         )
-        assertEquals("25 fps needs an exposure time set. Recording at 30 fps.", frameRateNote(state(spec)))
+        assertEquals(Note("15 fps needs an exposure time set. Recording at 10 fps.", NoteLevel.WARNING), frameRateNote(state(spec)))
+    }
+
+    @Test
+    fun `the exposure times are named for the grid in use`() {
+        val choices = ExposureChoice.ALL
+        assertEquals(listOf("At start", "10 ms", "20 ms"), choices.map { exposureSegment(it, 50) })
+        assertEquals(listOf("At start", "8.3 ms", "16.7 ms"), choices.map { exposureSegment(it, 60) })
+        assertEquals("8.3 milliseconds", exposureLabel(ExposureChoice.Periods(1), 60, false))
+        assertEquals(listOf("50 Hz", "60 Hz"), GRIDS.map(::gridSegment))
+    }
+
+    @Test
+    fun `a manual 60 fps rules out two periods, with a note under the exposure`() {
+        val spec = Scenarios.StateSpec(frameRate = FrameRateSetting.Manual(60))
+        assertEquals(Note("20 ms needs 30 fps or less.", NoteLevel.INFO), exposureNote(state(spec)))
+        assertEquals(Note("16.7 ms needs 30 fps or less.", NoteLevel.INFO), exposureNote(state(spec.copy(mainsHz = 60))))
+        assertNull(frameRateNote(state(spec)))
+    }
+
+    @Test
+    fun `two periods rule out 60 fps, with a note under the frame rate`() {
+        val spec = Scenarios.StateSpec(frameRate = FrameRateSetting.Manual(30), exposure = ExposureSetting(false, ExposureChoice.Periods(2)))
+        assertEquals(Note("60 fps needs an exposure of 10 ms.", NoteLevel.INFO), frameRateNote(state(spec)))
+        assertEquals(Note("60 fps needs an exposure of 8.3 ms.", NoteLevel.INFO), frameRateNote(state(spec.copy(mainsHz = 60))))
+        assertNull(exposureNote(state(spec)))
+    }
+
+    @Test
+    fun `a conflict from a backup keeps the rate chosen and says what it records at`() {
+        val spec = Scenarios.StateSpec(frameRate = FrameRateSetting.Manual(60), exposure = ExposureSetting(false, ExposureChoice.Periods(2)))
+        assertEquals(Note("60 fps needs an exposure of 10 ms. Recording at 30 fps.", NoteLevel.WARNING), frameRateNote(state(spec)))
     }
 }

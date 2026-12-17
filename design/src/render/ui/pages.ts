@@ -14,6 +14,8 @@ import {
   exposureSegment,
   frameRateLabel,
   frameRateNote,
+  gridLabel,
+  gridSegment,
   issues,
   laptopDetail,
   rows,
@@ -23,14 +25,18 @@ import {
   type Has,
   type IconName,
   type Issue,
+  type Note,
   type Row,
 } from "../../core/content.ts";
 import { FRAME_RATES, unavailableChoice } from "../../core/frame-rate.ts";
 import { EXPOSURE_CHOICES, choiceInUse, unavailableExposure } from "../../core/exposure.ts";
+import { GRIDS } from "../../core/grid.ts";
 import {
   cameraCapabilities,
-  cameraRates,
+  exposureFits,
   frameRate,
+  grid,
+  possibleRates,
   toggleOn,
   type AppState,
   type PageId,
@@ -210,6 +216,7 @@ function settings(s: AppState, ctx: PageContext): HTMLElement {
     cameraGroup(s, toggle),
     h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
     h("div", { class: "setting-group" }, toggle("autoExposure"), ...exposure(s)),
+    h("div", { class: "setting-group" }, toggle("autoGrid"), ...grids(s)),
     toggle("losslessImages"),
     toggle("imu"),
     toggle("gps"),
@@ -364,11 +371,12 @@ function cameras(s: AppState): (HTMLElement | null)[] {
       );
     }),
   );
-  return [
-    group,
-    note ? h("p", { class: `setting-note setting-note-${note.level}` }, note.text) : null,
-  ];
+  return [group, noteLine(note)];
 }
+
+/** A note under a control, in the colour of its level. */
+const noteLine = (note: Note | null): HTMLElement | null =>
+  note ? h("p", { class: `setting-note setting-note-${note.level}` }, note.text) : null;
 
 /**
  * The frame rate control below the Automatic switch, and the note under it. The thumb sits on the
@@ -376,7 +384,7 @@ function cameras(s: AppState): (HTMLElement | null)[] {
  */
 function frameRates(s: AppState): (HTMLElement | null)[] {
   const auto = s.settings.frameRate === "auto";
-  const available = cameraRates(s);
+  const available = possibleRates(s);
   const used = frameRate(s);
   const chosen = unavailableChoice(s.settings.frameRate, available);
   const note = frameRateNote(s);
@@ -415,7 +423,7 @@ function frameRates(s: AppState): (HTMLElement | null)[] {
       );
     }),
   );
-  return [group, note ? h("p", { class: "setting-note setting-note-warning" }, note) : null];
+  return [group, noteLine(note)];
 }
 
 /**
@@ -427,6 +435,7 @@ function exposure(s: AppState): (HTMLElement | null)[] {
   const manual = cameraCapabilities(s).manualExposure;
   const used = choiceInUse(on, manual);
   const chosen = unavailableExposure(on, manual);
+  const mains = grid(s);
   const note = exposureNote(s);
   const group = h(
     "div",
@@ -441,7 +450,7 @@ function exposure(s: AppState): (HTMLElement | null)[] {
     },
     h("i", { class: "frame-rates-thumb", "aria-hidden": "true" }),
     ...EXPOSURE_CHOICES.map((c) => {
-      const can = c === "start" || manual;
+      const can = c === "start" || (manual && exposureFits(s, c));
       const classes = [
         "frame-rate",
         can ? "" : "option-unavailable",
@@ -455,14 +464,54 @@ function exposure(s: AppState): (HTMLElement | null)[] {
           class: classes.filter(Boolean).join(" "),
           role: "radio",
           "aria-checked": String(c === used),
-          "aria-label": exposureLabel(c, c === chosen),
+          "aria-label": exposureLabel(c, mains, c === chosen),
           disabled: on.auto || !can,
           "data-action": `exposure:${c}`,
           "data-key": `exposure-${c}`,
         },
-        exposureSegment(c),
+        exposureSegment(c, mains),
       );
     }),
   );
-  return [group, note ? h("p", { class: "setting-note setting-note-warning" }, note) : null];
+  return [group, noteLine(note)];
+}
+
+/**
+ * The power grid control below its Automatic switch: greyed out while automatic, then showing the
+ * grid guessed.
+ */
+function grids(s: AppState): HTMLElement[] {
+  const auto = s.settings.grid === "auto";
+  const used = grid(s);
+  return [
+    h(
+      "div",
+      {
+        class: "frame-rates",
+        style: `--count: ${GRIDS.length}`,
+        role: "radiogroup",
+        "aria-label": TEXT.gridGroup,
+        "aria-disabled": String(auto),
+        "data-segmented": "grid",
+        "data-thumb": String(GRIDS.indexOf(used)),
+      },
+      h("i", { class: "frame-rates-thumb", "aria-hidden": "true" }),
+      ...GRIDS.map((m) =>
+        h(
+          "button",
+          {
+            type: "button",
+            class: ["frame-rate", m === used ? "option-in-use" : ""].filter(Boolean).join(" "),
+            role: "radio",
+            "aria-checked": String(m === used),
+            "aria-label": gridLabel(m),
+            disabled: auto,
+            "data-action": `grid:${m}`,
+            "data-key": `grid-${m}`,
+          },
+          gridSegment(m),
+        ),
+      ),
+    ),
+  ];
 }

@@ -22,6 +22,7 @@ import {
 } from "../core/state.ts";
 import { viewZoom } from "../core/cameras.ts";
 import { isFrameRate } from "../core/frame-rate.ts";
+import { isMainsHz } from "../core/grid.ts";
 import type { TapTarget } from "../scenarios/index.ts";
 import { T } from "../tokens/index.ts";
 import type { Clock } from "./clock.ts";
@@ -290,6 +291,11 @@ export class App {
       case "exposure": {
         const choice = parseExposureChoice(arg);
         if (choice !== null) this.dispatch({ type: "pickExposure", choice });
+        break;
+      }
+      case "grid": {
+        const mains = Number(arg);
+        if (isMainsHz(mains)) this.dispatch({ type: "pickGrid", mains });
         break;
       }
       case "select":

@@ -38,6 +38,8 @@ class Scenarios(text: String) {
         val noRecordings: Boolean = false,
         val frameRate: FrameRateSetting = FrameRateSetting.Auto,
         val exposure: ExposureSetting = ExposureSetting(),
+        /** Automatic (the grid guessed, [mainsHz]) or a grid set. */
+        val grid: GridSetting = GridSetting.Auto,
         /** The device's cameras: a set of `fixtures.cameraSets`; null for the profile's, else the fixture's. */
         val cameraSet: String? = null,
         val cameraChoice: CameraSetting = CameraSetting.Auto,
@@ -45,7 +47,7 @@ class Scenarios(text: String) {
         val frameRates: List<Int>? = null,
         /** The rates the camera in use can do with the phone's auto-exposure; null for [frameRates]. */
         val autoFrameRates: List<Int>? = null,
-        /** Null for the fixture's. */
+        /** The grid guessed from the country; null for the fixture's. */
         val mainsHz: Int? = null,
         /**
          * A device from `fixtures.profiles`: what its camera and IMU can do. (Scenarios of the web
@@ -160,7 +162,8 @@ class Scenarios(text: String) {
         val frameRates = (if (phoneExposes(spec.exposure, manual)) used?.autoFrameRates else null) ?: used?.frameRates.orEmpty()
         val mainsHz = spec.mainsHz ?: fixture.mainsHz
         // The fixture's data rate is for its own frame rate; the camera records at the rate in use.
-        val fps = rateInUse(spec.frameRate, frameRates, mainsHz) ?: fixture.camera.fps
+        val held = heldExposureMs(spec.exposure, manual, gridInUse(spec.grid, mainsHz))
+        val fps = rateInUse(spec.frameRate, ratesFitting(frameRates, held)) ?: fixture.camera.fps
         val m = fixture.copy(
             cameras = cameras,
             camera = fixture.camera.copy(fps = fps),
@@ -190,7 +193,7 @@ class Scenarios(text: String) {
         }
         return AppState(
             permissions = Permissions(spec.camera, spec.motion, spec.location, spec.localNetwork),
-            settings = Settings(spec.imu, spec.gps, spec.magnetometer, spec.barometer, spec.frameRate, spec.cameraChoice, spec.exposure, spec.losslessImages),
+            settings = Settings(spec.imu, spec.gps, spec.magnetometer, spec.barometer, spec.frameRate, spec.cameraChoice, spec.exposure, spec.grid, spec.losslessImages),
             measurements = m,
             recordings = recordings,
             recording = spec.recordingFor?.let {
@@ -253,7 +256,7 @@ class Scenarios(text: String) {
                 if (it.content == "auto") FrameRateSetting.Auto else FrameRateSetting.Manual(it.int)
             } ?: FrameRateSetting.Auto,
             exposure = s["exposure"]?.jsonObject?.let {
-                val choice = it["choice"]?.jsonPrimitive?.content ?: "10"
+                val choice = it["choice"]?.jsonPrimitive?.content ?: "1"
                 ExposureSetting(
                     it["auto"]?.jsonPrimitive?.boolean ?: false,
                     ExposureChoice.parse(choice) ?: error("scenarios.json: no exposure $choice"),
@@ -263,7 +266,10 @@ class Scenarios(text: String) {
             cameraChoice = s["cameraChoice"]?.jsonObject?.let { CameraSetting.Chosen(it.str("id"), it.str("name")) } ?: CameraSetting.Auto,
             frameRates = s["frameRates"]?.let { s.rates("frameRates") },
             autoFrameRates = s["autoFrameRates"]?.let { s.rates("autoFrameRates") },
-            mainsHz = s["mainsHz"]?.jsonPrimitive?.int,
+            grid = s["grid"]?.jsonPrimitive?.let {
+                if (it.content == "auto") GridSetting.Auto else GridSetting.Set(it.int)
+            } ?: GridSetting.Auto,
+            mainsHz = s["mainsHz"]?.jsonPrimitive?.int?.also { require(it in GRIDS) { "scenarios.json: no power grid $it" } },
             profile = s["profile"]?.jsonPrimitive?.content?.also { require(it in profiles) { "scenarios.json: no profile $it" } },
             laptops = s["laptops"]?.jsonArray.orEmpty().map { l ->
                 val lo = l.jsonObject
