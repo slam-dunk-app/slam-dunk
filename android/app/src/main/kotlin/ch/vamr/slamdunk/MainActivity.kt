@@ -2,11 +2,13 @@ package ch.vamr.slamdunk
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
@@ -59,6 +61,8 @@ class MainActivity : ComponentActivity() {
         afterLocalNetwork = null
     }
 
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
@@ -85,7 +89,7 @@ class MainActivity : ComponentActivity() {
             share = { id -> controller?.share(id) { startActivity(it) } },
             delete = { id -> controller?.delete(id) ?: scenario?.dispatch(ch.vamr.core.Event.DeleteRecording(id)) },
             showFolder = { id -> controller?.storage?.showFolder(id) },
-            pair = { controller?.pair(::askLocalNetwork) ?: scenario?.dispatch(ch.vamr.core.Event.Pair) },
+            pair = { pair() },
             allowLocalNetwork = { controller?.allowLocalNetwork(::askLocalNetwork) ?: scenario?.allowLocalNetwork() },
             removeLaptop = { id -> (controller?.let { it::dispatch } ?: scenario?.let { it::dispatch })?.invoke(ch.vamr.core.Event.RemoveLaptop(id)) },
             now = { System.nanoTime() / 1e6 },
@@ -207,6 +211,37 @@ class MainActivity : ComponentActivity() {
             openAppSettings()
             then()
         }
+    }
+
+    /**
+     * Pair on the pairing card; then, once, the notification question (behaviour.md, "Sending"):
+     * laptops are why the app shows one. After the network dialog where that comes first.
+     */
+    private fun pair() {
+        val c = controller ?: return run { scenario?.dispatch(ch.vamr.core.Event.Pair) }
+        var networkAsked = false
+        c.pair { then ->
+            networkAsked = true
+            askLocalNetwork {
+                then()
+                askNotificationsOnce()
+            }
+        }
+        if (!networkAsked) askNotificationsOnce()
+    }
+
+    /**
+     * The notification permission (Android 13 and later), asked once: refused, sending still works
+     * in the background, only without its progress notification.
+     */
+    private fun askNotificationsOnce() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        if (prefs.getInt("asked:$permission", 0) > 0) return
+        asked(permission)
+        notificationPermission.launch(permission)
     }
 
     /** The system shows its dialog at most twice; after that only the app's settings can grant. */
