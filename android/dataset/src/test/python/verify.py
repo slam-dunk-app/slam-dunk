@@ -43,15 +43,24 @@ with open(path / "bag" / "bag.mcap", "rb") as f:
 from rosbags.rosbag2 import Reader
 from vamr_dataset.writer import TYPESTORE
 
+from vamr_dataset.jpeg import decode_jpeg
+
 with Reader(path / "bag") as bag:
-    conns = [c for c in bag.connections if c.topic == "/camera/image_raw"]
+    conns = [c for c in bag.connections if c.topic in ("/camera/image_raw", "/camera/image_raw/compressed")]
     for conn, t, raw in bag.messages(connections=conns):
         img = TYPESTORE.deserialize_cdr(raw, conn.msgtype)
-        out["first_image"] = {
-            "stamp": img.header.stamp.sec * 10**9 + img.header.stamp.nanosec,
-            "width": img.width, "height": img.height, "step": img.step,
-            "encoding": img.encoding, "sum": int(img.data.astype("uint64").sum()),
-        }
+        stamp = img.header.stamp.sec * 10**9 + img.header.stamp.nanosec
+        if conn.topic == "/camera/image_raw":
+            out["first_image"] = {
+                "stamp": stamp, "width": img.width, "height": img.height, "step": img.step,
+                "encoding": img.encoding, "sum": int(img.data.astype("uint64").sum()),
+            }
+        else:
+            gray = decode_jpeg(bytes(img.data))
+            out["first_image"] = {
+                "stamp": stamp, "width": gray.shape[1], "height": gray.shape[0],
+                "format": img.format, "sum": int(gray.astype("uint64").sum()),
+            }
         break
 
 print(json.dumps(out))

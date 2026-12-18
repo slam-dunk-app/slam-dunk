@@ -1,5 +1,5 @@
 # Builds and publishes the multi-arch backend image (linux/amd64 + linux/arm64)
-# to GitHub Container Registry (ghcr.io/<owner>/slam_smartphone) using native
+# to GitHub Container Registry (ghcr.io/<owner>/slam-dunk) using native
 # runners for both architectures so local setup only needs a fast `docker pull`.
 # Pull requests publish a `:pr-<number>` preview tag without touching `:latest`.
 name: Backend image

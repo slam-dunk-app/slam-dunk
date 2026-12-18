@@ -2,18 +2,50 @@
 
 from __future__ import annotations
 
+import array
+import queue
 import sys
+import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rosbag2_py import ConverterOptions, SequentialReader, StorageFilter, StorageOptions
+from rclpy.serialization import deserialize_message, serialize_message
 from rosidl_runtime_py.utilities import get_message
+from sensor_msgs.msg import CompressedImage, Image
 from std_msgs.msg import String
 
+from vamr_player.images import jpeg_to_mono8
 from vamr_player.validation import DatasetInfo, load_and_validate_dataset
+
+IMAGE_TOPIC = "/camera/image_raw"
+# A dataset's images are on one of these (docs/dataset-format.md, "Images"). JPEG images are
+# decoded and published on IMAGE_TOPIC, so backends get sensor_msgs/Image either way.
+COMPRESSED_IMAGE_TOPIC = "/camera/image_raw/compressed"
+# Messages read (and images decoded) ahead of playback: about half a second at 400 Hz IMU.
+READ_AHEAD = 256
+
+
+def decode_image(serialized: bytes) -> Image:
+    """A dataset's JPEG image (a serialized CompressedImage) as a mono8 Image: its luma."""
+    compressed = deserialize_message(serialized, CompressedImage)
+    try:
+        gray = jpeg_to_mono8(bytes(compressed.data))
+    except ValueError as e:
+        raise RuntimeError(str(e)) from e
+    msg = Image()
+    msg.header = compressed.header
+    msg.height, msg.width = gray.shape
+    msg.encoding = "mono8"
+    msg.is_bigendian = 0
+    msg.step = msg.width
+    # An array, not bytes: the setter would check bytes value by value.
+    msg.data = array.array("B", gray.tobytes())
+    return msg
 
 
 class VamrPlayerNode(Node):
@@ -28,7 +60,7 @@ class VamrPlayerNode(Node):
         self.declare_parameter("wait_for_subscriber", True)
         # Playback starts once something subscribes to each of these topics (those
         # the bag has), i.e. once the backend is ready to receive them.
-        self.declare_parameter("wait_for_topics", ["/camera/image_raw", "/imu/data_raw"])
+        self.declare_parameter("wait_for_topics", [IMAGE_TOPIC, "/imu/data_raw"])
         self.declare_parameter("wait_timeout_s", 60.0)
         # If the backend hasn't subscribed by then, it most likely failed to start.
         # Playing anyway would only produce an empty run, so give up instead,
@@ -108,7 +140,7 @@ class VamrPlayerNode(Node):
         primed = False
         while rclpy.ok() and time.monotonic() < deadline:
             if self.info_pub.get_subscription_count() > 0:
-                image_pub = publishers.get("/camera/image_raw")
+                image_pub = publishers.get(IMAGE_TOPIC)
                 if not primed and image_pub is not None and image_pub.get_subscription_count() > 0:
                     self._publish_first_image(image_pub)
                     primed = True
@@ -130,10 +162,10 @@ class VamrPlayerNode(Node):
 
     def _publish_first_image(self, image_pub: Any) -> None:
         reader = self._open_reader()
-        reader.set_filter(StorageFilter(topics=["/camera/image_raw"]))
+        reader.set_filter(StorageFilter(topics=[IMAGE_TOPIC, COMPRESSED_IMAGE_TOPIC]))
         if reader.has_next():
-            _, data, _ = reader.read_next()
-            image_pub.publish(bytes(data))
+            topic, data, _ = reader.read_next()
+            image_pub.publish(decode_image(data) if topic == COMPRESSED_IMAGE_TOPIC else bytes(data))
             self.get_logger().info("Published the first image ahead of playback.")
 
     def _open_reader(self) -> SequentialReader:
@@ -146,6 +178,12 @@ class VamrPlayerNode(Node):
 
     def _create_publishers(self, reader: SequentialReader) -> dict[str, Any]:
         topic_types = {meta.name: meta.type for meta in reader.get_all_topics_and_types()}
+        if IMAGE_TOPIC in topic_types and COMPRESSED_IMAGE_TOPIC in topic_types:
+            # Both would go out on IMAGE_TOPIC, interleaved.
+            raise RuntimeError(
+                f"The bag has both {IMAGE_TOPIC} and {COMPRESSED_IMAGE_TOPIC}; "
+                "a recording stores its images one way."
+            )
         publishers: dict[str, Any] = {}
         sensor_qos = QoSProfile(
             reliability=ReliabilityPolicy.RELIABLE,
@@ -153,6 +191,9 @@ class VamrPlayerNode(Node):
             depth=200,
         )
         for topic_name, type_name in topic_types.items():
+            if topic_name == COMPRESSED_IMAGE_TOPIC:
+                # Published decoded, on IMAGE_TOPIC (see play).
+                topic_name, type_name = IMAGE_TOPIC, "sensor_msgs/msg/Image"
             try:
                 msg_cls = get_message(type_name)
                 publishers[topic_name] = self.create_publisher(msg_cls, topic_name, sensor_qos)
@@ -162,13 +203,55 @@ class VamrPlayerNode(Node):
                 )
         return publishers
 
+    def _read_ahead(self, reader: SequentialReader) -> Iterator[tuple[str, bytes, int]]:
+        """The bag's messages in order, serialized, with JPEG images decoded to Images on
+        IMAGE_TOPIC. Read and decoded in a thread ahead of playback, so that decoding never
+        delays a message (OpenCV decodes without holding the GIL): a late image, and the IMU
+        samples after it, would change what the backend computes from run to run."""
+        ahead: queue.Queue = queue.Queue(maxsize=READ_AHEAD)
+        stop = threading.Event()
+
+        def put(item: Any) -> None:
+            while not stop.is_set():
+                try:
+                    ahead.put(item, timeout=0.1)
+                    return
+                except queue.Full:
+                    continue
+
+        def read() -> None:
+            try:
+                while not stop.is_set() and reader.has_next():
+                    topic, data, t_ns = reader.read_next()
+                    if topic == COMPRESSED_IMAGE_TOPIC:
+                        put((IMAGE_TOPIC, serialize_message(decode_image(data)), t_ns))
+                    else:
+                        put((topic, bytes(data), t_ns))
+                put(None)
+            except Exception as e:  # handed to playback, which stops with it
+                put(e)
+
+        thread = threading.Thread(target=read, name="read-ahead", daemon=True)
+        thread.start()
+        try:
+            while True:
+                item = ahead.get()
+                if item is None:
+                    return
+                if isinstance(item, Exception):
+                    raise RuntimeError(f"Can't read the recording: {item}") from item
+                yield item
+        finally:
+            stop.set()
+            thread.join(timeout=1.0)
+
     def play(self) -> None:
         """Replay all bag messages in timestamp order."""
         reader = self._open_reader()
         publishers = self._create_publishers(reader)
         # A recording without camera images, or one whose recording.yaml describes
         # an IMU that the bag doesn't have, can't be processed as described.
-        missing = [t for t in ["/camera/image_raw"] if t not in publishers]
+        missing = [t for t in [IMAGE_TOPIC] if t not in publishers]
         if "imu" in self.info.recording and "/imu/data_raw" not in publishers:
             missing.append("/imu/data_raw")
         if missing:
@@ -188,8 +271,9 @@ class VamrPlayerNode(Node):
             self.get_logger().info(
                 f"Starting MCAP playback (rate={self.rate}x) from {self.info.bag_dir}"
             )
-            while rclpy.ok() and reader.has_next():
-                topic, serialized_data, t_ns = reader.read_next()
+            for topic, msg, t_ns in self._read_ahead(reader):
+                if not rclpy.ok():
+                    break
                 pub = publishers.get(topic)
                 if pub is None:
                     continue
@@ -203,7 +287,7 @@ class VamrPlayerNode(Node):
                     if sleep_s > 0.0005:
                         time.sleep(sleep_s)
 
-                pub.publish(bytes(serialized_data))
+                pub.publish(msg)
                 count += 1
                 rclpy.spin_once(self, timeout_sec=0.0)
 

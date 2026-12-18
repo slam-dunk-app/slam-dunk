@@ -1,7 +1,8 @@
 # Design system of the recording app
 
-The recording app runs on Android, iOS and the web. All three look and behave
-the same, and this directory is where that sameness is defined. It holds the
+The recording app runs on Android; iOS and web versions are designed but not
+built yet. All of them are to look and behave the same, and this directory is
+where that sameness is defined. It holds the
 design as data and text, and a working mock built from them.
 
 Open the mock to see it: `npm run dev` (see [Working on it](#working-on-it)).
@@ -34,7 +35,8 @@ generated is committed anywhere, so nothing can drift:
 | iOS      | A SwiftPM build-tool plugin writes `Tokens.swift` at build time.                  | The asset catalog takes the SVGs.                                                |
 | Web      | Imports `tokens.json` directly ([`src/tokens/index.ts`](src/tokens/index.ts)).    | Imports the SVGs directly.                                                       |
 
-For this to work the apps live in this repository, next to `design/`.
+For this to work the apps live in this repository, next to `design/`. Only
+the Android row is built so far.
 
 The one exception is the [app icon](app-icon): `npm run app-icon` renders it
 from its settings, and the result is committed, here and in the Android app's
@@ -148,10 +150,12 @@ scenarios:
 - **Videos** set up a state and run timed actions for `duration` ms.
 
 A state names only what differs from the defaults (camera, motion and location
-allowed; IMU and GPS on, the IMU on the camera's clock; a phone with an
-ultra-wide, a main and a front camera; automatic camera and frame rate, the
-ultra-wide able to do every rate, a 50 Hz grid; not recording; no page open;
-the sample recordings; the native app on a phone that can do everything).
+allowed, network access granted; IMU, GPS, magnetometer and barometer on, the
+IMU on the camera's clock; JPEG images; a phone with an ultra-wide, a main and
+a front camera; automatic camera, frame rate and power grid, the ultra-wide
+able to do every rate, a 50 Hz grid guessed; exposure fixed at one flicker
+period; not recording; no page open; the sample recordings; no paired
+laptops; the native app on a phone that can do everything).
 `profile` picks a device from `fixtures.profiles`: its cameras, what they
 and its IMU can do (a lens that stays stabilised, Chrome or Firefox on a phone, a laptop's
 webcam). `web` makes it the web version: `firstStart` shows the first-time
@@ -163,7 +167,7 @@ haven't been downloaded yet.
 The Android app plays a scenario's `profile` but not `web`: it has no web
 version, so web scenarios play as the app on that device.
 Actions tap controls by name (`recordings`, `close`, `toggle:gps`,
-`camera:0`, `fps:25`, `select:1`, …), go `back`, change `permissions`, change
+`camera:0`, `fps:15`, `exposure:2`, `grid:60`, `select:1`, …), go `back`, change `permissions`, change
 the rates the camera in use can do (`frameRates`), swap the device's cameras
 for a set of `cameraSets` (`cameras`), or fill the storage (`storageFull`). [`src/scenarios/index.ts`](src/scenarios/index.ts) has the
 full list.

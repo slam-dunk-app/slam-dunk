@@ -5,8 +5,8 @@ import kotlin.math.sin
 
 /**
  * A synthetic recording: IMU at 400 Hz, images at 30 Hz (with padded rows, like camera buffers),
- * GPS once a second. Samples arrive the way they do on a phone: each source in order, but the
- * sources interleaved with delays.
+ * GPS once a second, magnetometer at 50 Hz (with bias), barometer at 25 Hz. Samples arrive the
+ * way they do on a phone: each source in order, but the sources interleaved with delays.
  */
 class Synthetic(
     val startNs: Long = 5_000_000_000L,
@@ -16,6 +16,7 @@ class Synthetic(
     val rowStride: Int = 80,
     val withImu: Boolean = true,
     val withGps: Boolean = true,
+    val withMagBaro: Boolean = true,
     val gpsLatencyNs: Long = 200_000_000L,
 ) {
     val imu: List<ImuSample> = if (!withImu) emptyList() else (0 until (durationS * 400).toInt() + 40).map { i ->
@@ -32,7 +33,7 @@ class Synthetic(
         for (y in 0 until height) for (x in 0 until width) data[y * rowStride + x] = pixel(i, x, y).toByte()
         // Padding the writer must skip.
         for (y in 0 until height) for (x in width until rowStride) data[y * rowStride + x] = 0x7f
-        return FrameSample(t, data, 0, rowStride, width, height, 0.008, 0.012, 100f, 0f)
+        return FrameSample(t, data, 0, rowStride, width, height, 0.008, 0.012, 100f, 0f, 1.25f)
     }
 
     fun pixel(i: Int, x: Int, y: Int) = (x + 2 * y + i) and 0xff
@@ -47,18 +48,27 @@ class Synthetic(
         GpsSample(startNs + i * 1_000_000_000L, 47.3769 + i * 1e-5, 8.5417, 408.0, 0, 1, doubleArrayOf(4.0, 0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 16.0), 2)
     }
 
-    /** In arrival order: IMU about 5 ms late, images 40 ms, GPS [gpsLatencyNs]. */
+    val mag: List<MagSample> = if (!withMagBaro) emptyList() else (0 until (durationS * 50).toInt()).map { i ->
+        MagSample(startNs + i * 20_000_000L, 20e-6 + 1e-7 * sin(i / 10.0), 0.0, -43e-6, doubleArrayOf(5e-6, -3e-6, 1e-6))
+    }
+
+    val pressure: List<PressureSample> = if (!withMagBaro) emptyList() else (0 until (durationS * 25).toInt()).map { i ->
+        PressureSample(startNs + i * 40_000_000L, 96_500.0 + i * 0.1)
+    }
+
+    /** In arrival order: IMU about 5 ms late, images 40 ms, GPS [gpsLatencyNs], others 20 ms. */
     fun arrivals(): List<Sample> {
         fun arrival(s: Sample) = s.timeNs + when (s) {
             is ImuSample -> 5_000_000L
             is FrameSample -> 40_000_000L
             is GpsSample -> gpsLatencyNs
+            is MagSample, is PressureSample -> 20_000_000L
         }
-        return (imu + frames + gps).sortedBy(::arrival)
+        return (imu + frames + gps + mag + pressure).sortedBy(::arrival)
     }
 
     val info = RecordingInfo(
-        device = RecordingInfo.Device("Synthetic", "jvm", "vamr-recorder test"),
+        device = RecordingInfo.Device("Synthetic", "jvm", "slam-dunk test"),
         camera = RecordingInfo.Camera(
             id = "back ultra-wide (3)",
             facing = RecordingInfo.Facing.BACK,
@@ -76,6 +86,8 @@ class Synthetic(
             ),
         ),
         imu = if (withImu) RecordingInfo.Imu(400.0, false) else null,
+        magnetometer = if (withMagBaro) RecordingInfo.Magnetometer(50.0, false) else null,
+        barometer = if (withMagBaro) RecordingInfo.Barometer(25.0) else null,
         extra = mapOf("app" to mapOf("frames_dropped" to 0, "note" to "synthetic: test"), "flag" to true),
     )
 }

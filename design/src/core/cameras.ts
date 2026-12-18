@@ -21,6 +21,11 @@ export interface CameraCapabilities {
   readonly focusM: number | null;
   /** "unknown" where the platform can't say, as in browsers. */
   readonly stabilisation: "off" | "on" | "unknown";
+  /**
+   * The camera's own distortion correction: off as the app asks, always on, or "unknown" where
+   * the platform can't say, as in browsers.
+   */
+  readonly distortionCorrection: "off" | "on" | "unknown";
   /** What a frame's timestamp marks: the start of its exposure, or when it arrived. */
   readonly frameTiming: "exposure" | "arrival";
   /** The rolling shutter's readout time in ms, null if the camera doesn't report it. */
@@ -41,6 +46,11 @@ export interface Camera {
   readonly main: boolean;
   /** The rates of FRAME_RATES it can do (behaviour.md, "Frame rate"). */
   readonly frameRates: readonly FrameRate[];
+  /**
+   * The rates it can do while the phone's own auto-exposure runs it (behaviour.md, "Exposure");
+   * where left out, as `frameRates`.
+   */
+  readonly autoFrameRates?: readonly FrameRate[];
   /** Where it differs from what the device's cameras can do in general. */
   readonly capabilities?: Partial<CameraCapabilities>;
 }

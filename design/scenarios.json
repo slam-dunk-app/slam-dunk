@@ -15,14 +15,14 @@
           "facing": "back",
           "fovDeg": 108,
           "main": false,
-          "frameRates": [10, 25, 30, 50, 60]
+          "frameRates": [10, 15, 30, 60]
         },
         {
           "id": "0",
           "facing": "back",
           "fovDeg": 72,
           "main": true,
-          "frameRates": [10, 25, 30, 50, 60],
+          "frameRates": [10, 15, 30, 60],
           "capabilities": {
             "focusM": 1.5
           }
@@ -32,7 +32,7 @@
           "facing": "front",
           "fovDeg": 74,
           "main": true,
-          "frameRates": [10, 25, 30],
+          "frameRates": [10, 15, 30],
           "capabilities": {
             "focus": "fixed",
             "readoutMs": 18.2
@@ -46,6 +46,7 @@
         "focus": "locked",
         "focusM": null,
         "stabilisation": "off",
+        "distortionCorrection": "off",
         "frameTiming": "exposure",
         "readoutMs": 12.4,
         "own": {
@@ -68,6 +69,8 @@
         "sampleTiming": "sample"
       },
       "gps": { "accuracyM": 4, "intervalS": 1 },
+      "magnetometer": { "rateHz": 100 },
+      "barometer": { "rateHz": 25 },
       "freeBytes": 23000000000,
       "storageKept": true,
       "dataRate": 14000000,
@@ -77,13 +80,19 @@
       "stabilised-lens": {
         "camera": { "stabilisation": "on" }
       },
+      "distortion-corrected": {
+        "camera": { "distortionCorrection": "on" }
+      },
       "chrome-android": {
         "cameraSet": "web-phone",
         "camera": {
           "stabilisation": "unknown",
+          "distortionCorrection": "unknown",
           "readoutMs": null
         },
-        "imu": { "rateHz": 60, "raw": false, "rounded": true }
+        "imu": { "rateHz": 60, "raw": false, "rounded": true },
+        "magnetometer": null,
+        "barometer": null
       },
       "firefox-android": {
         "cameraSet": "web-phone",
@@ -91,10 +100,13 @@
           "manualExposure": false,
           "focus": "unknown",
           "stabilisation": "unknown",
+          "distortionCorrection": "unknown",
           "frameTiming": "arrival",
           "readoutMs": null
         },
         "imu": { "rateHz": 10, "raw": false, "sampleTiming": "arrival" },
+        "magnetometer": null,
+        "barometer": null,
         "storageKept": false
       },
       "laptop": {
@@ -103,12 +115,18 @@
           "manualExposure": false,
           "focus": "unknown",
           "stabilisation": "unknown",
+          "distortionCorrection": "unknown",
           "frameTiming": "arrival",
           "readoutMs": null
         },
         "imu": { "available": false, "rateHz": 0, "onCameraClock": false },
         "gps": { "accuracyM": 40, "intervalS": 1 },
+        "magnetometer": null,
+        "barometer": null,
         "freeBytes": 120000000000
+      },
+      "no-barometer": {
+        "barometer": null
       }
     },
     "cameraSets": {
@@ -118,14 +136,14 @@
           "facing": "back",
           "fovDeg": 112,
           "main": false,
-          "frameRates": [10, 25, 30, 50, 60]
+          "frameRates": [10, 15, 30, 60]
         },
         {
           "id": "0",
           "facing": "back",
           "fovDeg": 72,
           "main": true,
-          "frameRates": [10, 25, 30, 50, 60],
+          "frameRates": [10, 15, 30, 60],
           "capabilities": {
             "focusM": 1.5
           }
@@ -135,7 +153,7 @@
           "facing": "back",
           "fovDeg": 27.2,
           "main": false,
-          "frameRates": [10, 25, 30, 50, 60],
+          "frameRates": [10, 15, 30, 60],
           "capabilities": {
             "stabilisation": "on",
             "focusM": 3.2
@@ -146,7 +164,7 @@
           "facing": "back",
           "fovDeg": 16.5,
           "main": false,
-          "frameRates": [10, 25, 30],
+          "frameRates": [10, 15, 30],
           "capabilities": {
             "stabilisation": "on",
             "focusM": 3.2
@@ -157,7 +175,7 @@
           "facing": "front",
           "fovDeg": 72,
           "main": true,
-          "frameRates": [10, 25, 30],
+          "frameRates": [10, 15, 30],
           "capabilities": {
             "focus": "fixed",
             "readoutMs": 18.2
@@ -168,7 +186,7 @@
           "facing": "front",
           "fovDeg": 96,
           "main": false,
-          "frameRates": [10, 25, 30],
+          "frameRates": [10, 15, 30],
           "capabilities": {
             "focus": "fixed",
             "readoutMs": 18.2
@@ -181,7 +199,7 @@
           "facing": "back",
           "fovDeg": 70,
           "main": true,
-          "frameRates": [10, 25, 30],
+          "frameRates": [10, 15, 30],
           "capabilities": {
             "focusM": 1.5
           }
@@ -191,7 +209,7 @@
           "facing": "front",
           "fovDeg": 72,
           "main": true,
-          "frameRates": [10, 25, 30],
+          "frameRates": [10, 15, 30],
           "capabilities": {
             "focus": "fixed",
             "readoutMs": 18.2
@@ -204,14 +222,14 @@
           "facing": "back",
           "fovDeg": null,
           "main": true,
-          "frameRates": [10, 25, 30]
+          "frameRates": [10, 15, 30]
         },
         {
           "id": "front",
           "facing": "front",
           "fovDeg": null,
           "main": true,
-          "frameRates": [10, 25, 30]
+          "frameRates": [10, 15, 30]
         }
       ],
       "webcam": [
@@ -220,7 +238,7 @@
           "facing": "front",
           "fovDeg": null,
           "main": true,
-          "frameRates": [10, 25, 30]
+          "frameRates": [10, 15, 30]
         }
       ]
     },
@@ -320,6 +338,57 @@
       "at": 1500
     },
     {
+      "name": "pair-card",
+      "description": "The feed shows a laptop's pairing code: the card offers to pair.",
+      "state": {},
+      "actions": [{ "at": 500, "event": "code", "laptop": "charge" }]
+    },
+    {
+      "name": "waiting-card",
+      "description": "Pair tapped: waiting for the laptop to reach the phone.",
+      "state": {},
+      "actions": [
+        { "at": 200, "event": "code", "laptop": "charge" },
+        { "at": 800, "event": "tap", "target": "pair" }
+      ]
+    },
+    {
+      "name": "hotspot-card",
+      "description": "Pair tapped, but the laptop never reached the phone: connect it to the hotspot.",
+      "state": {},
+      "actions": [
+        { "at": 200, "event": "code", "laptop": "charge" },
+        { "at": 800, "event": "tap", "target": "pair" }
+      ],
+      "at": 11500
+    },
+    {
+      "name": "paired-card",
+      "description": "The laptop reached the phone: paired, with the check badge.",
+      "state": {},
+      "actions": [
+        { "at": 200, "event": "code", "laptop": "charge" },
+        { "at": 800, "event": "tap", "target": "pair" },
+        { "at": 2000, "event": "connect", "laptop": "charge" }
+      ],
+      "at": 2600
+    },
+    {
+      "name": "local-network-card",
+      "description": "Pair tapped, network access refused in the system's dialog: the card asks for it, nothing is paired yet.",
+      "state": { "localNetwork": "denied" },
+      "actions": [
+        { "at": 200, "event": "code", "laptop": "charge" },
+        { "at": 800, "event": "tap", "target": "pair" }
+      ]
+    },
+    {
+      "name": "local-network-settings-card",
+      "description": "A laptop's code in view, but only the app's settings can allow network access: the card says so at once, with Open settings.",
+      "state": { "localNetwork": "blocked" },
+      "actions": [{ "at": 500, "event": "code", "laptop": "charge" }]
+    },
+    {
       "name": "storage-full",
       "description": "Storage ran out during a recording: it stops cleanly and says so.",
       "state": { "recordingFor": 42 },
@@ -359,7 +428,7 @@
     {
       "name": "status-frame-rate",
       "description": "Status page when the manual 60 fps can't be used: pinned, the camera row still healthy.",
-      "state": { "page": "status", "frameRate": 60, "frameRates": [10, 25, 30, 50] }
+      "state": { "page": "status", "frameRate": 60, "frameRates": [10, 15, 30] }
     },
     {
       "name": "status-camera-unavailable",
@@ -381,6 +450,11 @@
       "name": "status-stabilised-lens",
       "description": "A lens whose stabilisation can't be turned off: a cross under the camera, no warning.",
       "state": { "page": "status", "profile": "stabilised-lens" }
+    },
+    {
+      "name": "status-distortion-corrected",
+      "description": "A camera whose distortion correction can't be turned off: a cross under the camera, no warning.",
+      "state": { "page": "status", "profile": "distortion-corrected" }
     },
     {
       "name": "web-intro",
@@ -436,18 +510,43 @@
     { "name": "settings", "description": "Settings page.", "state": { "page": "settings" } },
     {
       "name": "settings-manual",
-      "description": "Settings page with Automatic off and 25 fps chosen.",
-      "state": { "page": "settings", "frameRate": 25 }
+      "description": "Settings page with Automatic off and 15 fps chosen.",
+      "state": { "page": "settings", "frameRate": 15 }
     },
     {
       "name": "settings-unavailable",
-      "description": "A manual 60 fps this camera can't do: outlined, and it records at 50 fps.",
-      "state": { "page": "settings", "frameRate": 60, "frameRates": [10, 25, 30, 50] }
+      "description": "A manual 60 fps this camera can't do: outlined, and it records at 30 fps.",
+      "state": { "page": "settings", "frameRate": 60, "frameRates": [10, 15, 30] }
     },
     {
       "name": "settings-auto-fallback",
-      "description": "Automatic on a camera that can only do 30 (and 10 by dropping frames): it picks 30.",
+      "description": "Automatic on a camera that can only do 30 (and 10 by keeping every third frame): it picks 30.",
       "state": { "page": "settings", "frameRates": [10, 30] }
+    },
+    {
+      "name": "settings-grid-60",
+      "description": "A 60 Hz grid guessed: the grid control shows it, greyed out, and the exposure times are 8.3 and 16.7 ms.",
+      "state": { "page": "settings", "mainsHz": 60 }
+    },
+    {
+      "name": "settings-grid-set",
+      "description": "Automatic power grid off and 60 Hz set on a 50 Hz guess.",
+      "state": { "page": "settings", "grid": 60 }
+    },
+    {
+      "name": "settings-60-fps",
+      "description": "A manual 60 fps: two periods (20 ms) don't fit its frames, so that segment is dimmed, with a note.",
+      "state": { "page": "settings", "frameRate": 60 }
+    },
+    {
+      "name": "settings-two-periods",
+      "description": "20 ms with a manual 30 fps: 60 fps is dimmed, with a note; Automatic would pick 30 too.",
+      "state": { "page": "settings", "frameRate": 30, "exposure": { "auto": false, "choice": 2 } }
+    },
+    {
+      "name": "settings-rate-exposure-conflict",
+      "description": "A backup with 60 fps and 20 ms: the exposure is used, 60 fps is kept outlined, and it records at 30 fps.",
+      "state": { "page": "settings", "frameRate": 60, "exposure": { "auto": false, "choice": 2 } }
     },
     {
       "name": "settings-camera-manual",
@@ -462,7 +561,7 @@
     },
     {
       "name": "settings-camera-front",
-      "description": "The front camera chosen: Automatic frame rate falls back to 25 fps.",
+      "description": "The front camera chosen: Automatic frame rate picks its fastest, 30 fps.",
       "state": {
         "page": "settings",
         "cameraChoice": {
@@ -528,6 +627,33 @@
       "description": "Calibration page, before: what to do, the board to print, Start.",
       "state": { "page": "calibration" }
     },
+    {
+      "name": "settings-no-barometer",
+      "description": "Settings on a phone without a barometer: its switch isn't shown. The magnetometer is off.",
+      "state": { "page": "settings", "magnetometer": false, "profile": "no-barometer" }
+    },
+    {
+      "name": "settings-laptops",
+      "description": "Settings scrolled to the laptops: one connected, one seen today, one earlier.",
+      "state": {
+        "page": "settings",
+        "laptops": [
+          { "name": "charge", "connected": true, "lastSeenMinutesAgo": 0 },
+          { "name": "lab-pc", "lastSeenMinutesAgo": 95 },
+          { "name": "Sébastien's MacBook", "lastSeenMinutesAgo": 4320 }
+        ]
+      }
+    },
+    {
+      "name": "settings-laptops-empty",
+      "description": "Settings with no laptop paired: how to pair.",
+      "state": { "page": "settings" }
+    },
+    {
+      "name": "settings-local-network",
+      "description": "A laptop is paired but network access was denied: the pinned card with Allow.",
+      "state": { "page": "settings", "localNetwork": "denied", "laptops": [{ "name": "charge" }] }
+    },
     { "name": "recordings", "description": "Recordings page.", "state": { "page": "recordings" } },
     {
       "name": "recordings-selected",
@@ -540,6 +666,19 @@
       "state": { "page": "recordings", "selected": 1 },
       "actions": [{ "at": 100, "event": "tap", "target": "delete" }],
       "at": 1600
+    },
+    {
+      "name": "recordings-laptops",
+      "description": "The newest recording is being sent, two older ones are on laptops.",
+      "state": {
+        "page": "recordings",
+        "laptops": [
+          { "name": "charge", "connected": true, "lastSeenMinutesAgo": 0 },
+          { "name": "lab-pc", "lastSeenMinutesAgo": 95 }
+        ],
+        "sending": { "recording": 0, "laptop": 0, "fraction": 0.45 },
+        "onLaptops": [[], [0], [0, 1]]
+      }
     },
     {
       "name": "recordings-empty",
@@ -598,20 +737,32 @@
       "state": { "page": "settings" },
       "actions": [
         { "at": 600, "event": "tap", "target": "toggle:autoFrameRate" },
-        { "at": 1600, "event": "tap", "target": "fps:25" },
+        { "at": 1600, "event": "tap", "target": "fps:15" },
         { "at": 2600, "event": "tap", "target": "fps:60" },
-        { "at": 3800, "event": "frameRates", "set": [10, 25, 30, 50] },
+        { "at": 3800, "event": "frameRates", "set": [10, 15, 30] },
         { "at": 5400, "event": "tap", "target": "toggle:autoFrameRate" }
       ],
       "duration": 6600
     },
     {
+      "name": "grid",
+      "description": "Automatic power grid off, 60 Hz and then 50 Hz picked (the exposure times follow), then Automatic on again.",
+      "state": { "page": "settings" },
+      "actions": [
+        { "at": 600, "event": "tap", "target": "toggle:autoGrid" },
+        { "at": 1600, "event": "tap", "target": "grid:60" },
+        { "at": 2800, "event": "tap", "target": "grid:50" },
+        { "at": 4000, "event": "tap", "target": "toggle:autoGrid" }
+      ],
+      "duration": 5200
+    },
+    {
       "name": "fix-frame-rate",
       "description": "Change on the frame rate warning leads from the status page straight to settings.",
-      "state": { "page": "status", "frameRate": 60, "frameRates": [10, 25, 30, 50] },
+      "state": { "page": "status", "frameRate": 60, "frameRates": [10, 15, 30] },
       "actions": [
         { "at": 800, "event": "tap", "target": "open:settings" },
-        { "at": 2400, "event": "tap", "target": "fps:50" },
+        { "at": 2400, "event": "tap", "target": "fps:30" },
         { "at": 3600, "event": "tap", "target": "close" }
       ],
       "duration": 4800
@@ -682,6 +833,17 @@
         { "at": 3800, "event": "tap", "target": "undo" }
       ],
       "duration": 5200
+    },
+    {
+      "name": "pair",
+      "description": "Pointing the phone at the hub's code, then Pair; the laptop reaches the phone.",
+      "state": {},
+      "actions": [
+        { "at": 600, "event": "code", "laptop": "charge" },
+        { "at": 2200, "event": "tap", "target": "pair" },
+        { "at": 3600, "event": "connect", "laptop": "charge" }
+      ],
+      "duration": 6000
     }
   ]
 }

@@ -69,7 +69,7 @@ def test_converts_frames_imu_and_metadata(make_recording, tmp_path):
     assert bag_times == sorted(bag_times)
 
     meta = YAML(typ="safe").load((out / METADATA_FILE).read_text())
-    assert meta["format_version"] == 2
+    assert meta["format_version"] == 5
     cam = meta["camera"]
     assert "image_size" not in cam
     assert cam["facing"] == "back"

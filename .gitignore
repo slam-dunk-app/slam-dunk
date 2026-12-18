@@ -16,3 +16,6 @@ runs/
 
 # The hub's runs (scripts/hub.sh)
 library/
+
+# macOS Finder metadata
+.DS_Store

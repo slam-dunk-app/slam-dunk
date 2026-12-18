@@ -125,6 +125,17 @@ class StateTest {
     }
 
     @Test
+    fun `a recording whose exposure can't be fixed stops and is discarded`() {
+        val before = state()
+        val s = run(before, 0 to Event.TapShutter, 3_000 to Event.ExposureNotFixed)
+        assertNull(s.recording)
+        assertEquals(before.recordings, s.recordings)
+        assertEquals(before.measurements.freeBytes, s.measurements.freeBytes)
+        assertEquals(Level.ERROR, s.card?.level)
+        assertEquals("Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure.", s.card?.text)
+    }
+
+    @Test
     fun `leaving the app when not recording changes nothing`() {
         val before = state()
         assertEquals(before, run(before, 0 to Event.AppClosed))
@@ -352,6 +363,130 @@ class StateTest {
         assertEquals("1 min of storage left", after.card?.text)
     }
 
+    // Exposure
+
+    private val toggleAutoExposure = Event.ToggleSetting(Setting.AUTO_EXPOSURE)
+    private fun pickExposure(c: ExposureChoice) = Event.PickExposure(c)
+    private val one = ExposureChoice.Periods(1)
+    private val two = ExposureChoice.Periods(2)
+
+    @Test
+    fun `exposure is one flicker period by default and takes taps on the choices`() {
+        var s = state()
+        assertEquals(ExposureSetting(false, one), s.settings.exposure)
+        assertEquals(10.0, s.heldExposure())
+        s = run(s, 0 to pickExposure(two))
+        assertEquals(ExposureSetting(false, two), s.settings.exposure)
+        assertEquals(20.0, s.heldExposure())
+        s = run(s, 0 to pickExposure(ExposureChoice.AtStart))
+        assertEquals(ExposureSetting(false, ExposureChoice.AtStart), s.settings.exposure)
+        assertNull(s.heldExposure())
+    }
+
+    @Test
+    fun `exposure keeps the choice while automatic, and ignores taps meanwhile`() {
+        var s = run(state(), 0 to pickExposure(two), 0 to toggleAutoExposure, 0 to pickExposure(one))
+        assertEquals(ExposureSetting(true, two), s.settings.exposure)
+        s = run(s, 0 to toggleAutoExposure)
+        assertEquals(ExposureSetting(false, two), s.settings.exposure)
+    }
+
+    @Test
+    fun `exposure takes no times without manual exposure`() {
+        val spec = Scenarios.StateSpec(profile = "laptop", exposure = ExposureSetting(false, ExposureChoice.AtStart))
+        val s = run(state(spec), 0 to pickExposure(one))
+        assertEquals(ExposureChoice.AtStart, s.settings.exposure.choice)
+    }
+
+    @Test
+    fun `the phone's frame rates apply while the phone exposes`() {
+        var s = state(Scenarios.StateSpec(frameRates = listOf(10, 15, 30, 60), autoFrameRates = listOf(10, 15, 30)))
+        assertEquals(60, s.frameRate())
+        s = run(s, 0 to toggleAutoExposure)
+        assertEquals(30, s.frameRate())
+        s = run(s, 0 to toggleAutoExposure, 0 to pickExposure(ExposureChoice.AtStart))
+        assertEquals(30, s.frameRate())
+        s = run(s, 0 to pickExposure(one))
+        assertEquals(60, s.frameRate())
+    }
+
+    // Power grid
+
+    private val toggleAutoGrid = Event.ToggleSetting(Setting.AUTO_GRID)
+
+    @Test
+    fun `the grid is automatic by default, the one guessed, and taps don't change it`() {
+        var s = run(state(Scenarios.StateSpec(mainsHz = 60)), 0 to Event.PickGrid(50))
+        assertEquals(GridSetting.Auto, s.settings.grid)
+        assertEquals(60, s.grid())
+        assertEquals(1000.0 / 120, s.heldExposure()!!, 1e-12)
+        s = run(s, 100 to Event.MainsChanged(50))
+        assertEquals(50, s.grid())
+    }
+
+    @Test
+    fun `turning the automatic grid off keeps the grid in use, and taps count then`() {
+        var s = run(state(Scenarios.StateSpec(mainsHz = 60)), 0 to toggleAutoGrid)
+        assertEquals(GridSetting.Set(60), s.settings.grid)
+        s = run(s, 100 to Event.PickGrid(50), 200 to Event.MainsChanged(60))
+        assertEquals(50, s.grid())
+        s = run(s, 300 to toggleAutoGrid)
+        assertEquals(60, s.grid())
+    }
+
+    @Test
+    fun `the grid changes the exposure time, not the choice`() {
+        val spec = Scenarios.StateSpec(grid = GridSetting.Set(50), exposure = ExposureSetting(false, two))
+        val s = run(state(spec), 0 to Event.PickGrid(60))
+        assertEquals(two, s.settings.exposure.choice)
+        assertEquals(1000.0 / 60, s.heldExposure()!!, 1e-12)
+    }
+
+    // Frame rate and exposure time
+
+    private fun both(rate: FrameRateSetting, choice: ExposureChoice, auto: Boolean = false, mainsHz: Int? = null) =
+        Scenarios.StateSpec(frameRate = rate, exposure = ExposureSetting(auto, choice), mainsHz = mainsHz)
+
+    @Test
+    fun `automatic picks the fastest rate the time fits`() {
+        assertEquals(60, state().frameRate())
+        assertEquals(30, state(both(FrameRateSetting.Auto, two)).frameRate())
+        assertEquals(30, state(both(FrameRateSetting.Auto, two, mainsHz = 60)).frameRate())
+        // With automatic, any time can be picked; the rate follows.
+        val s = run(state(), 0 to pickExposure(two))
+        assertEquals(two, s.settings.exposure.choice)
+        assertEquals(30, s.frameRate())
+    }
+
+    @Test
+    fun `at a manual 60 fps two periods can't be picked`() {
+        val s = run(state(rates(FrameRateSetting.Manual(60))), 0 to pickExposure(two))
+        assertEquals(one, s.settings.exposure.choice)
+        assertFalse(s.exposureFits(two))
+        assertTrue(s.exposureFits(one))
+    }
+
+    @Test
+    fun `at two periods a manual 60 fps can't be picked`() {
+        val s = run(state(both(FrameRateSetting.Manual(30), two)), 0 to Event.PickFrameRate(60))
+        assertEquals(FrameRateSetting.Manual(30), s.settings.frameRate)
+        assertEquals(listOf(10, 15, 30), s.possibleRates())
+    }
+
+    @Test
+    fun `the time comes first where both are set and conflict, the rate chosen is kept`() {
+        val s = state(both(FrameRateSetting.Manual(60), two))
+        assertEquals(FrameRateSetting.Manual(60), s.settings.frameRate)
+        assertEquals(30, s.frameRate())
+        assertEquals(20.0, s.heldExposure())
+        assertEquals(Overall.WARNING, overall(s))
+    }
+
+    @Test
+    fun `the time puts no limit on the rate while the phone exposes`() {
+        assertEquals(60, state(both(FrameRateSetting.Manual(60), two, auto = true)).frameRate())
+    }
+
     // Frame rate
 
     private val toggleAuto = Event.ToggleSetting(Setting.AUTO_FRAME_RATE)
@@ -364,47 +499,48 @@ class StateTest {
 
     @Test
     fun `frame rate is automatic by default and ignores taps on the rates`() {
-        val s = run(state(), 0 to Event.PickFrameRate(25))
+        val s = run(state(), 0 to Event.PickFrameRate(15))
         assertEquals(FrameRateSetting.Auto, s.settings.frameRate)
-        assertEquals(50, s.frameRate())
+        assertEquals(60, s.frameRate())
     }
 
     @Test
     fun `turning automatic off keeps the rate in use`() {
-        val s = run(state(rates(frameRates = listOf(10, 25, 30, 60))), 0 to toggleAuto)
-        assertEquals(FrameRateSetting.Manual(60), s.settings.frameRate)
+        val s = run(state(rates(frameRates = listOf(10, 15, 30))), 0 to toggleAuto)
+        assertEquals(FrameRateSetting.Manual(30), s.settings.frameRate)
     }
 
     @Test
     fun `a rate the camera can do is taken, and only such a rate`() {
-        var s = run(state(rates(FrameRateSetting.Manual(50), listOf(10, 25, 30, 50))), 0 to Event.PickFrameRate(25))
-        assertEquals(25, s.frameRate())
+        var s = run(state(rates(FrameRateSetting.Manual(30), listOf(10, 15, 30))), 0 to Event.PickFrameRate(15))
+        assertEquals(15, s.frameRate())
         s = run(s, 100 to Event.PickFrameRate(60))
-        assertEquals(FrameRateSetting.Manual(25), s.settings.frameRate)
+        assertEquals(FrameRateSetting.Manual(15), s.settings.frameRate)
     }
 
     @Test
     fun `a manual choice the camera can no longer do is kept, and used again when it can`() {
-        var s = run(state(rates(FrameRateSetting.Manual(60))), 0 to Event.FrameRatesChanged(listOf(10, 25, 30, 50)))
+        var s = run(state(rates(FrameRateSetting.Manual(60))), 0 to Event.FrameRatesChanged(listOf(10, 15, 30)))
         assertEquals(FrameRateSetting.Manual(60), s.settings.frameRate)
-        assertEquals(50, s.frameRate())
+        assertEquals(30, s.frameRate())
         s = run(s, 100 to Event.FrameRatesChanged(FRAME_RATES))
         assertEquals(60, s.frameRate())
     }
 
     @Test
-    fun `automatic again follows the grid`() {
-        var s = run(state(rates(FrameRateSetting.Manual(25))), 0 to toggleAuto)
+    fun `automatic again takes the fastest`() {
+        var s = run(state(rates(FrameRateSetting.Manual(15))), 0 to toggleAuto)
         assertEquals(FrameRateSetting.Auto, s.settings.frameRate)
+        assertEquals(60, s.frameRate())
         s = run(s, 100 to Event.MainsChanged(60))
         assertEquals(60, s.frameRate())
     }
 
     @Test
     fun `the data written per second scales with the rate`() {
-        val s0 = state(rates(FrameRateSetting.Manual(50)))
-        val s = run(s0, 0 to Event.PickFrameRate(25))
-        assertEquals(25, s.measurements.camera.fps)
+        val s0 = state(rates(FrameRateSetting.Manual(30)))
+        val s = run(s0, 0 to Event.PickFrameRate(15))
+        assertEquals(15, s.measurements.camera.fps)
         assertEquals(s0.measurements.dataRate / 2, s.measurements.dataRate, 1.0)
     }
 
@@ -418,27 +554,27 @@ class StateTest {
 
     @Test
     fun `a recording keeps the rate it started with, a change takes effect when it stops`() {
-        val s0 = state(rates(FrameRateSetting.Manual(50)))
-        var s = run(s0, 0 to Event.TapShutter, 10_000 to Event.FrameRatesChanged(listOf(10, 25, 30)))
-        assertEquals(50, s.measurements.camera.fps)
+        val s0 = state(rates(FrameRateSetting.Manual(30)))
+        var s = run(s0, 0 to Event.TapShutter, 10_000 to Event.FrameRatesChanged(listOf(10, 15)))
+        assertEquals(30, s.measurements.camera.fps)
         assertEquals(s0.measurements.dataRate, s.measurements.dataRate)
         s = run(s, 20_000 to Event.TapShutter)
         assertEquals((20 * s0.measurements.dataRate).roundToLong(), s.recordings.first().sizeBytes)
-        assertEquals(25, s.measurements.camera.fps)
+        assertEquals(15, s.measurements.camera.fps)
     }
 
     @Test
     fun `an unavailable manual choice warns once, outside the settings page`() {
-        val s = run(state(rates(FrameRateSetting.Manual(60))), 0 to Event.FrameRatesChanged(listOf(10, 25, 30, 50)))
+        val s = run(state(rates(FrameRateSetting.Manual(60))), 0 to Event.FrameRatesChanged(listOf(10, 15, 30)))
         assertEquals(Overall.WARNING, overall(s))
-        assertEquals("60 fps not available – recording at 50 fps", s.card?.text)
+        assertEquals("60 fps not available – recording at 30 fps", s.card?.text)
     }
 
     @Test
     fun `an unavailable manual choice made on the settings page warns without a card`() {
         var s = run(
             state(rates(FrameRateSetting.Manual(60), page = PageId.SETTINGS)),
-            0 to Event.FrameRatesChanged(listOf(10, 25, 30, 50)),
+            0 to Event.FrameRatesChanged(listOf(10, 15, 30)),
             100 to tap(PageId.SETTINGS),
         )
         s = run(s, 100 + close to Event.Tick)
@@ -449,14 +585,14 @@ class StateTest {
 
     @Test
     fun `the warning goes once automatic is on`() {
-        val s = run(state(rates(FrameRateSetting.Manual(60), listOf(10, 25, 30, 50))), 0 to toggleAuto)
+        val s = run(state(rates(FrameRateSetting.Manual(60), listOf(10, 15, 30))), 0 to toggleAuto)
         assertEquals(Overall.OK, overall(s))
     }
 
     @Test
     fun `the warning on the status page leads straight to settings`() {
         var s = run(
-            state(rates(FrameRateSetting.Manual(60), listOf(10, 25, 30, 50), PageId.STATUS)),
+            state(rates(FrameRateSetting.Manual(60), listOf(10, 15, 30), PageId.STATUS)),
             0 to Event.OpenPage(PageId.SETTINGS),
         )
         assertEquals(PageId.SETTINGS, s.page?.id)
@@ -495,9 +631,9 @@ class StateTest {
     @Test
     fun `a new camera brings its frame rate along`() {
         val s = run(state(), 0 to toggleAutoCamera, 100 to Event.PickCamera("1"))
-        // The front camera does 10, 25 and 30; on a 50 Hz grid automatic falls back to 25.
-        assertEquals(25, s.frameRate())
-        assertEquals(25, s.measurements.camera.fps)
+        // The front camera does 10, 15 and 30: automatic takes the fastest.
+        assertEquals(30, s.frameRate())
+        assertEquals(30, s.measurements.camera.fps)
     }
 
     @Test
@@ -540,5 +676,281 @@ class StateTest {
         val s = state(Scenarios.StateSpec(cameraSet = "single", cameraChoice = CameraSetting.Chosen("0", "Telephoto 3×")))
         assertEquals("0", s.camera()?.id)
         assertEquals(Overall.WARNING, overall(s))
+    }
+
+    // Laptops (behaviour.md, "Laptops")
+
+    private val reoffer = Tokens.motion.pairing.reofferAfter
+    private val charge = LaptopCode("hub1", "charge")
+    private val seen = Event.CodeSeen(charge)
+
+    @Test
+    fun `a pairing code in the feed offers to pair, without turning the status dot`() {
+        val s = run(state(), 0 to seen)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+        assertEquals("Pair with charge?", s.card?.text)
+        assertEquals(charge, s.card?.laptop)
+        assertEquals(Overall.OK, overall(s))
+    }
+
+    @Test
+    fun `a pairing code isn't offered while recording or with a page open`() {
+        assertNull(run(state(Scenarios.StateSpec(recordingFor = 5.0)), 0 to seen).card)
+        assertNull(run(state(Scenarios.StateSpec(page = PageId.SETTINGS)), 0 to seen).card)
+    }
+
+    @Test
+    fun `the card stays while its code is in view, and goes once it isn't`() {
+        val auto = Tokens.motion.card.autoDismiss
+        var s = run(state(), *Array(12) { (it * 500) to seen })
+        assertTrue(5500 > auto)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+        s = run(s, (5500 + auto) to Event.Tick)
+        assertNull(s.card)
+    }
+
+    @Test
+    fun `a code that stays in view is offered once, again after it was gone a while`() {
+        var s = run(state(), 0 to seen, 100 to Event.DismissCard)
+        s = run(s, 300 to seen, 600 to seen)
+        assertNull(s.card)
+        s = run(s, 600 + reoffer to seen)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+    }
+
+    private val opened = Event.CodeOpened(charge)
+
+    @Test
+    fun `a pairing link offers the code at once, over a page, and longer than a code in view`() {
+        val auto = Tokens.motion.card.autoDismiss
+        val within = Tokens.motion.pairing.openedOfferFor
+        var s = run(state(Scenarios.StateSpec(page = PageId.SETTINGS)), 0 to opened)
+        assertNull(s.page)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+        assertEquals("Pair with charge?", s.card?.text)
+        assertEquals(charge, s.card?.laptop)
+        assertTrue(within > auto)
+        s = run(s, (auto + 100) to Event.Tick)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+        s = run(s, within to Event.Tick)
+        assertNull(s.card)
+    }
+
+    @Test
+    fun `a pairing link keeps a deleted recording's undo window`() {
+        var s = state(spec(page = PageId.RECORDINGS))
+        val id = s.recordings[0].id
+        s = run(s, 0 to Event.DeleteRecording(id), 200 to opened)
+        assertNull(s.page)
+        assertEquals(id, s.deleted?.recording?.id)
+        assertNull(run(s, UNDO to Event.Tick).deleted)
+    }
+
+    @Test
+    fun `a pairing link isn't offered while recording`() {
+        assertNull(run(state(Scenarios.StateSpec(recordingFor = 5.0)), 0 to opened).card)
+    }
+
+    @Test
+    fun `a pairing link says so when only the settings can allow network access`() {
+        val s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.BLOCKED)), 0 to opened)
+        assertEquals(Card.Kind.LOCAL_NETWORK, s.card?.kind)
+        assertEquals(charge, s.card?.laptop)
+        assertTrue(s.card?.opened == true)
+    }
+
+    @Test
+    fun `a pairing link of a connected laptop says it's paired`() {
+        var s = run(state(), 0 to seen, 500 to Event.Pair, reaches(600))
+        s = run(s, 60_000 to opened)
+        assertEquals(Card.Kind.PAIRED, s.card?.kind)
+        assertEquals("Paired with charge", s.card?.text)
+    }
+
+    private fun reaches(at: Number) = at to Event.LaptopsChanged(listOf(Laptop("hub1", "charge", connected = true, lastSeen = 1)))
+
+    @Test
+    fun `Pair waits for the laptop, paired once it reaches the phone`() {
+        var s = run(state(), 0 to seen, 500 to Event.Pair)
+        assertEquals(listOf(Laptop("hub1", "charge")), s.laptops)
+        assertEquals(Card.Kind.WAITING, s.card?.kind)
+        assertEquals("Waiting for charge…", s.card?.text)
+        // The code still in view isn't offered again, and the card doesn't go by itself.
+        s = run(s, 1000 to seen, (500 + Tokens.motion.card.autoDismiss + 100) to seen)
+        assertEquals(Card.Kind.WAITING, s.card?.kind)
+        s = run(s, reaches(6000))
+        assertEquals(Card.Kind.PAIRED, s.card?.kind)
+        assertEquals("Paired with charge", s.card?.text)
+        assertEquals(Overall.OK, overall(s))
+    }
+
+    @Test
+    fun `a laptop that doesn't reach the phone - connect it to the hotspot, paired when it does`() {
+        val within = Tokens.motion.pairing.confirmWithin
+        var s = run(state(), 0 to seen, 500 to Event.Pair, (500 + within) to Event.Tick)
+        assertEquals(Card.Kind.HOTSPOT, s.card?.kind)
+        assertEquals("Connect charge to this phone's hotspot", s.card?.text)
+        assertTrue(s.card?.sticky == true)
+        s = run(s, (600 + 3 * within) to Event.Tick)
+        assertEquals(Card.Kind.HOTSPOT, s.card?.kind)
+        s = run(s, reaches(700 + 3 * within))
+        assertEquals(Card.Kind.PAIRED, s.card?.kind)
+    }
+
+    @Test
+    fun `a connected laptop's code isn't offered again`() {
+        var s = run(state(), 0 to seen, 500 to Event.Pair, reaches(600))
+        s = run(s, 600 + 2 * reoffer to Event.DismissCard, 700 + 3 * reoffer to seen)
+        assertNull(s.card)
+    }
+
+    @Test
+    fun `a paired laptop that isn't connected can be paired again`() {
+        val s = run(
+            state(Scenarios.StateSpec(laptops = listOf(Scenarios.LaptopSpec("charge")))),
+            0 to Event.CodeSeen(LaptopCode("laptop0", "charge")),
+            500 to Event.Pair,
+        )
+        assertEquals(1, s.laptops.size)
+        // A new key: not seen with it yet.
+        assertNull(s.laptops[0].lastSeen)
+        assertEquals(Card.Kind.WAITING, s.card?.kind)
+    }
+
+    private val allowed = Event.PermissionsChanged(localNetwork = NetworkAccess.GRANTED)
+    private val blocked = Event.PermissionsChanged(localNetwork = NetworkAccess.BLOCKED)
+
+    @Test
+    fun `without network access, Pair keeps no key - the card asks for access`() {
+        // The system's dialog was refused: Pair goes on to the card.
+        val s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.DENIED)), 0 to seen, 500 to Event.Pair)
+        assertEquals(emptyList<Laptop>(), s.laptops)
+        assertEquals(Card.Kind.LOCAL_NETWORK, s.card?.kind)
+        assertEquals(charge, s.card?.laptop)
+        assertEquals(charge, s.pendingPair?.laptop)
+        assertEquals("Network access off – needed to pair with charge", s.card?.text)
+        assertEquals(Overall.OK, overall(s))
+    }
+
+    @Test
+    fun `access allowed after Pair - pairing goes on at once`() {
+        var s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.DENIED)), 0 to seen, 500 to Event.Pair)
+        s = run(s, 800 to allowed)
+        assertEquals(1, s.laptops.size)
+        assertEquals(Card.Kind.WAITING, s.card?.kind)
+        assertEquals(charge, s.card?.laptop)
+    }
+
+    @Test
+    fun `where only the app's settings can allow access, the code's card says so at once`() {
+        val dismiss = Tokens.motion.card.autoDismiss
+        var s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.BLOCKED)), 0 to seen)
+        assertEquals(Card.Kind.LOCAL_NETWORK, s.card?.kind)
+        assertEquals(charge, s.card?.laptop)
+        assertNull(s.pendingPair)
+        // It stays while the code is in view, like the card offering it.
+        s = run(s, (dismiss + 500) to seen)
+        assertEquals(Card.Kind.LOCAL_NETWORK, s.card?.kind)
+        // Open settings, allowed there, back in the app: paired without another tap.
+        s = run(s, (dismiss + 600) to Event.AllowLocalNetwork, (dismiss + 700) to allowed)
+        assertEquals(Card.Kind.WAITING, s.card?.kind)
+        assertEquals(1, s.laptops.size)
+    }
+
+    @Test
+    fun `back from the settings without access - the card still asks`() {
+        var s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.BLOCKED)), 0 to seen, 500 to Event.AllowLocalNetwork)
+        s = run(s, 800 to blocked)
+        assertEquals(Card.Kind.LOCAL_NETWORK, s.card?.kind)
+        assertEquals(charge, s.pendingPair?.laptop)
+        assertEquals(emptyList<Laptop>(), s.laptops)
+    }
+
+    @Test
+    fun `access allowed elsewhere while the code is offered - the card offers Pair again`() {
+        var s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.BLOCKED)), 0 to seen)
+        s = run(s, 500 to allowed)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+        assertEquals(emptyList<Laptop>(), s.laptops)
+    }
+
+    @Test
+    fun `access lost for good while Pair is offered - the card asks for it instead`() {
+        var s = run(state(), 0 to seen)
+        s = run(s, 500 to blocked)
+        assertEquals(Card.Kind.LOCAL_NETWORK, s.card?.kind)
+        assertNull(s.pendingPair)
+    }
+
+    @Test
+    fun `access allowed after the card has gone still pairs, for a while`() {
+        val within = Tokens.motion.pairing.allowWithin
+        val gone = 500 + Tokens.motion.card.autoDismiss + 100
+        // A slow answer: the card went meanwhile.
+        var s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.DENIED)), 0 to seen, 500 to Event.Pair, gone to Event.Tick)
+        assertNull(s.card)
+        s = run(s, within to allowed)
+        assertEquals(Card.Kind.WAITING, s.card?.kind)
+        assertEquals(charge, s.card?.laptop)
+        // Much later, it doesn't any more.
+        s = run(
+            state(Scenarios.StateSpec(localNetwork = NetworkAccess.DENIED)),
+            0 to seen, 500 to Event.Pair, (500 + within) to Event.Tick, (600 + within) to allowed,
+        )
+        assertNull(s.card)
+        assertEquals(emptyList<Laptop>(), s.laptops)
+    }
+
+    @Test
+    fun `back from the settings after too long - nothing is paired, even before time is counted`() {
+        // The app counts no time while away: the answer arrives before any tick.
+        var s = run(state(Scenarios.StateSpec(localNetwork = NetworkAccess.BLOCKED)), 0 to seen, 500 to Event.AllowLocalNetwork)
+        s = update(s, allowed, context(600 + Tokens.motion.pairing.allowWithin))
+        assertNull(s.pendingPair)
+        assertEquals(emptyList<Laptop>(), s.laptops)
+        assertTrue(s.card?.kind != Card.Kind.WAITING)
+    }
+
+    @Test
+    fun `another laptop's code offered - what was asked for before doesn't pair`() {
+        val gone = 500 + Tokens.motion.card.autoDismiss + 100
+        var s = run(
+            state(Scenarios.StateSpec(localNetwork = NetworkAccess.DENIED)),
+            0 to seen, 500 to Event.Pair, gone to Event.Tick, (gone + 100) to Event.CodeSeen(LaptopCode("hub2", "other")),
+        )
+        assertNull(s.pendingPair)
+        s = run(s, (gone + 200) to allowed)
+        assertEquals(Card.Kind.PAIR, s.card?.kind)
+        assertEquals("hub2", s.card?.laptop?.id)
+        assertEquals(emptyList<Laptop>(), s.laptops)
+    }
+
+    @Test
+    fun `a recording a laptop fetched is marked, and removing the laptop removes the mark`() {
+        var s = state(Scenarios.StateSpec(laptops = listOf(Scenarios.LaptopSpec("charge"))))
+        val id = s.recordings[0].id
+        s = run(s, 0 to Event.SendingChanged(Sending(id, "laptop0", 0.5)))
+        assertEquals(0.5, s.sending?.fraction)
+        s = run(s, 100 to Event.RecordingFetched(id, "laptop0"))
+        assertEquals(listOf("laptop0"), s.recordings[0].onLaptops)
+        assertNull(s.sending)
+        s = run(s, 200 to Event.RemoveLaptop("laptop0"))
+        assertEquals(emptyList(), s.laptops)
+        assertEquals(emptyList(), s.recordings[0].onLaptops)
+    }
+
+    @Test
+    fun `recording pauses sending, and nothing is sent while it runs`() {
+        var s = state(
+            Scenarios.StateSpec(
+                laptops = listOf(Scenarios.LaptopSpec("charge")),
+                sending = Scenarios.SendingSpec(0, 0, 0.3),
+            ),
+        )
+        s = run(s, 0 to Event.TapShutter)
+        assertNull(s.sending)
+        val id = s.recordings[0].id
+        s = run(s, 100 to Event.SendingChanged(Sending(id, "laptop0", 0.4)))
+        assertNull(s.sending)
     }
 }

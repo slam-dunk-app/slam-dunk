@@ -15,6 +15,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "vamr-recorder"
+rootProject.name = "slam-dunk"
 
 include(":app", ":calibration", ":core", ":dataset")

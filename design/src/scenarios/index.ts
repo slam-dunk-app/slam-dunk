@@ -5,8 +5,17 @@
  * the tools, so it depends on neither the browser nor Node.
  */
 
+import {
+  DEFAULT_EXPOSURE,
+  heldExposureMs,
+  phoneExposes,
+  ratesFitting,
+  type ExposureChoice,
+  type ExposureSetting,
+} from "../core/exposure.ts";
 import type {
   Access,
+  NetworkAccess,
   AppState,
   CalibrationValues,
   CameraAccess,
@@ -16,6 +25,7 @@ import type {
   Permissions,
   Recording,
   Thumbnail,
+  Toggle,
 } from "../core/state.ts";
 import { BOARD_SQUARE_MM } from "../core/state.ts";
 import type { Viewport } from "../core/layout.ts";
@@ -26,8 +36,8 @@ import {
   rateInUse,
   type FrameRate,
   type FrameRateSetting,
-  type MainsHz,
 } from "../core/frame-rate.ts";
+import { gridInUse, isMainsHz, type GridSetting, type MainsHz } from "../core/grid.ts";
 
 export interface StateSpec {
   readonly feed?: string;
@@ -36,6 +46,9 @@ export interface StateSpec {
   readonly location?: LocationAccess;
   readonly imu?: boolean;
   readonly gps?: boolean;
+  readonly magnetometer?: boolean;
+  readonly barometer?: boolean;
+  readonly losslessImages?: boolean;
   /** False for an IMU whose timestamps can't be put on the camera's clock. Default true. */
   readonly imuOnCameraClock?: boolean;
   /** Seconds the recording has been running, or absent for not recording. */
@@ -48,17 +61,43 @@ export interface StateSpec {
   readonly recordings?: "fixtures" | "none";
   /** "auto" (the default) or a manual choice. */
   readonly frameRate?: FrameRateSetting;
+  /** Default: one flicker period (10 ms on a 50 Hz grid), fixed. */
+  readonly exposure?: ExposureSetting;
+  /** "auto" (the default: the grid guessed, `mainsHz`) or a grid set. */
+  readonly grid?: GridSetting;
   /** The device's cameras: a set of `fixtures.cameraSets`. Default: the profile's, else the fixture's. */
   readonly cameraSet?: string;
   /** "auto" (the default) or a manual choice. */
   readonly cameraChoice?: CameraSetting;
   /** The rates the camera in use can do. Default: the fixture's. */
   readonly frameRates?: readonly FrameRate[];
+  /** The rates the camera in use can do with the phone's auto-exposure; null for `frameRates`. */
+  readonly autoFrameRates?: readonly FrameRate[];
+  /** The grid guessed from the country. Default: the fixture's. */
   readonly mainsHz?: MainsHz;
   /** A device from `fixtures.profiles`: what its camera and IMU can do. */
   readonly profile?: string;
   /** The web version (absent: a native app). */
   readonly web?: WebSpec;
+  /** Paired laptops (native apps), oldest pairing first. */
+  readonly laptops?: readonly LaptopSpec[];
+  /** Network access (default granted). */
+  readonly localNetwork?: NetworkAccess;
+  /** A fixture recording (by index) being sent to a laptop (by index). */
+  readonly sending?: {
+    readonly recording: number;
+    readonly laptop: number;
+    readonly fraction: number;
+  };
+  /** For each fixture recording (by index), the laptops (by index) that have it. */
+  readonly onLaptops?: readonly (readonly number[])[];
+}
+
+export interface LaptopSpec {
+  readonly name: string;
+  readonly connected?: boolean;
+  /** When it was last seen, in minutes before the scenarios' `now`; omitted: never. */
+  readonly lastSeenMinutesAgo?: number;
 }
 
 export interface WebSpec {
@@ -78,6 +117,8 @@ export interface Profile {
   readonly camera?: Partial<Measurements["camera"]>;
   readonly imu?: Partial<Measurements["imu"]>;
   readonly gps?: Measurements["gps"];
+  readonly magnetometer?: Measurements["magnetometer"];
+  readonly barometer?: Measurements["barometer"];
   readonly freeBytes?: number;
   readonly storageKept?: boolean;
 }
@@ -95,10 +136,15 @@ export type TapTarget =
   | "undo"
   | `fix:${"camera" | "imu" | "gps" | "persistence"}`
   | `open:${PageId}`
-  | `toggle:${"autoCamera" | "autoFrameRate" | "imu" | "gps"}`
+  | `toggle:${Toggle}`
   | `camera:${string}`
   | `fps:${FrameRate}`
-  | `select:${number}`;
+  | `exposure:${ExposureChoice}`
+  | `grid:${MainsHz}`
+  | `select:${number}`
+  | "pair"
+  | "allowLocalNetwork"
+  | `remove:${number}`;
 
 export type Action =
   | { readonly at: number; readonly event: "tap"; readonly target: TapTarget }
@@ -107,7 +153,11 @@ export type Action =
   | { readonly at: number; readonly event: "storageFull" }
   | { readonly at: number; readonly event: "frameRates"; readonly set: readonly FrameRate[] }
   /** The device's cameras become a set of `fixtures.cameraSets` (a backup from another phone). */
-  | { readonly at: number; readonly event: "cameras"; readonly set: string };
+  | { readonly at: number; readonly event: "cameras"; readonly set: string }
+  /** The feed shows a laptop's pairing code. */
+  | { readonly at: number; readonly event: "code"; readonly laptop: string }
+  /** A laptop (by name) reaches the phone: it is connected. */
+  | { readonly at: number; readonly event: "connect"; readonly laptop: string };
 
 export interface Still {
   readonly name: string;
@@ -185,12 +235,24 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
   // `frameRates` are those of the camera in use.
   const inUse = cameraInUse(cameraChoice, given);
   const cameras = given.map((c) =>
-    c.id === inUse?.id && spec.frameRates ? { ...c, frameRates: spec.frameRates } : c,
+    c.id === inUse?.id
+      ? {
+          ...c,
+          ...(spec.frameRates ? { frameRates: spec.frameRates } : {}),
+          ...(spec.autoFrameRates ? { autoFrameRates: spec.autoFrameRates } : {}),
+        }
+      : c,
   );
-  const frameRates = cameraInUse(cameraChoice, cameras)?.frameRates ?? [];
+  const exposure = spec.exposure ?? DEFAULT_EXPOSURE;
+  const grid = spec.grid ?? "auto";
   const mainsHz = spec.mainsHz ?? fixture.mainsHz;
+  const used = cameraInUse(cameraChoice, cameras);
+  const manual = { ...fixture.camera, ...used?.capabilities }.manualExposure;
+  const frameRates =
+    (phoneExposes(exposure, manual) ? used?.autoFrameRates : undefined) ?? used?.frameRates ?? [];
+  const held = heldExposureMs(exposure, manual, gridInUse(grid, mainsHz));
   // The fixture's data rate is for its own frame rate; the camera records at the rate in use.
-  const fps = rateInUse(frameRate, frameRates, mainsHz) ?? fixture.camera.fps;
+  const fps = rateInUse(frameRate, ratesFitting(frameRates, held)) ?? fixture.camera.fps;
   const m: Measurements = {
     ...fixture,
     cameras,
@@ -210,7 +272,15 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
           sizeBytes: Math.round(r.durationS * m.dataRate),
           thumbnail: r.thumbnail,
           ...(web ? { downloaded: i >= (web.notDownloaded ?? 0) } : {}),
+          ...(spec.onLaptops?.[i] ? { onLaptops: spec.onLaptops[i].map(laptopId) } : {}),
         }));
+  const laptops = (spec.laptops ?? []).map((l, i) => ({
+    id: laptopId(i),
+    name: l.name,
+    connected: l.connected ?? false,
+    lastSeen: l.lastSeenMinutesAgo === undefined ? null : wall - l.lastSeenMinutesAgo * 60_000,
+  }));
+  const sendingRecording = spec.sending ? recordings[spec.sending.recording] : undefined;
   const selected = spec.selected === undefined ? null : (recordings[spec.selected]?.id ?? null);
   return started(
     {
@@ -218,12 +288,18 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
         camera: spec.camera ?? "granted",
         motion: spec.motion ?? "granted",
         location: spec.location ?? "granted",
+        localNetwork: spec.localNetwork ?? "granted",
       },
       settings: {
         camera: cameraChoice,
         imu: spec.imu ?? true,
         gps: spec.gps ?? true,
+        magnetometer: spec.magnetometer ?? true,
+        barometer: spec.barometer ?? true,
         frameRate,
+        exposure,
+        grid,
+        losslessImages: spec.losslessImages ?? false,
         calibration: spec.calibration === undefined ? null : `c${spec.calibration}`,
         boardSquareMm: BOARD_SQUARE_MM,
       },
@@ -259,9 +335,28 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
             unsupported: web.unsupported ?? null,
           }
         : null,
+      laptops,
+      sending:
+        spec.sending && sendingRecording
+          ? {
+              recordingId: sendingRecording.id,
+              laptopId: laptopId(spec.sending.laptop),
+              fraction: spec.sending.fraction,
+            }
+          : null,
+      codeSeen: null,
+      pendingPair: null,
     },
     now,
   );
+}
+
+/** The id of a scenario's laptop: its pairing code's hub id would be random. */
+export const laptopId = (index: number): string => `laptop${index}`;
+
+/** The laptop a "code" action shows: a paired one by name keeps its id. */
+export function codeLaptop(state: AppState, name: string): { id: string; name: string } {
+  return state.laptops.find((l) => l.name === name) ?? { id: `code-${name}`, name };
 }
 
 function withProfile(base: Measurements, s: Scenarios, name: string | undefined): Measurements {
@@ -274,6 +369,8 @@ function withProfile(base: Measurements, s: Scenarios, name: string | undefined)
     camera: { ...base.camera, ...p.camera },
     imu: { ...base.imu, ...p.imu },
     gps: p.gps ?? base.gps,
+    magnetometer: p.magnetometer === undefined ? base.magnetometer : p.magnetometer,
+    barometer: p.barometer === undefined ? base.barometer : p.barometer,
     freeBytes: p.freeBytes ?? base.freeBytes,
     storageKept: p.storageKept ?? base.storageKept,
   };
@@ -314,15 +411,34 @@ export function validateScenarios(s: Scenarios): Scenarios {
     if (spec.cameraSet !== undefined && !(spec.cameraSet in s.fixtures.cameraSets)) {
       fail(path, `no camera set ${spec.cameraSet}`);
     }
-    const given: unknown[] = [spec.frameRate, ...(spec.frameRates ?? [])];
+    const given: unknown[] = [
+      spec.frameRate,
+      ...(spec.frameRates ?? []),
+      ...(spec.autoFrameRates ?? []),
+    ];
     for (const r of given) {
       if (r !== undefined && r !== "auto" && !(typeof r === "number" && isFrameRate(r))) {
         fail(path, `no frame rate ${JSON.stringify(r)}`);
       }
     }
+    const grids: unknown[] = [spec.grid, spec.mainsHz];
+    for (const g of grids) {
+      if (g !== undefined && g !== "auto" && !(typeof g === "number" && isMainsHz(g))) {
+        fail(path, `no power grid ${JSON.stringify(g)}`);
+      }
+    }
+    const c: unknown = spec.exposure?.choice;
+    if (c !== undefined && c !== "start" && c !== 1 && c !== 2) {
+      fail(path, `no exposure choice ${JSON.stringify(c)}`);
+    }
   };
   const sets = [s.fixtures.measurements.cameras, ...Object.values(s.fixtures.cameraSets)];
-  for (const c of sets.flat()) rates(`fixtures camera ${c.id}`, { frameRates: c.frameRates });
+  for (const c of sets.flat()) {
+    rates(`fixtures camera ${c.id}`, {
+      frameRates: c.frameRates,
+      ...(c.autoFrameRates ? { autoFrameRates: c.autoFrameRates } : {}),
+    });
+  }
   for (const [name, p] of Object.entries(s.fixtures.profiles)) {
     if (p.cameraSet !== undefined && !(p.cameraSet in s.fixtures.cameraSets)) {
       fail(`profile ${name}`, `no camera set ${p.cameraSet}`);
@@ -345,4 +461,4 @@ export function validateScenarios(s: Scenarios): Scenarios {
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|imu|gps)|camera:[\w/.-]+|fps:(10|25|30|50|60)|select:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|autoExposure|autoGrid|losslessImages|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|15|30|60)|exposure:(start|1|2)|grid:(50|60)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;

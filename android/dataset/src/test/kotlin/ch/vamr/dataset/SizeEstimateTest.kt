@@ -5,6 +5,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+private val LOSSLESS = SizeEstimate.initial(jpeg = false)
+
 class SizeEstimateTest {
     private val w = 1024
     private val h = 768
@@ -15,52 +17,62 @@ class SizeEstimateTest {
 
     @Test
     fun `starts from the initial guess`() {
-        assertEquals(SizeEstimate.INITIAL_BYTES_PER_PIXEL, SizeEstimate.INITIAL.bytesPerPixel)
-        assertEquals(w * h * 30 * SizeEstimate.INITIAL_BYTES_PER_PIXEL, SizeEstimate.INITIAL.bytesPerSecond(w, h, 30.0), 1e-6)
+        assertEquals(SizeEstimate.INITIAL_LOSSLESS, LOSSLESS.bytesPerPixel)
+        assertEquals(w * h * 30 * SizeEstimate.INITIAL_LOSSLESS, LOSSLESS.bytesPerSecond(w, h, 30.0), 1e-6)
+    }
+
+    @Test
+    fun `JPEG recordings start from their own, smaller guess and learn from JPEG recordings`() {
+        val jpeg = SizeEstimate.initial(jpeg = true)
+        assertEquals(SizeEstimate.INITIAL_JPEG, jpeg.bytesPerPixel)
+        assertTrue(SizeEstimate.INITIAL_JPEG < SizeEstimate.INITIAL_LOSSLESS / 3)
+        val jpegSummary = DatasetWriter.Summary(mapOf(Topic.COMPRESSED_IMAGE to 2000L), 0, 2000 * 33_333_333L, Math.round(2000.0 * w * h * 0.1))
+        assertEquals(0.1, jpeg.learn(jpegSummary, w, h).bytesPerPixel, 1e-6)
+        assertEquals(SizeEstimate.INITIAL_JPEG, SizeEstimate.parse("", jpeg = true).bytesPerPixel)
     }
 
     @Test
     fun `learns bytes per pixel, so the rate follows the frame rate`() {
-        val e = SizeEstimate.INITIAL.learn(summary(2000, 0.56), w, h)
+        val e = LOSSLESS.learn(summary(2000, 0.56), w, h)
         assertEquals(0.56, e.bytesPerPixel, 1e-6)
         assertEquals(2 * e.bytesPerSecond(w, h, 30.0), e.bytesPerSecond(w, h, 60.0), 1e-6)
     }
 
     @Test
     fun `takes the most demanding of the recent recordings`() {
-        var e = SizeEstimate.INITIAL
+        var e = LOSSLESS
         for (p in listOf(0.56, 0.62, 0.50)) e = e.learn(summary(2000, p), w, h)
         assertEquals(0.62, e.bytesPerPixel, 1e-6)
     }
 
     @Test
     fun `forgets recordings beyond the last few`() {
-        var e = SizeEstimate.INITIAL.learn(summary(2000, 0.9), w, h)
+        var e = LOSSLESS.learn(summary(2000, 0.9), w, h)
         repeat(SizeEstimate.KEEP) { e = e.learn(summary(2000, 0.5), w, h) }
         assertEquals(0.5, e.bytesPerPixel, 1e-6)
     }
 
     @Test
     fun `ignores recordings too short to tell, and ones without images`() {
-        val short = SizeEstimate.INITIAL.learn(summary(SizeEstimate.MIN_FRAMES - 1L, 0.1), w, h)
-        assertEquals(SizeEstimate.INITIAL_BYTES_PER_PIXEL, short.bytesPerPixel)
+        val short = LOSSLESS.learn(summary(SizeEstimate.MIN_FRAMES - 1L, 0.1), w, h)
+        assertEquals(SizeEstimate.INITIAL_LOSSLESS, short.bytesPerPixel)
         val imuOnly = DatasetWriter.Summary(mapOf(Topic.IMU to 30_000L), 0, 60_000_000_000, 5_000_000)
-        assertEquals(SizeEstimate.INITIAL_BYTES_PER_PIXEL, SizeEstimate.INITIAL.learn(imuOnly, w, h).bytesPerPixel)
+        assertEquals(SizeEstimate.INITIAL_LOSSLESS, LOSSLESS.learn(imuOnly, w, h).bytesPerPixel)
     }
 
     @Test
     fun `survives being stored`() {
-        var e = SizeEstimate.INITIAL
+        var e = LOSSLESS
         for (p in listOf(0.56, 0.62)) e = e.learn(summary(2000, p), w, h)
-        assertEquals(e.bytesPerPixel, SizeEstimate.parse(e.serialize()).bytesPerPixel, 1e-12)
+        assertEquals(e.bytesPerPixel, SizeEstimate.parse(e.serialize(), jpeg = false).bytesPerPixel, 1e-12)
     }
 
     @Test
     fun `unreadable stored values count as none`() {
-        assertEquals(SizeEstimate.INITIAL_BYTES_PER_PIXEL, SizeEstimate.parse(null).bytesPerPixel)
-        assertEquals(SizeEstimate.INITIAL_BYTES_PER_PIXEL, SizeEstimate.parse("").bytesPerPixel)
-        assertEquals(SizeEstimate.INITIAL_BYTES_PER_PIXEL, SizeEstimate.parse("garbage -1 NaN").bytesPerPixel)
-        assertEquals(0.6, SizeEstimate.parse("0.6 x").bytesPerPixel, 1e-12)
+        assertEquals(SizeEstimate.INITIAL_LOSSLESS, SizeEstimate.parse(null, jpeg = false).bytesPerPixel)
+        assertEquals(SizeEstimate.INITIAL_LOSSLESS, SizeEstimate.parse("", jpeg = false).bytesPerPixel)
+        assertEquals(SizeEstimate.INITIAL_LOSSLESS, SizeEstimate.parse("garbage -1 NaN", jpeg = false).bytesPerPixel)
+        assertEquals(0.6, SizeEstimate.parse("0.6 x", jpeg = false).bytesPerPixel, 1e-12)
     }
 }
 

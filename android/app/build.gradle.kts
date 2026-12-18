@@ -19,11 +19,11 @@ val releaseKeystore = providers.environmentVariable("VAMR_KEYSTORE_FILE").orNull
 val releaseKeystorePassword = providers.environmentVariable("VAMR_KEYSTORE_PASSWORD").orNull
 
 android {
-    namespace = "ch.vamr.recorder"
+    namespace = "ch.vamr.slamdunk"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "ch.vamr.recorder"
+        applicationId = "ch.vamr.slamdunk"
         minSdk = 29
         targetSdk = 37
         versionCode = appVersionCode
@@ -102,4 +102,6 @@ dependencies {
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.launcher)
+    // Finds the hub's pairing code in the camera's frames (transfer/CodeScanner.kt). Apache 2.0.
+    implementation(libs.zxing.cpp)
 }

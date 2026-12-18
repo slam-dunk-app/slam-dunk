@@ -19,6 +19,10 @@ export const context = (now: number): Context => ({
     closeDuration: T.motion.pageClose,
     cardAutoDismiss: T.motion.card.autoDismiss,
     undoWindow: T.motion.recordings.undoWindow,
+    reofferAfter: T.motion.pairing.reofferAfter,
+    confirmWithin: T.motion.pairing.confirmWithin,
+    allowWithin: T.motion.pairing.allowWithin,
+    openedOfferFor: T.motion.pairing.openedOfferFor,
   },
 });
 

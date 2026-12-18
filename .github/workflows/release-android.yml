@@ -1,5 +1,5 @@
 # Builds the Android app when a version tag (v1.2.3) is pushed and publishes it as a GitHub
-# release, as vamr-recorder.apk. The README links to the latest one.
+# release, as slam-dunk.apk. The README links to the latest one.
 #
 # Needs two repository secrets (see android/README.md, "Releases"):
 #   VAMR_KEYSTORE_BASE64    the release keystore (PKCS12), base64-encoded
@@ -66,8 +66,8 @@ jobs:
         env:
           CERTIFICATE_SHA256: 7a94e64a1451cf6d1f0dd19cd77b0ced5e0fb849cf37c2d4c5ac69ef9b3c204a
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk vamr-recorder.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs vamr-recorder.apk | tee signers.txt
+          cp android/app/build/outputs/apk/release/app-release.apk slam-dunk.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs slam-dunk.apk | tee signers.txt
           if ! grep -q "certificate SHA-256 digest: $CERTIFICATE_SHA256" signers.txt; then
             echo "::error::Not signed with the release key (certificate SHA-256 $CERTIFICATE_SHA256)"
             exit 1
@@ -76,4 +76,4 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" vamr-recorder.apk --title "VAMR Recorder ${{ steps.version.outputs.name }}" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" slam-dunk.apk --title "SLAM Dunk ${{ steps.version.outputs.name }}" --generate-notes

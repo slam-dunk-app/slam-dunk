@@ -38,7 +38,9 @@ const decompressHandlers = {
 /** Says in plain words why a file with these topics isn't a run. */
 function notARun(topics: Set<string>): Error {
   const missing = REQUIRED.filter((t) => !topics.has(t));
-  if (topics.has("/camera/image_raw") && topics.has("/imu/data_raw") && !topics.has("/slam/pose")) {
+  // A recording's images are lossless or JPEG; the latter on the same topic as a run's.
+  const images = topics.has("/camera/image_raw") || topics.has("/camera/image_raw/compressed");
+  if (images && topics.has("/imu/data_raw") && !topics.has("/slam/pose")) {
     return new Error(
       "This is a recording, not a run: it has the camera and IMU data, but nothing a SLAM backend estimated. Run a backend on it first.",
     );

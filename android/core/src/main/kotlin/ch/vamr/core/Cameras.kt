@@ -26,6 +26,7 @@ data class CapabilityPatch(
     val focus: Measurements.Focus? = null,
     val focusM: Given<Double?>? = null,
     val stabilisation: Measurements.Stabilisation? = null,
+    val distortionCorrection: Measurements.DistortionCorrection? = null,
     val frameTiming: Measurements.Timing? = null,
     val readoutMs: Given<Double?>? = null,
 ) {
@@ -34,6 +35,7 @@ data class CapabilityPatch(
         focus = focus ?: c.focus,
         focusM = focusM?.let { it.value } ?: c.focusM,
         stabilisation = stabilisation ?: c.stabilisation,
+        distortionCorrection = distortionCorrection ?: c.distortionCorrection,
         frameTiming = frameTiming ?: c.frameTiming,
         readoutMs = readoutMs?.let { it.value } ?: c.readoutMs,
     )
@@ -55,6 +57,11 @@ data class DeviceCamera(
     val frameRates: List<Int>,
     /** Where it differs from what the device's cameras can do in general. */
     val capabilities: CapabilityPatch? = null,
+    /**
+     * The rates it can do while the phone's own auto-exposure runs it (behaviour.md, "Exposure");
+     * null for [frameRates].
+     */
+    val autoFrameRates: List<Int>? = null,
 )
 
 /** What the user asked for: [Auto], or one camera. */

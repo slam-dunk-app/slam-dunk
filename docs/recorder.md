@@ -40,21 +40,51 @@ by row without its padding.
 | Focus | Fixed: infinity on the ultra-wide (usually fixed-focus anyway); on a main camera the hyperfocal distance the phone reports, if calibrated, else infinity. | Changing focus changes the intrinsics. |
 | Optical stabilisation | Off, where the lens allows it. Otherwise the status page's "Stabilisation off" line says "Always on". | It moves the image against the IMU. |
 | Video stabilisation | Off. | It warps the image. |
-| Distortion correction | Off, where the camera allows it. | The recorded distortion must match the reported (or calibrated) one. |
+| Distortion correction | Off, where the camera allows it. The status page's "Distortion correction off" line says "Off" once the capture results show it off, "Always on" where the camera can't turn it off, "May be on" where it lists no modes to control it. | The recorded distortion must match the reported (or calibrated) one. |
 | Edge enhancement | Off, where the camera allows it. | It creates false corners. |
 | White balance | Automatic until it settles, then locked. | It shifts the gray levels. |
-| Exposure | Our own auto-exposure (below), where the camera allows manual control; else the camera's, with the frame rate fixed at 30 fps. | |
-| Frame rate | 30 fps. | |
+| Exposure | A setting (below): by default one period of the lights' flicker (10 ms on a 50 Hz grid, 8.3 ms on 60 Hz), with the ISO picked when recording starts, then fixed. | Exposure changes alter what the tracker sees; a whole flicker period shows no banding. |
+| Images | JPEG of quality 90 (`/camera/image_raw/compressed`), or lossless (`/camera/image_raw`) with the setting Lossless images. See below. | JPEG takes about a sixth of the storage; at quality 90 it moves tracked features by a few hundredths of a pixel. |
+| Frame rate | A setting: 10, 15, 30 or 60 fps, by default chosen automatically: the fastest the camera can do at the recording size that the exposure time fits (two flicker periods don't fit a 60 fps frame). See `design/behaviour.md`, "Frame rate". | More frames help tracking; the exposure time, not the rate, deals with flicker. |
+| Power grid | A setting: 50 or 60 Hz, by default guessed from the country (mobile network, else SIM, else the language setting's region; 50 Hz without any). | The exposure times are whole periods of its lights' flicker. |
+
+**Images.** The camera delivers YUV; the app records the luma (Y) plane, 8-bit
+grayscale. By default it stores each image as a JPEG of quality 90, encoded
+with Android's own encoder (`YuvImage`, native libjpeg-turbo) on the
+dataset writer's thread. That encoder only takes colour images, so the
+grayscale image goes in with neutral colour: the JPEG is YCbCr, about 5 %
+larger than a grayscale one, and its luma is the image exactly. On a Pixel 9a
+at 1024 × 768 and 30 fps, a bright scene takes about 2.3 MB/s instead of
+13 MB/s lossless. On such a recording, re-encoded as JPEG of quality 90, KLT
+tracking moved features by 0.02 px (median) against the lossless images, and
+lost no more tracks. With **Lossless images** on, the images are stored as they
+are, and only the bag's zstd compression applies. If the writer can't keep up
+(a slow phone), frames are dropped and counted in `recording.yaml`
+(`extra.dropped.frames_writer_behind`), as before.
 
 **Exposure.** Phones' auto-exposure lets the exposure time grow to a whole
-frame (33 ms) in dim light, which blurs images whenever the phone moves. Ours
-keeps the exposure time at most **10 ms** and raises the sensitivity (ISO)
-instead: a noisy image tracks better than a blurred one. 10 ms also spans a
-whole number of 50 Hz flicker periods. It steers the image's mean brightness
-towards a target, smoothly, and starts from where the last session ended.
-Each frame's exposure time, ISO, focus distance and rolling-shutter readout
-go into `/camera/frame_metadata`. In very dark scenes, images come out dark
-rather than blurred.
+frame (33 ms) in dim light, which blurs images whenever the phone moves. So by
+default the app holds the exposure time at **one period of the lights'
+flicker**, 10 ms on a 50 Hz grid (lights flicker at 100 Hz) and 8.3 ms on a
+60 Hz grid (120 Hz), and picks the sensitivity (ISO) itself: a noisy image
+tracks better than a blurred one, and an exposure of whole flicker periods
+catches the same light in every row, so no bands show. It steers the middle of
+the image to a middle grey, smoothly, and fixes the ISO when recording starts.
+The settings offer two periods too (20 or 16.7 ms, for frame rates up to
+30 fps), At start (the phone's auto-exposure picks it when recording starts,
+then it's fixed) and Automatic exposure (the phone adjusts it throughout, with
+its own anti-banding); with the phone's auto-exposure, only the frame rates it
+lists are possible, plus 10 and 15 fps made from 30 by keeping every third or
+second frame. The power grid is a setting of its own, guessed from the country
+by default. `recording.yaml` records the choice (`extra.recorder.exposure`:
+`automatic`, `at_start`, or the time in ms such as `10` or `8.3`) and the grid
+(`extra.recorder.power_grid_hz`, and `extra.recorder.power_grid`: `automatic`
+or `set`). Only light so bright that even the lowest ISO can't make up for it
+shortens a set time, and then banding can show. Each
+frame's exposure time, ISO (with any gain the phone adds after the
+sensor), focus distance and rolling-shutter readout go
+into `/camera/frame_metadata`. In very dark scenes, images come out dark
+rather than blurred. See `design/behaviour.md`, "Exposure".
 
 **Parameters from the phone.** `camera.device` in `recording.yaml` holds what
 the phone reports, converted to the recorded images:
@@ -150,9 +180,27 @@ boot time. The covariance comes from the reported accuracies (approximated,
 diagonal). Recorded whenever location is allowed and on, as the format
 recommends; turned off in settings, it isn't.
 
+## Magnetometer and barometer
+
+Both at their fastest rate, without batching, while the app is open with
+them on in settings (on by default; neither needs a permission). Phones
+without one record without it, and settings doesn't offer its switch.
+
+- **Magnetometer:** the uncalibrated sensor where it exists
+  (`magnetometer.bias_corrected: false`), with the platform's hard-iron
+  estimate in `/imu/mag_bias`; otherwise the calibrated one. Converted from
+  µT to tesla.
+- **Barometer:** converted from hPa to pascal.
+- **The rates:** `recording.yaml` starts with the sensors' nominal rates; when
+  the recording finishes they're replaced by the rates delivered over it. A
+  recording cut off (the app killed) keeps the nominal ones. Which sensor
+  recorded is in `extra.recorder.magnetometer_sensor` and
+  `extra.recorder.barometer_sensor`.
+- Like the IMU and GPS, only on the camera's clock (see Timestamps).
+
 ## Writing
 
-- Samples from the camera, IMU and GPS go to a writer thread, so capture never
+- Samples from the camera and every sensor go to a writer thread, so capture never
   waits for the disk. If the writer falls behind by more than 8 frames, new
   frames are dropped and counted (`extra.dropped` in `recording.yaml`).
 - The writer holds samples for half a second and writes them in timestamp
@@ -183,12 +231,14 @@ the 300 MB reserve, divided by the bytes a second of recording takes. That
 rate comes from the camera settings (pixels per frame times frames per
 second) and the bytes per pixel the last five recordings took, the largest of
 them: dark, noisy scenes compress worse, and an estimate that is too long
-would stop a recording early. Before the first recording it assumes 0.65
-bytes per pixel. On a Pixel 9a two recordings took 0.56 (bright) and 0.62
-(partly dark). While recording, the rate is this recording's own over the last
+would stop a recording early. JPEG and lossless recordings each have their
+own estimate, learned from the recordings made that way. Before the first
+recording it assumes 0.15 bytes per pixel for JPEG and 0.65 for lossless. On a
+Pixel 9a a bright JPEG recording took 0.10, and two lossless ones took 0.56
+(bright) and 0.62 (partly dark). While recording, the rate is this recording's own over the last
 10 s whenever that is higher.
 
-Recordings go to `Documents/VAMR Recorder/<yyyy-MM-dd_HH-mm-ss>/`, a shared
+Recordings go to `Documents/SLAM Dunk/<yyyy-MM-dd_HH-mm-ss>/`, a shared
 folder the file manager and a computer over USB can see. (Android 10: the
 app's own folder under `Android/data`, since it can't write to shared
 folders without a storage permission.) Share sends a zip of the dataset
@@ -204,7 +254,7 @@ Debug builds take intent extras that make any phone behave like one lacking
 something:
 
 ```sh
-adb shell am start -n ch.vamr.recorder/.MainActivity \
+adb shell am start -n ch.vamr.slamdunk/.MainActivity \
   --ez manual_exposure false --ez boot_clock false
 ```
 

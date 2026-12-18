@@ -12,7 +12,16 @@ import {
   unavailableCamera,
   usable,
 } from "./cameras.ts";
-import { rateInUse, unavailableChoice } from "./frame-rate.ts";
+import { FRAME_RATES, unavailableChoice } from "./frame-rate.ts";
+import {
+  EXPOSURE_PERIODS,
+  exposureMs,
+  fitsFrame,
+  formatMs,
+  unavailableExposure,
+  type ExposureChoice,
+} from "./exposure.ts";
+import type { MainsHz } from "./grid.ts";
 import {
   CALIBRATION_MOTION_MS,
   CALIBRATION_STILL_MS,
@@ -21,11 +30,16 @@ import {
   cameraCapabilities,
   cameraRates,
   chosenCalibration,
+  exposureFits,
+  frameRate,
+  grid,
+  possibleRates,
   type AppState,
   type Calibrating,
   type Calibration,
   type CalibrationResult,
   type CalibrationValues,
+  type Laptop,
   type Level,
   type Measurements,
   type OwnValues,
@@ -45,8 +59,11 @@ export type IconName =
   | "delete"
   | "download"
   | "folder"
+  | "barometer"
   | "gps"
   | "imu"
+  | "magnetometer"
+  | "laptop"
   | "recordings"
   | "settings"
   | "share"
@@ -71,7 +88,7 @@ export interface Issue {
 export type RowState = "healthy" | "warning" | "error" | "off" | "info";
 
 export interface Row {
-  readonly id: Sensor | "storage";
+  readonly id: Sensor | "magnetometer" | "barometer" | "storage";
   readonly icon: IconName;
   readonly name: string;
   readonly state: RowState;
@@ -141,8 +158,8 @@ export function issues(s: AppState): Issue[] {
       card: `${missing.name} not available – recording with ${instead}`,
     });
   }
-  const chosen = unavailableChoice(on.frameRate, rates);
-  const rate = rateInUse(on.frameRate, rates, m.mainsHz);
+  const chosen = unavailableChoice(on.frameRate, possibleRates(s));
+  const rate = frameRate(s);
   if (chosen !== null && rate !== null) {
     list.push({
       id: "camera",
@@ -368,7 +385,32 @@ export function rows(s: AppState): Row[] {
     detail: `${formatSize(m.freeBytes)} free`,
   };
 
-  return [cameraRow, imu, gps, storage];
+  // Only where the device has them, like their switches.
+  const extra = (id: "magnetometer" | "barometer", name: string): Row | null => {
+    const sensor = m[id];
+    if (sensor === null) return null;
+    if (!on[id]) return off(id, id, name);
+    // Like the IMU, recorded only on the camera's clock.
+    return m.imu.onCameraClock
+      ? {
+          id,
+          icon: id,
+          name,
+          state: "healthy",
+          word: "Healthy",
+          detail: `${sensor.rateHz} Hz · synced with camera`,
+        }
+      : { id, icon: id, name, state: "info", word: "Can't sync", detail: "Not recorded" };
+  };
+
+  return [
+    cameraRow,
+    imu,
+    gps,
+    extra("magnetometer", "Magnetometer"),
+    extra("barometer", "Barometer"),
+    storage,
+  ].filter((r) => r !== null);
 }
 
 /** Has it, hasn't, or the platform can't say. */
@@ -393,7 +435,13 @@ export function capabilities(s: AppState): Record<Row["id"], Capability[]> {
   const cameraLines: Capability[] =
     p.camera === "granted" && used && usable(used)
       ? [
-          line("exposure", "Manual exposure", c.manualExposure, "Set by the app", "Automatic"),
+          line(
+            "exposure",
+            "Manual exposure",
+            c.manualExposure,
+            "Exposure time and ISO",
+            "Auto-exposure only",
+          ),
           {
             id: "focus",
             name: "Focus locked",
@@ -415,6 +463,15 @@ export function capabilities(s: AppState): Record<Row["id"], Capability[]> {
               on: { has: "no" as const, value: "Always on" },
               unknown: { has: "unknown" as const, value: "May be on" },
             }[c.stabilisation],
+          },
+          {
+            id: "distortion-correction",
+            name: "Distortion correction off",
+            ...{
+              off: { has: "yes" as const, value: "Off" },
+              on: { has: "no" as const, value: "Always on" },
+              unknown: { has: "unknown" as const, value: "May be on" },
+            }[c.distortionCorrection],
           },
           line(
             "frame-timing",
@@ -462,7 +519,7 @@ export function capabilities(s: AppState): Record<Row["id"], Capability[]> {
         ),
       ]
     : [];
-  return { camera: cameraLines, imu, gps: [], storage };
+  return { camera: cameraLines, imu, gps: [], magnetometer: [], barometer: [], storage };
 }
 
 const line = (id: string, name: string, has: boolean, yes: string, no: string): Capability => ({
@@ -472,7 +529,7 @@ const line = (id: string, name: string, has: boolean, yes: string, no: string): 
   value: has ? yes : no,
 });
 
-const off = (id: Sensor, icon: IconName, name: string): Row => ({
+const off = (id: Row["id"], icon: IconName, name: string): Row => ({
   id,
   icon,
   name,
@@ -729,12 +786,20 @@ export function unsupportedMessage(
 export const SETTINGS = {
   autoCamera: { name: "Automatic camera", detail: "The widest back camera" },
   camera: { name: "Camera", detail: "" },
-  imu: { name: "IMU", detail: "Gyroscope and accelerometer" },
-  gps: { name: "GPS", detail: "Position, about once a second" },
+  imu: { name: "IMU", detail: "Rotation and acceleration" },
+  gps: { name: "GPS", detail: "Position" },
+  magnetometer: { name: "Magnetometer", detail: "Magnetic field" },
+  barometer: { name: "Barometer", detail: "Air pressure" },
+  losslessImages: { name: "Lossless images", detail: "Exact pixels, about 6 times the storage" },
   autoFrameRate: {
     name: "Automatic frame rate",
-    detail: "Best rate for this camera and the local lights",
+    detail: "The fastest the camera and exposure allow",
   },
+  autoExposure: {
+    name: "Automatic exposure",
+    detail: "The phone adjusts it, also while recording",
+  },
+  autoGrid: { name: "Automatic power grid", detail: "Matches the local lights" },
 } as const;
 
 /** The name of the camera in use: "Ultra-wide", "Front". Null without one. */
@@ -842,23 +907,106 @@ export function cameraChoice(s: AppState): CameraChoice {
 export const cameraLabel = (o: CameraOption): string =>
   `${o.name}, ${o.detail}${o.chosenButUnavailable ? ", chosen, not available" : ""}`;
 
-/** "About 1.4 GB per minute": what a minute takes at the rate in use. */
-export const perMinute = (m: Measurements): string =>
-  `About ${formatSize(m.dataRate * 60)} per minute`;
+/** A note under a control: why a choice isn't used (a warning), or why one can't be picked. */
+export interface Note {
+  readonly text: string;
+  readonly level: "warning" | "info";
+}
 
-/** The note while a manual choice can't be used on this camera, else null. */
-export function frameRateNote(s: AppState): string | null {
-  const frameRates = cameraRates(s);
-  const chosen = unavailableChoice(s.settings.frameRate, frameRates);
-  const used = rateInUse(s.settings.frameRate, frameRates, s.measurements.mainsHz);
-  if (chosen === null || used === null) return null;
-  return `${chosen} fps isn't available on this camera. Recording at ${used} fps.`;
+/** "10 ms", "8.3 ms": an exposure time as the controls and notes show it. */
+const ms = (c: Exclude<ExposureChoice, "start">, mains: MainsHz): string =>
+  `${formatMs(exposureMs(c, mains))} ms`;
+
+/** The longest time of the exposure control that fits a frame at `fps`, as text; null if none. */
+function longestFitting(fps: number, mains: MainsHz): string | null {
+  const fits = EXPOSURE_PERIODS.filter((p) => fitsFrame(exposureMs(p, mains), fps));
+  const longest = fits[fits.length - 1];
+  return longest === undefined ? null : ms(longest, mains);
+}
+
+/**
+ * The note under the frame rate control, else null: why a manual choice isn't used (a warning),
+ * or which rate the exposure time rules out (info).
+ */
+export function frameRateNote(s: AppState): Note | null {
+  const possible = possibleRates(s);
+  const chosen = unavailableChoice(s.settings.frameRate, possible);
+  const used = frameRate(s);
+  const mains = grid(s);
+  if (chosen !== null && used !== null) {
+    const instead = `Recording at ${used} fps.`;
+    // The camera can do it, but not with the exposure time.
+    const exposure = longestFitting(chosen, mains);
+    if (cameraRates(s).includes(chosen) && exposure) {
+      return {
+        text: `${chosen} fps needs an exposure of ${exposure}. ${instead}`,
+        level: "warning",
+      };
+    }
+    // Possible with an exposure time, but not while the phone's auto-exposure runs the camera.
+    if (camera(s)?.frameRates.includes(chosen)) {
+      return { text: `${chosen} fps needs an exposure time set. ${instead}`, level: "warning" };
+    }
+    return {
+      text: `${chosen} fps isn't available on this camera. ${instead}`,
+      level: "warning",
+    };
+  }
+  const ruledOut = cameraRates(s).find((r) => !possible.includes(r));
+  const exposure = ruledOut === undefined ? null : longestFitting(ruledOut, mains);
+  if (ruledOut === undefined || exposure === null) return null;
+  return { text: `${ruledOut} fps needs an exposure of ${exposure}.`, level: "info" };
 }
 
 /** What a screen reader says for a rate of the frame rate control. */
 export function frameRateLabel(rate: number, chosenButUnavailable: boolean): string {
   return `${rate} frames per second${chosenButUnavailable ? ", chosen, not available on this camera" : ""}`;
 }
+
+/**
+ * The note under the exposure control, else null: a time chosen that the camera can't do (a
+ * warning), or a time the manual frame rate rules out (info).
+ */
+export function exposureNote(s: AppState): Note | null {
+  const mains = grid(s);
+  const chosen = unavailableExposure(s.settings.exposure, cameraCapabilities(s).manualExposure);
+  if (chosen !== null) {
+    return {
+      text: `${ms(chosen, mains)} needs manual exposure, which this camera doesn't have. Fixing it at the start instead.`,
+      level: "warning",
+    };
+  }
+  if (!cameraCapabilities(s).manualExposure) return null;
+  const ruledOut = EXPOSURE_PERIODS.find((p) => !exposureFits(s, p));
+  if (ruledOut === undefined) return null;
+  const time = exposureMs(ruledOut, mains);
+  const fastest = [...FRAME_RATES].reverse().find((r) => fitsFrame(time, r));
+  if (fastest === undefined) return null;
+  return { text: `${ms(ruledOut, mains)} needs ${fastest} fps or less.`, level: "info" };
+}
+
+/** The text of a segment of the exposure control: "At start", "10 ms", "8.3 ms". */
+export const exposureSegment = (c: ExposureChoice, mains: MainsHz): string =>
+  c === "start" ? "At start" : ms(c, mains);
+
+/** What a screen reader says for a segment of the exposure control. */
+export function exposureLabel(
+  c: ExposureChoice,
+  mains: MainsHz,
+  chosenButUnavailable: boolean,
+): string {
+  const name =
+    c === "start"
+      ? "Set by the phone at the start"
+      : `${formatMs(exposureMs(c, mains))} milliseconds`;
+  return `${name}${chosenButUnavailable ? ", chosen, not available on this camera" : ""}`;
+}
+
+/** The text of a segment of the power grid control: "50 Hz". */
+export const gridSegment = (mains: MainsHz): string => `${mains} Hz`;
+
+/** What a screen reader says for a segment of the power grid control. */
+export const gridLabel = (mains: MainsHz): string => `${mains} hertz`;
 
 export const TEXT = {
   pageTitle: {
@@ -868,6 +1016,10 @@ export const TEXT = {
     calibration: "New calibration",
   },
   frameRateGroup: "Frame rate",
+  exposureGroup: "Exposure",
+  gridGroup: "Power grid",
+  exposureNotFixed:
+    "Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure.",
   cameraGroup: "Camera",
   showFolder: "Show folder",
   share: "Share",
@@ -882,6 +1034,16 @@ export const TEXT = {
   notDownloaded: "Not downloaded",
   introCard: "Browser version: recordings are lower quality than with the Android app.",
   downloadCard: "Recording saved – download it to keep it",
+  pair: "Pair",
+  allow: "Allow",
+  openSettings: "Open settings",
+  remove: "Remove",
+  laptopsGroup: "Laptops",
+  localNetworkPin: {
+    title: "Network access off",
+    detail: "Laptops can't fetch recordings.",
+  },
+  noLaptop: { name: "No laptop yet", detail: "Point the camera at the code on the hub's page." },
   close: "Close",
   startRecording: "Start recording",
   stopRecording: "Stop recording",
@@ -929,6 +1091,41 @@ export const TEXT = {
     error: "Status: cannot record",
   },
 } as const;
+
+/** The pairing card's text. */
+export const pairText = (laptop: string): string => `Pair with ${laptop}?`;
+export const pairedText = (laptop: string): string => `Paired with ${laptop}`;
+export const waitingText = (laptop: string): string => `Waiting for ${laptop}…`;
+export const hotspotText = (laptop: string): string => `Connect ${laptop} to this phone's hotspot`;
+export const localNetworkText = (laptop: string): string =>
+  `Network access off – needed to pair with ${laptop}`;
+
+/** A paired laptop's row in settings: "Connected", "Last seen 14:32", … */
+export function laptopDetail(s: AppState, l: Laptop, now: number): string {
+  if (s.sending?.laptopId === l.id) return "Sending";
+  if (l.connected) return "Connected";
+  if (l.lastSeen === null) return "Not connected yet";
+  const d = new Date(l.lastSeen);
+  const today = dayNumber(new Date(now)) === dayNumber(d);
+  return today
+    ? `Last seen ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    : `Last seen ${d.getDate()} ${MONTHS[d.getMonth()] ?? ""}`;
+}
+
+/**
+ * Where a recording is, at the end of its detail: "Sending to charge · 45 %" while a laptop
+ * fetches it, "On charge" or "On 2 laptops" once fetched; null otherwise and on the web.
+ */
+export function recordingPlace(s: AppState, r: Recording): string | null {
+  const name = (id: string) => s.laptops.find((l) => l.id === id)?.name;
+  if (s.sending?.recordingId === r.id) {
+    const to = name(s.sending.laptopId);
+    if (to) return `Sending to ${to} · ${Math.round(s.sending.fraction * 100)} %`;
+  }
+  const on = (r.onLaptops ?? []).map(name).filter((n): n is string => n !== undefined);
+  if (on.length === 0) return null;
+  return on.length === 1 ? `On ${on[0]}` : `On ${on.length} laptops`;
+}
 
 export function recordingsSummary(list: readonly Recording[]): string {
   if (!list.length) return "";

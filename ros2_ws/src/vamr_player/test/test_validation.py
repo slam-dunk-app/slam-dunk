@@ -54,7 +54,7 @@ def test_invalid_camera_parameters_are_rejected(tmp_path: Path) -> None:
     # camera.device is checked through a $ref into the schema's $defs.
     bad_yaml = (
         "format: vamr-dataset\n"
-        "format_version: 2\n"
+        "format_version: 5\n"
         "camera:\n"
         "  device:\n"
         "    intrinsics: [500.0, 500.0, 320.0]\n"

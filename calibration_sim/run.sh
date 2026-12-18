@@ -20,7 +20,7 @@ phones=("$@")
 mkdir -p "$out"
 
 app_test() {
-    (cd "$here/../android" && ./gradlew :app:testDebugUnitTest --tests "ch.vamr.recorder.calibration.SimulatedPhoneTest.$1" ${GRADLE_ARGS:-})
+    (cd "$here/../android" && ./gradlew :app:testDebugUnitTest --tests "ch.vamr.slamdunk.calibration.SimulatedPhoneTest.$1" ${GRADLE_ARGS:-})
 }
 
 # While the app's calibration runs, nobody can read the true values: every truth folder is locked.

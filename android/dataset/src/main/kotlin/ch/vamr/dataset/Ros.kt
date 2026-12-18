@@ -25,6 +25,17 @@ enum class Topic(
         uint8[] data
         """.trimIndent() + "\n" + Schemas.HEADER + Schemas.TIME,
     ),
+    /** JPEG images; a dataset has these or [IMAGE] (docs/dataset-format.md, "Images"). */
+    COMPRESSED_IMAGE(
+        "/camera/image_raw/compressed",
+        "sensor_msgs/msg/CompressedImage",
+        "RIHS01_15640771531571185e2efc8a100baf923961a4d15d5569652e6cb6691e8e371a",
+        """
+        std_msgs/Header header
+        string format
+        uint8[] data
+        """.trimIndent() + "\n" + Schemas.HEADER + Schemas.TIME,
+    ),
     IMU(
         "/imu/data_raw",
         "sensor_msgs/msg/Imu",
@@ -42,13 +53,14 @@ enum class Topic(
     FRAME_METADATA(
         "/camera/frame_metadata",
         "vamr_msgs/msg/FrameMetadata",
-        "RIHS01_3f4b1cd4f64a1dd231de98441daeafad90829a00e12de7bf68b4336eb5ca88f1",
+        "RIHS01_5057d41b5bf87e9a717d8af941818587f7a01dd2bedaebb381a77489fc284528",
         """
         std_msgs/Header header
         float64 exposure_time_s
         float64 rolling_shutter_readout_s
         float32 iso
         float32 focus_distance_diopters
+        float32 post_raw_gain
         """.trimIndent() + "\n" + Schemas.HEADER + Schemas.TIME,
     ),
     GPS(
@@ -69,12 +81,32 @@ enum class Topic(
         uint8 position_covariance_type
         """.trimIndent() + "\n" + Schemas.HEADER + Schemas.TIME + Schemas.NAV_SAT_STATUS,
     ),
+    MAG("/imu/mag", MAGNETIC_FIELD_TYPE, MAGNETIC_FIELD_HASH, MAGNETIC_FIELD_SCHEMA),
+    MAG_BIAS("/imu/mag_bias", MAGNETIC_FIELD_TYPE, MAGNETIC_FIELD_HASH, MAGNETIC_FIELD_SCHEMA),
+    PRESSURE(
+        "/baro/pressure",
+        "sensor_msgs/msg/FluidPressure",
+        "RIHS01_22dfb2b145a0bd5a31a1ac3882a1b32148b51d9b2f3bab250290d66f3595bc32",
+        """
+        std_msgs/Header header
+        float64 fluid_pressure
+        float64 variance
+        """.trimIndent() + "\n" + Schemas.HEADER + Schemas.TIME,
+    ),
     ;
 
     companion object {
         fun byTopic(topic: String): Topic? = entries.firstOrNull { it.topic == topic }
     }
 }
+
+private const val MAGNETIC_FIELD_TYPE = "sensor_msgs/msg/MagneticField"
+private const val MAGNETIC_FIELD_HASH = "RIHS01_e80f32f56a20486c9923008fc1a1db07bbb273cbbf6a5b3bfa00835ee00e4dff"
+private val MAGNETIC_FIELD_SCHEMA = """
+    std_msgs/Header header
+    geometry_msgs/Vector3 magnetic_field
+    float64[9] magnetic_field_covariance
+""".trimIndent() + "\n" + Schemas.HEADER + Schemas.TIME + Schemas.VECTOR3
 
 /** Definitions of the nested types, in the layout rosbag2 uses (and `rosbags`, which we match). */
 private object Schemas {
@@ -92,6 +124,7 @@ private object Schemas {
 const val CAMERA_FRAME = "camera"
 const val IMU_FRAME = "imu"
 const val GPS_FRAME = "gps"
+const val BAROMETER_FRAME = "barometer"
 
 /**
  * Writes one message in CDR (little-endian, with the 4-byte encapsulation header) straight into
@@ -152,6 +185,12 @@ class Cdr(private val sink: ByteSink) {
     }
 
     fun f64s(values: DoubleArray) = values.forEach(::f64)
+
+    /** A uint8[] sequence of [length] bytes of [src] from [offset]. */
+    fun bytes(src: ByteArray, offset: Int, length: Int) {
+        u32(length.toLong())
+        sink.bytes(src, offset, length)
+    }
 
     /** A uint8[] sequence: count, then bytes. Copies [height] rows of [width] bytes. */
     fun rows(src: ByteArray, offset: Int, rowStride: Int, width: Int, height: Int) {

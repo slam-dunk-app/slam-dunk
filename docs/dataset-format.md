@@ -1,6 +1,6 @@
 # Dataset format
 
-Version 2.
+Version 5.
 
 Every recording we process, whichever phone app made it, is in this format.
 Calibration, the SLAM backends and evaluation only read this format, so a new
@@ -58,18 +58,19 @@ Only `format` and `format_version` are required.
 
 ```yaml
 format: vamr-dataset
-format_version: 2
+format_version: 5
 
 device:                         # who recorded it; for diagnosis only
   model: Google Pixel 9a
   platform: android 16
-  recorder: vamr-recorder 0.1.0
+  recorder: slam-dunk 0.1.0
 
 camera:
   id: back ultra-wide (3)       # which camera
   facing: back                  # back | front
   timestamp_refers_to: start_of_exposure
   rolling_shutter_readout_s: 0.018
+  jpeg_quality: 90              # images are JPEGs of this quality
   device:                       # values the phone or platform provides
     intrinsics: [499.6, 499.6, 359.5, 639.5]
     distortion: {model: radtan, values: [0.0137, -0.0239, 0.00003, 0.00067]}
@@ -88,6 +89,13 @@ imu:
     gyro_noise_density: 0.002
     gyro_random_walk: 0.0002
 
+magnetometer:
+  rate_hz: 100
+  bias_corrected: false
+
+barometer:
+  rate_hz: 25
+
 extra: {}                       # anything recorder-specific
 ```
 
@@ -104,6 +112,7 @@ Free text, all optional: `model` (phone model), `platform` (OS and version),
 | `facing` | `back` or `front`. |
 | `timestamp_refers_to` | What an image's timestamp marks: `start_of_exposure`, `middle_of_exposure` or `unknown`. On Android it's `start_of_exposure` (documented for `CaptureResult.SENSOR_TIMESTAMP`). |
 | `rolling_shutter_readout_s` | Nominal time from reading the first to the last image row, in seconds. Per-frame values, if any, are in `/camera/frame_metadata`. |
+| `jpeg_quality` | The quality (1–100, as libjpeg counts it) the images were encoded with, if they are JPEGs (`/camera/image_raw/compressed`). Only with JPEG images, and optional there: an importer may not know it. |
 | `device` | Camera parameters as the phone or platform provides them: factory calibration, platform defaults, or values derived from conventions. See below. |
 | `calibration` | The same parameters, from a calibration. |
 
@@ -128,6 +137,23 @@ Leave the whole section out if there's no IMU data.
 | `bias_corrected` | `true` if the platform already subtracted its own bias estimate (Android `TYPE_GYROSCOPE`), `false` for raw values (Android `TYPE_GYROSCOPE_UNCALIBRATED`). Raw values are preferable: the platform's bias estimate can change suddenly, which VIO sees as a jump. |
 | `calibration` | IMU noise from a calibration (e.g. an Allan variance): `accel_noise_density` (m/s²/√Hz), `accel_random_walk` (m/s³/√Hz), `gyro_noise_density` (rad/s/√Hz), `gyro_random_walk` (rad/s²/√Hz). Phones don't report these. |
 
+### magnetometer
+
+Leave the whole section out if there's no magnetometer data.
+
+| Field | Meaning |
+|---|---|
+| `rate_hz` | Sampling rate, in Hz, as delivered (the Android app measures it over the recording). |
+| `bias_corrected` | `true` if the platform already subtracted its estimate of the phone's own field (hard-iron bias; Android `TYPE_MAGNETIC_FIELD`), `false` for raw values (Android `TYPE_MAGNETIC_FIELD_UNCALIBRATED`). Raw values are preferable, as for the IMU: the estimate can jump. The estimate itself, if the platform provides one, is in `/imu/mag_bias`. |
+
+### barometer
+
+Leave the whole section out if there's no barometer data.
+
+| Field | Meaning |
+|---|---|
+| `rate_hz` | Sampling rate, in Hz, as delivered (the Android app measures it over the recording). |
+
 ### extra
 
 Free-form, for anything recorder-specific that doesn't fit above. Nothing in
@@ -137,17 +163,51 @@ the pipeline relies on it.
 
 | Topic | Type | |
 |---|---|---|
-| `/camera/image_raw` | `sensor_msgs/msg/Image` | **Required.** |
+| `/camera/image_raw` | `sensor_msgs/msg/Image` | **Required:** exactly one of these two. |
+| `/camera/image_raw/compressed` | `sensor_msgs/msg/CompressedImage` | |
 | `/imu/data_raw` | `sensor_msgs/msg/Imu` | Optional. |
 | `/camera/frame_metadata` | `vamr_msgs/msg/FrameMetadata` | Optional. |
 | `/gps/fix` | `sensor_msgs/msg/NavSatFix` | Optional. |
+| `/imu/mag` | `sensor_msgs/msg/MagneticField` | Optional. |
+| `/imu/mag_bias` | `sensor_msgs/msg/MagneticField` | Optional, only with `/imu/mag`. |
+| `/baro/pressure` | `sensor_msgs/msg/FluidPressure` | Optional. |
 
-### /camera/image_raw
+### Images
 
-- Encoding `mono8`, `frame_id: camera`. All images have the same size; the
+A dataset stores its images one of two ways, on one of two topics:
+
+- **Lossless** on `/camera/image_raw`: the pixels as the camera delivered
+  them. Large: about 0.6 bytes per pixel after the bag's compression, so
+  about 13 MB/s at 1024×768 and 30 fps.
+- **JPEG** on `/camera/image_raw/compressed`: about 6 times smaller at quality
+  90, which is what the Android app records by default. At that quality, JPEG
+  moved tracked features by a few hundredths of a pixel in our tests, far
+  below the noise odometry assumes for them (OpenVINS: 1 px by default, more
+  with a rolling shutter).
+
+Either way:
+
+- 8-bit grayscale, `frame_id: camera`. All images have the same size; the
   intrinsics refer to it.
 - `header.stamp` is the image's timestamp, see `camera.timestamp_refers_to`.
 - Timestamps strictly increase.
+
+### /camera/image_raw
+
+`sensor_msgs/msg/Image` with encoding `mono8`.
+
+### /camera/image_raw/compressed
+
+`sensor_msgs/msg/CompressedImage` with `format: "mono8; jpeg compressed
+mono8"`, the name ROS's `image_transport` gives a JPEG of a `mono8` image.
+`data` is a baseline JPEG of 8 bits per sample, either:
+
+- grayscale (one component), or
+- YCbCr (three components) with neutral colour, as Android's built-in JPEG
+  encoder writes it. It's about 5 % larger.
+
+The image is the JPEG's luma: decode it as grayscale. `camera.jpeg_quality`
+says the quality it was encoded with.
 
 ### /imu/data_raw
 
@@ -173,8 +233,12 @@ float64 exposure_time_s            # exposure time of this frame
 float64 rolling_shutter_readout_s  # time from first to last image row
 float32 iso                        # sensor sensitivity (ISO)
 float32 focus_distance_diopters    # 1 / focus distance in m; 0 = infinity
+float32 post_raw_gain              # gain the image processor adds after the sensor; 1 = none
 ```
 
+`iso` is what the sensor reports; some phones' auto-exposure brightens the
+image further after the sensor (Android's `CONTROL_POST_RAW_SENSITIVITY_BOOST`),
+and `post_raw_gain` is that factor. The total gain is `iso × post_raw_gain`.
 Unknown values are NaN. MCAP stores the message definition in the file, so
 tools that don't know the type (e.g. Lichtblick) can still read it.
 
@@ -191,11 +255,42 @@ as it is for the camera.
 GPS reveals where a recording was made. Check that before publishing a
 dataset.
 
+### /imu/mag
+
+- `magnetic_field` in tesla (Android reports µT: multiply by 1e-6), in the IMU
+  frame: phones report the magnetometer in the same axes as the IMU.
+  `frame_id: imu`.
+- Raw or bias-corrected, see `magnetometer.bias_corrected`. Soft-iron effects
+  (distortion of the field by the phone itself) are never corrected.
+- `magnetic_field_covariance` is all zeros (unknown).
+- Indoors, the field is distorted by steel, electronics and the phone's own
+  magnets (speaker, lens stabilization). Treat the heading it gives with care.
+
+### /imu/mag_bias
+
+- The platform's estimate of the phone's own field (hard-iron bias) at the
+  time of the `/imu/mag` message with the same `header.stamp`; one per
+  `/imu/mag` message. Same units, frame and covariance as `/imu/mag`.
+- Only with raw values (`magnetometer.bias_corrected: false`). The corrected
+  field is `/imu/mag` minus `/imu/mag_bias`.
+
+### /baro/pressure
+
+- `fluid_pressure` in pascal (Android reports hPa: multiply by 100).
+  `frame_id: barometer`. `variance` is 0 (unknown).
+- Absolute pressure drifts with the weather; changes over minutes show
+  changes in height, about 12 Pa per metre near sea level. Wind, air
+  conditioning and closing doors disturb it too.
+
+Magnetometer and barometer have no rule about covering the images: they're
+extras, and nothing in the pipeline relies on them.
+
 ## Storage
 
 - Storage plugin MCAP. Chunk compression with zstd is recommended: it roughly
-  halves the size of image data without loss, and every reader decompresses
-  it transparently. `vamr_dataset` writes zstd-compressed MCAP.
+  halves the size of lossless images, and every reader decompresses it
+  transparently. (JPEG images hardly compress further, but the other topics
+  still do.) `vamr_dataset` writes zstd-compressed MCAP.
 - rosbag2 metadata version 8 or later.
 - Messages should be written in timestamp order across all topics, with the
   bag's receive time equal to `header.stamp`.
@@ -208,6 +303,37 @@ dataset.
 - ROS tools that publish or print `/camera/frame_metadata` need the
   `vamr_msgs` package built. Backends don't use that topic; play only the
   topics they need (`ros2 bag play --topics ...`).
+- Most ROS nodes subscribe to `sensor_msgs/Image`. Our dataset player
+  decodes JPEG images and publishes them on `/camera/image_raw`, so backends
+  get the same messages either way (see the
+  [backend interface](backend-interface.md)). With `ros2 bag play`,
+  `image_transport`'s `republish` node does the same.
+- `convert-images` (in `vamr_dataset`) stores a dataset's images the other
+  way, e.g. to make a lossless recording smaller.
+
+## Changes from version 4
+
+- Images can be JPEGs, on `/camera/image_raw/compressed`
+  (`sensor_msgs/msg/CompressedImage`), with their quality in
+  `camera.jpeg_quality`. A dataset has exactly one of the two image topics.
+- Tools read version 5 only. A version 4 dataset becomes a valid version 5
+  dataset by changing `format_version` to 5 in `recording.yaml`, since its
+  images are lossless, which version 5 still allows.
+
+## Changes from version 3
+
+- `/camera/frame_metadata` gains `post_raw_gain`, appended after the other
+  fields.
+- Tools read version 4 only. A version 3 dataset becomes a valid version 4
+  dataset by changing `format_version` to 4 in `recording.yaml`; its frame
+  metadata has no `post_raw_gain`, which reads as unknown.
+
+## Changes from version 2
+
+- New optional `magnetometer` and `barometer` sections, and topics
+  `/imu/mag`, `/imu/mag_bias` and `/baro/pressure`.
+- Tools read version 3 only. A version 2 dataset becomes a valid version 3
+  dataset by changing `format_version` to 3 in `recording.yaml`.
 
 ## Changes from version 1
 

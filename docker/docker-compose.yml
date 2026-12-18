@@ -3,7 +3,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: ${VAMR_IMAGE:-ghcr.io/vamr-team/slam_smartphone:latest}
+    image: ${VAMR_IMAGE:-ghcr.io/slam-dunk-app/slam-dunk:latest}
     pull_policy: missing
     container_name: vamr_backend
     # Run as the calling user, so that recorded runs belong to them.
@@ -32,14 +32,15 @@ services:
   # the backend and view the runs. Same image; only started when asked for.
   hub:
     profiles: ["hub"]
-    image: ${VAMR_IMAGE:-ghcr.io/vamr-team/slam_smartphone:latest}
+    image: ${VAMR_IMAGE:-ghcr.io/slam-dunk-app/slam-dunk:latest}
     pull_policy: missing
     container_name: vamr_hub
     user: "${VAMR_UID:-0}:${VAMR_GID:-0}"
     init: true
     stop_grace_period: 20s
     ports:
-      # Only reachable from this computer.
+      # Only reachable from this computer. Phones don't connect here: the hub
+      # connects to them (hub/vamr_hub/phones.py).
       - "127.0.0.1:${VAMR_HUB_PORT:-8080}:8080"
     volumes:
       - "${VAMR_HUB_LIBRARY:-../library}:/library"
@@ -52,5 +53,6 @@ services:
       - VAMR_HUB_LIBRARY=/library
       - VAMR_HUB_APP=/opt/vamr/hub/app
       - VAMR_HUB_RATE=${VAMR_HUB_RATE:-1.0}
+      - VAMR_HUB_NAME=${VAMR_HUB_NAME:-}
     working_dir: /opt/vamr/hub
     command: ["python3", "-m", "vamr_hub"]

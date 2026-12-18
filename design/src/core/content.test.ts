@@ -19,11 +19,35 @@ import { scenarios, state } from "./test-support.ts";
 describe("status rows", () => {
   it("show healthy sensors with their measured numbers", () => {
     expect(rows(state()).map((r) => [r.name, r.word, r.detail])).toEqual([
-      ["Camera", "Healthy", "Ultra-wide · 720p · 50 fps"],
+      ["Camera", "Healthy", "Ultra-wide · 720p · 60 fps"],
       ["IMU", "Healthy", "200 Hz · synced with camera"],
       ["GPS", "Healthy", "±4 m · once a second"],
-      ["Storage", "≈ 16 min left", "23.0 GB free"],
+      ["Magnetometer", "Healthy", "100 Hz · synced with camera"],
+      ["Barometer", "Healthy", "25 Hz · synced with camera"],
+      ["Storage", "≈ 14 min left", "23.0 GB free"],
     ]);
+  });
+
+  it("show the magnetometer and barometer only where the device has them", () => {
+    const ids = (s: AppState) => rows(s).map((r) => r.id);
+    expect(ids(state({ profile: "no-barometer" }))).not.toContain("barometer");
+    expect(ids(state({ profile: "no-barometer" }))).toContain("magnetometer");
+    expect(rows(state({ magnetometer: false })).find((r) => r.id === "magnetometer")).toMatchObject(
+      { state: "off", word: "Off" },
+    );
+  });
+
+  it("don't record the magnetometer and barometer off the camera's clock either", () => {
+    const s = state();
+    const unsynced = {
+      ...s,
+      measurements: { ...s.measurements, imu: { ...s.measurements.imu, onCameraClock: false } },
+    };
+    expect(rows(unsynced).find((r) => r.id === "barometer")).toMatchObject({
+      state: "info",
+      word: "Can't sync",
+      detail: "Not recorded",
+    });
   });
 
   it("grey out sensors that are off, even without permission", () => {
@@ -69,6 +93,18 @@ describe("platform limits", () => {
     expect(rows(s)[0]).toMatchObject({ state: "healthy", word: "Healthy" });
     expect(issues(s)).toEqual([]);
     expect(capabilities(s).camera.find((c) => c.id === "stabilisation")).toMatchObject({
+      has: "no",
+      value: "Always on",
+    });
+  });
+
+  it("show a camera that keeps its distortion correction on as a limitation, not a warning", () => {
+    const s = measured({
+      camera: { ...state().measurements.camera, distortionCorrection: "on" },
+    });
+    expect(rows(s)[0]).toMatchObject({ state: "healthy", word: "Healthy" });
+    expect(issues(s)).toEqual([]);
+    expect(capabilities(s).camera.find((c) => c.id === "distortion-correction")).toMatchObject({
       has: "no",
       value: "Always on",
     });
@@ -154,7 +190,7 @@ describe("formatting", () => {
   });
 
   it("sums up the recordings", () => {
-    expect(recordingsSummary(state().recordings)).toBe("5 recordings · 10.9 GB");
+    expect(recordingsSummary(state().recordings)).toBe("5 recordings · 13.1 GB");
     expect(recordingsSummary([])).toBe("");
   });
 });
@@ -168,9 +204,10 @@ describe("capabilities", () => {
   it("are all there on a good phone, with no storage line outside the web", () => {
     expect(lines(state())).toEqual({
       camera: [
-        ["Manual exposure", "yes", "Set by the app"],
+        ["Manual exposure", "yes", "Exposure time and ISO"],
         ["Focus locked", "yes", "At infinity"],
         ["Stabilisation off", "yes", "Off"],
+        ["Distortion correction off", "yes", "Off"],
         ["Frame timing", "yes", "Start of exposure"],
         ["Rolling-shutter readout", "yes", "12.4 ms"],
       ],
@@ -179,6 +216,8 @@ describe("capabilities", () => {
         ["Sample timing", "yes", "Per sample"],
       ],
       gps: [],
+      magnetometer: [],
+      barometer: [],
       storage: [],
     });
   });
@@ -186,9 +225,10 @@ describe("capabilities", () => {
   it("say what a browser can't do, with a question mark where it can't tell", () => {
     expect(lines(state({ web: {}, profile: "firefox-android" }))).toEqual({
       camera: [
-        ["Manual exposure", "no", "Automatic"],
+        ["Manual exposure", "no", "Auto-exposure only"],
         ["Focus locked", "unknown", "Can't be controlled"],
         ["Stabilisation off", "unknown", "May be on"],
+        ["Distortion correction off", "unknown", "May be on"],
         ["Frame timing", "no", "Arrival time"],
         ["Rolling-shutter readout", "no", "Not reported"],
       ],
@@ -197,6 +237,8 @@ describe("capabilities", () => {
         ["Sample timing", "no", "Arrival time"],
       ],
       gps: [],
+      magnetometer: [],
+      barometer: [],
       storage: [["Kept until downloaded", "no", "Browser may clear it"]],
     });
   });
@@ -222,7 +264,7 @@ describe("capabilities", () => {
   });
 
   it("never make the status amber on their own", () => {
-    for (const profile of ["chrome-android", "laptop", "stabilised-lens"]) {
+    for (const profile of ["chrome-android", "laptop", "stabilised-lens", "distortion-corrected"]) {
       expect(overall(state({ web: {}, profile }))).toBe("ok");
     }
   });

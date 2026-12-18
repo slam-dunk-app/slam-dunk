@@ -33,6 +33,8 @@ class FrameSample(
     val rollingShutterReadoutS: Double = Double.NaN,
     val iso: Float = Float.NaN,
     val focusDistanceDiopters: Float = Float.NaN,
+    /** Gain the image processor adds after the sensor; 1 = none. */
+    val postRawGain: Float = Float.NaN,
     val release: () -> Unit = {},
 ) : Sample(timeNs) {
     override val order = 1
@@ -49,6 +51,23 @@ class GpsSample(
     val covarianceType: Int = 0,
 ) : Sample(timeNs) {
     override val order = 2
+}
+
+/**
+ * One magnetometer sample in tesla, in the IMU's axes. [bias] is the platform's estimate of the
+ * phone's own field (hard-iron bias) for raw values, in tesla, or null.
+ */
+class MagSample(
+    timeNs: Long,
+    val x: Double, val y: Double, val z: Double,
+    val bias: DoubleArray? = null,
+) : Sample(timeNs) {
+    override val order = 3
+}
+
+/** One barometer sample: air pressure in pascal. */
+class PressureSample(timeNs: Long, val pascal: Double) : Sample(timeNs) {
+    override val order = 4
 }
 
 /** Counts of what didn't make it into the dataset, and why. */
@@ -91,8 +110,8 @@ class SampleMerger(
     private var lastImu = Long.MIN_VALUE
     private var lastFrame = Long.MIN_VALUE
     /**
-     * With IMU, the IMU samples and GPS fixes before the first image, in time order: the first
-     * image decides which IMU samples are kept, and the rest waits to stay in time order.
+     * With IMU, the IMU samples and other sensors' samples before the first image, in time order:
+     * the first image decides which IMU samples are kept, and the rest waits to stay in time order.
      */
     private val lead = ArrayDeque<Sample>()
     /** Whether samples before the first image still wait in [lead]. */
@@ -146,14 +165,14 @@ class SampleMerger(
         flushLead(Long.MIN_VALUE)
     }
 
-    /** Writes what waited for the first image: the IMU from [fromNs] on (its newest sample in any case), and GPS. */
+    /** Writes what waited for the first image: the IMU from [fromNs] on (its newest sample in any case), and the rest. */
     private fun flushLead(fromNs: Long) {
         val newestImu = lead.lastOrNull { it is ImuSample }?.timeNs ?: Long.MIN_VALUE
         for (s in lead) {
             when (s) {
                 is ImuSample -> if (s.timeNs >= minOf(fromNs, newestImu)) writeImu(s)
-                is GpsSample -> writeGps(s)
                 is FrameSample -> Unit
+                else -> writeOther(s)
             }
         }
         lead.clear()
@@ -165,6 +184,16 @@ class SampleMerger(
     private fun writeGps(s: GpsSample) = writer.gps(
         s.timeNs, s.latitude, s.longitude, s.altitude, s.status, s.service, s.covariance, s.covarianceType,
     )
+
+    /** GPS, magnetometer and barometer: written as they come, no rules about the images. */
+    private fun writeOther(s: Sample) {
+        when (s) {
+            is GpsSample -> writeGps(s)
+            is MagSample -> writer.magneticField(s.timeNs, s.x, s.y, s.z, s.bias)
+            is PressureSample -> writer.pressure(s.timeNs, s.pascal)
+            is ImuSample, is FrameSample -> error("not another sensor's sample")
+        }
+    }
 
     /** Releases waiting images without writing them, e.g. after a write error. */
     fun discard() {
@@ -202,14 +231,14 @@ class SampleMerger(
                         writer.image(sample.timeNs, sample.data, sample.offset, sample.rowStride, sample.width, sample.height, metadataFollows = true)
                         writer.frameMetadata(
                             sample.timeNs, sample.exposureTimeS, sample.rollingShutterReadoutS,
-                            sample.iso, sample.focusDistanceDiopters,
+                            sample.iso, sample.focusDistanceDiopters, sample.postRawGain,
                         )
                     }
                 }
             } finally {
                 sample.release()
             }
-            is GpsSample -> if (leading) lead.addLast(sample) else writeGps(sample)
+            is GpsSample, is MagSample, is PressureSample -> if (leading) lead.addLast(sample) else writeOther(sample)
         }
     }
 }

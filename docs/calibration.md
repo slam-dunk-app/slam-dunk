@@ -43,8 +43,10 @@ use typical values for phones.
    phone still for the first 3 seconds, which tell the gyroscope's bias and
    which way gravity points. Then turn the phone about each of its axes and
    shift it to and fro, briskly but smoothly: the green dots must stay on the
-   board, and if they go, slow down. While moving, the exposure is at most
-   3 ms instead of 10, so the board stays sharp.
+   board, and if they go, slow down. While moving, the exposure time is at
+   most 3 ms, so the board stays sharp. That needs an exposure time set in
+   the settings (the default): with Automatic exposure or At start the phone
+   exposes, and the app can't shorten it.
 6. **Name and save.** The page shows the accuracy, which is the reprojection
    error: how far the board's corners lie from where the values put them
    (below 0.5 px is good, below 1 px usable). It is measured on views that

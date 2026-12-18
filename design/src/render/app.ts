@@ -6,6 +6,7 @@
  */
 
 import { boardSquareMm, calibrationName } from "../core/content.ts";
+import { parseExposureChoice } from "../core/exposure.ts";
 import { layout, type Viewport } from "../core/layout.ts";
 import { Stage } from "../core/stage.ts";
 import {
@@ -23,6 +24,7 @@ import {
 } from "../core/state.ts";
 import { viewZoom } from "../core/cameras.ts";
 import { isFrameRate } from "../core/frame-rate.ts";
+import { isMainsHz } from "../core/grid.ts";
 import type { TapTarget } from "../scenarios/index.ts";
 import { T } from "../tokens/index.ts";
 import type { Clock } from "./clock.ts";
@@ -55,6 +57,11 @@ export interface AppOptions {
   ) => void;
   /** Called after every change of state. */
   readonly onChange?: (state: AppState) => void;
+  /**
+   * The demo's stand-in laptop: after Pair, it reaches the phone this many ms later. Without it,
+   * nothing does (scenarios say when).
+   */
+  readonly laptopReachesAfter?: number;
 }
 
 /** While calibrating, the mock takes a view this often, in ms. */
@@ -233,6 +240,10 @@ export class App {
       const page = this.#state.page;
       return page ? q(`[data-action="drop:${pageDrop(page.id)}"]`) : null;
     }
+    if (target.startsWith("remove:")) {
+      const index = Number(target.slice("remove:".length));
+      return root.querySelectorAll<HTMLElement>('[data-action^="remove:"]')[index] ?? null;
+    }
     if (target.startsWith("select:")) {
       const index = Number(target.slice("select:".length));
       return root.querySelectorAll<HTMLElement>('[data-action^="select:"]')[index] ?? null;
@@ -302,6 +313,16 @@ export class App {
         if (isFrameRate(rate)) this.dispatch({ type: "pickFrameRate", rate });
         break;
       }
+      case "exposure": {
+        const choice = parseExposureChoice(arg);
+        if (choice !== null) this.dispatch({ type: "pickExposure", choice });
+        break;
+      }
+      case "grid": {
+        const mains = Number(arg);
+        if (isMainsHz(mains)) this.dispatch({ type: "pickGrid", mains });
+        break;
+      }
       case "select":
         this.dispatch({ type: "selectRecording", id: arg });
         break;
@@ -319,6 +340,28 @@ export class App {
         break;
       case "undo":
         this.dispatch({ type: "undoDelete" });
+        break;
+      case "pair": {
+        // The demo's laptop is always on the hotspot: it reaches the phone a moment later.
+        const laptop = this.#state.card?.laptop;
+        const after = this.#o.laptopReachesAfter;
+        this.dispatch({ type: "pair" });
+        if (laptop && after !== undefined) {
+          setTimeout(() => {
+            const at = this.#o.wall(this.#o.clock.now());
+            const laptops = [{ id: laptop.id, connected: true, lastSeen: at }];
+            this.dispatch({ type: "laptopsChanged", laptops });
+          }, after);
+        }
+        break;
+      }
+      case "allowLocalNetwork":
+        // The apps ask the system, or open the app's settings; here it's allowed at once.
+        this.dispatch({ type: "allowLocalNetwork" });
+        this.dispatch({ type: "permissionsChanged", permissions: { localNetwork: "granted" } });
+        break;
+      case "remove":
+        this.dispatch({ type: "removeLaptop", id: arg });
         break;
       case "choose":
         this.dispatch({ type: "chooseCalibration", id: arg || null });

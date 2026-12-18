@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "vamr-dataset/recording.schema.json",
-  "title": "recording.yaml of a vamr-dataset, format version 2",
+  "title": "recording.yaml of a vamr-dataset, format version 5",
   "description": "See docs/dataset-format.md for the meaning of each field.",
   "type": "object",
   "required": ["format", "format_version"],
   "additionalProperties": false,
   "properties": {
     "format": {"const": "vamr-dataset"},
-    "format_version": {"const": 2},
+    "format_version": {"const": 5},
     "device": {
       "type": "object",
       "additionalProperties": false,
@@ -28,6 +28,7 @@
           "enum": ["start_of_exposure", "middle_of_exposure", "unknown"]
         },
         "rolling_shutter_readout_s": {"type": "number", "minimum": 0},
+        "jpeg_quality": {"type": "integer", "minimum": 1, "maximum": 100},
         "device": {"$ref": "#/$defs/camera_parameters"},
         "calibration": {"$ref": "#/$defs/camera_parameters"}
       }
@@ -48,6 +49,21 @@
             "gyro_random_walk": {"type": "number", "exclusiveMinimum": 0}
           }
         }
+      }
+    },
+    "magnetometer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rate_hz": {"type": "number", "exclusiveMinimum": 0},
+        "bias_corrected": {"type": "boolean"}
+      }
+    },
+    "barometer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rate_hz": {"type": "number", "exclusiveMinimum": 0}
       }
     },
     "extra": {"type": "object"}

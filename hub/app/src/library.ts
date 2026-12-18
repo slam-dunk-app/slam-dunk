@@ -1,11 +1,13 @@
-// The library page: the runs the hub has, and adding a recording.
+// The library: the recordings the hub has, as cards by day, newest first.
 //
-// Adding a recording uploads its files (the folder, or the zip the recording
-// app shares) to the hub, which checks it, plays it through the backend and
-// prepares the file the viewer opens. A run added in this tab opens in the
-// viewer when it is ready.
+// Recordings come from a paired phone (see phone.ts) or are imported here (the folder, or the
+// zip the recording app shares). The hub checks each one. Processing a recording plays it
+// through the backend and prepares the file the viewer opens: a run, the recording's result.
+// Processing again replaces it.
 
-import { api, type RunInfo } from "./api";
+import { api, type RecordingInfo, type RunInfo } from "./api";
+import { openPairing, phones, startPhones } from "./phone";
+import { button, clock, dayLabel, duration, el, icon, mb, showMenu, toast, type MenuItem } from "./ui";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -14,23 +16,31 @@ interface Upload {
   total: number;
 }
 
-/** Uploads in progress in this tab, by run id. */
+/** Imports in progress in this tab, by recording id. */
 const uploads = new Map<string, Upload>();
-/** Runs added in this tab: open them once they're ready. */
-const added = new Set<string>();
-let runs: RunInfo[] = [];
+/** Runs started in this tab: say when they're ready. */
+const started = new Set<string>();
+/** Deleted, but still undoable: hidden, and removed on the hub once the undo has gone. */
+const deleting = new Set<string>();
+let recordings: RecordingInfo[] = [];
+let loaded = false;
+let open: (runId: string) => void = () => {};
+let refreshSoon = () => {};
 
 export function startLibrary(openRun: (id: string) => void): void {
-  $("start").hidden = false;
+  open = openRun;
+  $("home").hidden = false;
+
   const zip = $<HTMLInputElement>("file-zip");
   const folder = $<HTMLInputElement>("file-folder");
-  $("choose-zip").onclick = (e) => {
-    e.preventDefault();
-    zip.click();
-  };
-  $("choose-folder").onclick = (e) => {
-    e.preventDefault();
-    folder.click();
+  const chooseImport = (anchor: HTMLElement) =>
+    showMenu(anchor, [
+      { label: "Folder…", icon: "folder", run: () => folder.click() },
+      { label: "Zip file…", icon: "zip", run: () => zip.click() },
+    ]);
+  $("import").onclick = (e) => {
+    e.stopPropagation();
+    chooseImport($("import"));
   };
   zip.onchange = () => {
     const f = zip.files?.[0];
@@ -42,36 +52,58 @@ export function startLibrary(openRun: (id: string) => void): void {
     if (files.length) add(files[0].path.split("/")[0], files);
     folder.value = "";
   };
+  $("empty-pair").onclick = () => openPairing();
+  $("empty-import").onclick = (e) => {
+    e.stopPropagation();
+    chooseImport($("empty-import"));
+  };
 
-  const drop = $("drop");
-  window.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    drop.classList.add("over");
+  // The whole window takes a dropped recording; the overlay shows only while dragging.
+  let depth = 0;
+  const overlay = $("drop-overlay");
+  const dragging = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes("Files");
+  window.addEventListener("dragenter", (e) => {
+    if (!dragging(e) || $("home").hidden) return;
+    depth++;
+    overlay.hidden = false;
   });
-  window.addEventListener("dragleave", (e) => {
-    if (!e.relatedTarget) drop.classList.remove("over");
+  window.addEventListener("dragleave", () => {
+    depth = Math.max(0, depth - 1);
+    if (depth === 0) overlay.hidden = true;
   });
+  window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", async (e) => {
     e.preventDefault();
-    drop.classList.remove("over");
+    depth = 0;
+    overlay.hidden = true;
+    if ($("home").hidden) return;
     const items = [...(e.dataTransfer?.items ?? [])];
     const entries = items.map((i) => i.webkitGetAsEntry()).filter((x): x is FileSystemEntry => !!x);
     if (entries.length !== 1) {
-      showError(entries.length ? "Drop one recording at a time." : "That isn't a file or folder.");
+      toast(entries.length ? "Drop one recording at a time." : "That isn't a file or folder.", { error: true });
       return;
     }
     try {
       const files = await collect(entries[0]);
       add(entries[0].name.replace(/\.zip$/i, ""), files);
     } catch (err) {
-      showError(`Couldn't read what you dropped. ${err instanceof Error ? err.message : ""}`);
+      toast(`Couldn't read what you dropped. ${err instanceof Error ? err.message : ""}`, { error: true });
     }
   });
 
-  refresh(openRun);
+  // Leaving with a deletion still undoable: it's meant, so do it.
+  window.addEventListener("pagehide", () => {
+    for (const id of deleting) api.removeRecordingNow(id);
+  });
+
+  startPhones(() => {
+    render();
+    refreshSoon();
+  });
+  refresh();
 }
 
-// ---------------------------------------------------------------- adding
+// ---------------------------------------------------------------- importing
 
 interface UploadFile {
   path: string;
@@ -79,21 +111,19 @@ interface UploadFile {
 }
 
 async function add(name: string, files: UploadFile[]): Promise<void> {
-  $("error").hidden = true;
   // Skip the operating system's hidden files (.DS_Store and the like).
   files = files.filter((f) => !f.path.split("/").some((p) => p.startsWith(".")));
-  if (!files.length) return showError("There are no files in it.");
+  if (!files.length) return toast("There are no files in it.", { error: true });
   if (files.length === 1 && !/\.zip$/i.test(files[0].path)) {
-    return showError("That isn't a recording. Drop the recording's folder or its .zip.");
+    return toast("That isn't a recording. Import the recording's folder or its .zip.", { error: true });
   }
   let id: string | undefined;
   try {
-    const run = await api.create(name);
-    id = run.id;
+    const rec = await api.create(name);
+    id = rec.id;
     const upload: Upload = { sent: 0, total: files.reduce((n, f) => n + f.file.size, 0) };
     uploads.set(id, upload);
-    added.add(id);
-    runs = [run, ...runs];
+    recordings = [{ ...rec, runs: [] }, ...recordings];
     render();
     for (const f of files) {
       const before = upload.sent;
@@ -104,16 +134,18 @@ async function add(name: string, files: UploadFile[]): Promise<void> {
       upload.sent = before + f.file.size;
     }
     uploads.delete(id);
-    await api.start(id);
+    render();
+    await api.finish(id);
   } catch (err) {
     if (id) {
       uploads.delete(id);
-      await api.remove(id).catch(() => undefined);
-      runs = runs.filter((r) => r.id !== id);
+      await api.removeRecording(id).catch(() => undefined);
+      recordings = recordings.filter((r) => r.id !== id);
+      render();
     }
-    showError(`The upload failed. ${err instanceof Error ? err.message : ""}`);
+    toast(`The import failed. ${err instanceof Error ? err.message : ""}`, { error: true });
   }
-  render();
+  refreshSoon();
 }
 
 /** All files under a dropped file or folder, with their paths. */
@@ -133,136 +165,315 @@ async function collect(entry: FileSystemEntry): Promise<UploadFile[]> {
   return (await Promise.all(children.map(collect))).flat();
 }
 
-function showError(message: string): void {
-  const el = $("error");
-  el.textContent = message;
-  el.hidden = false;
-}
+// ---------------------------------------------------------------- loading
 
-// ---------------------------------------------------------------- list
+let timer: ReturnType<typeof setTimeout> | undefined;
 
-async function refresh(openRun: (id: string) => void): Promise<void> {
+async function refresh(): Promise<void> {
+  clearTimeout(timer);
+  refreshSoon = () => refresh();
   try {
-    runs = await api.list();
-    const ready = runs.find((r) => added.has(r.id) && r.status === "done");
-    if (ready) {
-      added.delete(ready.id);
-      openRun(ready.id);
-      return;
+    recordings = await api.recordings();
+    loaded = true;
+    $("offline").hidden = true;
+    for (const run of recordings.flatMap((r) => r.runs)) {
+      if (!started.has(run.id)) continue;
+      if (run.status === "done") {
+        started.delete(run.id);
+        const rec = recordings.find((r) => r.id === run.recording_id);
+        toast(`${rec ? title(rec) : "The recording"} is ready to play.`, { action: { label: "Play", run: () => open(run.id) }, ms: 10000 });
+      } else if (run.status === "failed") {
+        started.delete(run.id);
+      }
     }
-    for (const r of runs) if (r.status === "failed") added.delete(r.id);
     render();
   } catch {
-    showError("Can't reach the hub. Is it still running?");
+    $("offline").hidden = false;
   }
-  const busy = uploads.size > 0 || runs.some((r) => ["checking", "queued", "processing"].includes(r.status));
-  setTimeout(() => refresh(openRun), busy ? 1000 : 5000);
+  const busy =
+    uploads.size > 0 ||
+    recordings.some(
+      (r) => ["uploading", "receiving", "checking"].includes(r.status) || r.runs.some((run) => ["queued", "processing"].includes(run.status)),
+    );
+  timer = setTimeout(refresh, busy ? 1000 : 4000);
+}
+
+// ---------------------------------------------------------------- the cards
+
+/** When it was recorded: the phone names recordings by their start, else when it came here. */
+function recordedAt(rec: RecordingInfo): Date {
+  const m = /(\d{4})-(\d{2})-(\d{2})[_ T](\d{2})[-:](\d{2})[-:](\d{2})/.exec(rec.name);
+  if (m) {
+    const [y, mo, d, h, mi, s] = m.slice(1).map(Number);
+    return new Date(y, mo - 1, d, h, mi, s);
+  }
+  return new Date(rec.created * 1000);
+}
+
+/** A title for the viewer: "Today, 20:22", or the name if it doesn't say when. */
+export function fullTitle(rec: RecordingInfo): string {
+  if (!/\d{4}-\d{2}-\d{2}[_ T]\d{2}[-:]\d{2}/.test(rec.name)) return rec.name;
+  const at = recordedAt(rec);
+  return `${dayLabel(at)}, ${clock(at)}`;
+}
+
+/** The card's title: the time, or the name if it doesn't say when. */
+function title(rec: RecordingInfo): string {
+  return /\d{4}-\d{2}-\d{2}[_ T]\d{2}[-:]\d{2}/.test(rec.name) ? clock(recordedAt(rec)) : rec.name;
+}
+
+function render(): void {
+  const shown = recordings
+    .filter((r) => !deleting.has(r.id))
+    .map((r) => ({ rec: r, at: recordedAt(r) }))
+    .sort((a, b) => b.at.getTime() - a.at.getTime());
+
+  const empty = loaded && shown.length === 0;
+  $("empty").hidden = !empty;
+  if (empty) renderEmpty();
+
+  const days = new Map<string, RecordingInfo[]>();
+  for (const { rec, at } of shown) {
+    const day = dayLabel(at);
+    days.set(day, [...(days.get(day) ?? []), rec]);
+  }
+
+  // The list is refreshed every few seconds, mostly unchanged: touch only the cards that changed,
+  // so pictures don't reload and hovered cards stay as they are.
+  const structure = JSON.stringify([...days].map(([day, recs]) => [day, recs.map((r) => r.id)]));
+  const ids = new Set(shown.map((s) => s.rec.id));
+  for (const id of [...cards.keys()]) if (!ids.has(id)) cards.delete(id);
+  for (const id of [...thumbs.keys()]) if (!ids.has(id)) thumbs.delete(id);
+  if (structure === shownStructure) {
+    for (const { rec } of shown) {
+      const old = cards.get(rec.id);
+      const now = cardFor(rec);
+      if (old && old.el !== now) old.el.replaceWith(now);
+    }
+    return;
+  }
+  shownStructure = structure;
+  $("sections").replaceChildren(
+    ...[...days].map(([day, recs]) =>
+      el("section", { class: "day" }, el("h2", { class: "day-title" }, day), el("div", { class: "grid" }, ...recs.map(cardFor))),
+    ),
+  );
+}
+
+/** The cards on show, by recording, with what they were made from. */
+const cards = new Map<string, { sig: string; el: HTMLElement }>();
+/** Each recording's picture, loaded once and moved into its card whenever the card is rebuilt. */
+const thumbs = new Map<string, HTMLImageElement>();
+/** Recordings the hub has no picture for. */
+const noThumb = new Set<string>();
+let shownStructure = "";
+
+/** The card for a recording: the one on show if nothing it shows has changed. */
+function cardFor(rec: RecordingInfo): HTMLElement {
+  const upload = uploads.get(rec.id);
+  const sig = JSON.stringify([rec, upload?.sent, upload?.total, starting.has(rec.id)]);
+  const shown = cards.get(rec.id);
+  if (shown?.sig === sig) return shown.el;
+  const made = card(rec);
+  cards.set(rec.id, { sig, el: made });
+  return made;
+}
+
+function renderEmpty(): void {
+  const info = phones();
+  const paired = info?.phones ?? [];
+  $("empty-title").textContent = paired.length ? "No recordings yet" : "Welcome";
+  $("empty-text").textContent = paired.length
+    ? `Recordings from ${paired.map((p) => p.name).join(" and ")} show up here as soon as they're recorded.`
+    : "Pair your phone to fetch its recordings, or import one you already have.";
+  $("empty-pair").hidden = paired.length > 0;
 }
 
 const PHASES: Record<string, string> = {
-  playing: "Playing through OpenVINS",
-  finishing: "OpenVINS is finishing",
+  playing: "Processing",
+  finishing: "Finishing",
   preparing: "Preparing the viewer",
 };
 
-function render(): void {
-  const list = $("run-list");
-  $("empty").hidden = runs.length > 0;
-  list.replaceChildren(...runs.map(card));
+/** What a card shows: the state in a line, progress if any, and its one action. */
+interface Look {
+  line: string;
+  tone?: "error";
+  progress?: number | null;
+  action?: { label: string; icon?: "play"; run: () => void; primary?: boolean };
+  playable?: string;
 }
 
-function card(run: RunInfo): HTMLElement {
-  const li = document.createElement("li");
-  li.className = `run run-${run.status}`;
-  const main = document.createElement(run.status === "done" ? "a" : "div");
-  main.className = "run-main";
-  if (main instanceof HTMLAnchorElement) main.href = `?run=${encodeURIComponent(run.id)}`;
+function look(rec: RecordingInfo): Look {
+  const from = rec.source.kind === "phone" ? rec.source.phone_name : null;
+  const upload = uploads.get(rec.id);
+  switch (rec.status) {
+    case "uploading":
+      return upload
+        ? { line: `Importing · ${mb(upload.sent)} of ${mb(upload.total)}`, progress: upload.total ? upload.sent / upload.total : 0 }
+        : { line: "Importing…", progress: null };
+    case "receiving":
+      return { line: `Coming over from ${from ?? "the phone"} · ${Math.round((rec.progress ?? 0) * 100)} %`, progress: rec.progress ?? 0 };
+    case "checking":
+      return { line: "Checking…", progress: null };
+    case "failed":
+      return { line: rec.message ?? "This recording can't be used.", tone: "error" };
+    default:
+  }
+  // The duration is on the picture.
+  const meta = [from ?? rec.info.device];
+  if (starting.has(rec.id)) return { line: "Starting…", progress: null };
+  const run = rec.runs[0];
+  if (!run) return { line: meta.filter(Boolean).join(" · "), action: { label: "Process", run: () => process(rec) } };
+  switch (run.status) {
+    case "queued":
+      return { line: "Waiting to be processed", progress: null };
+    case "processing":
+      return {
+        line: `${PHASES[run.phase ?? ""] ?? "Processing"}${run.progress != null ? ` · ${Math.round(run.progress * 100)} %` : "…"}`,
+        progress: run.progress,
+      };
+    case "failed":
+      return { line: "Processing failed", tone: "error", action: { label: "Try again", run: () => process(rec) } };
+    case "done": {
+      const path = run.stats.path_m != null ? `${run.stats.path_m.toFixed(1)} m` : null;
+      return {
+        line: [...meta, path].filter(Boolean).join(" · "),
+        action: { label: "Play", icon: "play", run: () => open(run.id), primary: true },
+        playable: run.id,
+      };
+    }
+  }
+}
 
-  const name = document.createElement("span");
-  name.className = "run-rec";
-  name.textContent = run.name;
-  const detail = document.createElement("span");
-  detail.className = "run-path";
-  detail.textContent = [
-    run.recording.device,
-    run.recording.duration_s ? `${Math.round(run.recording.duration_s)} s` : undefined,
-    new Date(run.created * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  main.append(name, detail);
+function card(rec: RecordingInfo): HTMLElement {
+  const l = look(rec);
+  const thumb = el("div", { class: "thumb" });
+  if (rec.status === "ready" && !noThumb.has(rec.id)) {
+    let img = thumbs.get(rec.id);
+    if (!img) {
+      const made = el("img", { src: api.thumbnailUrl(rec.id), alt: "", loading: "lazy", decoding: "async" });
+      made.onerror = () => {
+        noThumb.add(rec.id);
+        thumbs.delete(rec.id);
+        made.remove();
+      };
+      made.onload = () => made.classList.add("loaded");
+      thumbs.set(rec.id, made);
+      img = made;
+    }
+    thumb.append(img);
+  }
+  thumb.append(icon("recordings", "icon thumb-placeholder"));
+  if (rec.info.duration_s && rec.status === "ready") thumb.append(el("span", { class: "thumb-badge" }, duration(rec.info.duration_s)));
+  if (l.playable) thumb.append(el("span", { class: "thumb-play" }, icon("play")));
+  if (l.progress !== undefined) {
+    const bar = el("div", { class: `thumb-progress${l.progress === null ? " indeterminate" : ""}` }, el("div"));
+    if (l.progress !== null) (bar.firstElementChild as HTMLElement).style.width = `${Math.round(l.progress * 100)}%`;
+    thumb.append(bar);
+  }
 
-  const state = document.createElement("div");
-  state.className = "run-state";
-  const upload = uploads.get(run.id);
-  if (run.status === "uploading" && upload) {
-    state.append(bar(upload.total ? upload.sent / upload.total : 0), text(`Uploading ${mb(upload.sent)} of ${mb(upload.total)}`));
-  } else if (run.status === "uploading" || run.status === "checking") {
-    state.append(text("Checking…"));
-  } else if (run.status === "queued") {
-    state.append(text("Waiting for the run before it"));
-  } else if (run.status === "processing") {
-    const p = run.progress;
-    state.append(bar(p ?? undefined), text(`${PHASES[run.phase ?? ""] ?? "Processing"}${p != null ? ` · ${Math.round(p * 100)}%` : "…"}`));
-  } else if (run.status === "done") {
-    const s = run.stats;
-    state.append(
-      text(
-        [s.path_m != null ? `${s.path_m.toFixed(1)} m` : undefined, s.poses != null ? `${s.poses} poses` : undefined]
-          .filter(Boolean)
-          .join(" · "),
+  const more = button("", () => showMenu(more, menu(rec)), { icon: "more", cls: "icon-button more", title: "More" });
+  const actions = el("div", { class: "card-actions" });
+  if (l.action) {
+    const a = l.action;
+    actions.append(button(a.label, a.run, { icon: a.icon, cls: a.primary ? "button primary small" : "button small" }));
+  }
+  actions.append(more);
+
+  const c = el(
+    "article",
+    { class: `card${l.playable ? " playable" : ""}${l.progress !== undefined ? " working" : ""}` },
+    thumb,
+    el(
+      "div",
+      { class: "card-body" },
+      el(
+        "div",
+        { class: "card-text" },
+        el("div", { class: "card-title", title: rec.name }, title(rec)),
+        el("div", { class: `card-line${l.tone ? ` ${l.tone}` : ""}` }, l.line),
       ),
-    );
-  } else if (run.status === "failed") {
-    const msg = text(run.message ?? "Failed.");
-    msg.classList.add("run-error");
-    state.append(msg);
+      actions,
+    ),
+  );
+  if (l.playable) {
+    const run = l.playable;
+    thumb.onclick = () => open(run);
+    thumb.setAttribute("role", "button");
+    thumb.setAttribute("aria-label", `Play ${title(rec)}`);
+    thumb.tabIndex = 0;
+    thumb.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") open(run);
+    };
   }
-  if (run.status === "failed" && run.has_log) {
-    const log = document.createElement("a");
-    log.href = `api/runs/${encodeURIComponent(run.id)}/log`;
-    log.target = "_blank";
-    log.textContent = "Log";
-    log.className = "run-log";
-    state.append(log);
+  return c;
+}
+
+function menu(rec: RecordingInfo): (MenuItem | "divider")[] {
+  const items: (MenuItem | "divider")[] = [];
+  const result = rec.runs[0];
+  const working = result && ["queued", "processing"].includes(result.status);
+  if (rec.status === "ready" && result && !working) {
+    items.push({ label: "Process again", detail: "replaces the result", run: () => process(rec) });
   }
-  main.append(state);
-
-  const del = document.createElement("button");
-  del.className = "icon-button run-delete";
-  del.title = run.status === "processing" ? "Stop and delete" : "Delete";
-  del.setAttribute("aria-label", del.title);
-  del.innerHTML = `<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>`;
-  del.onclick = async () => {
-    if (!confirm(`Delete “${run.name}”? This removes the uploaded recording and the run.`)) return;
-    uploads.delete(run.id);
-    added.delete(run.id);
-    runs = runs.filter((r) => r.id !== run.id);
-    render();
-    await api.remove(run.id).catch(() => showError("Couldn't delete it."));
-  };
-
-  li.append(main, del);
-  return li;
+  if (working) items.push({ label: "Stop processing", run: () => removeRun(result) });
+  if (result?.has_log) items.push({ label: "Show the log", run: () => window.open(api.logUrl(result.id), "_blank") });
+  // Results take space: they can go without the recording.
+  if (result && !working) items.push({ label: "Delete the result", run: () => removeRun(result) });
+  if (items.length) items.push("divider");
+  items.push({ label: "Delete", danger: true, run: () => remove(rec) });
+  return items;
 }
 
-function bar(fraction?: number): HTMLElement {
-  const outer = document.createElement("div");
-  outer.className = "progress";
-  const inner = document.createElement("div");
-  inner.className = fraction === undefined ? "indeterminate" : "";
-  inner.style.width = fraction === undefined ? "100%" : `${Math.round(fraction * 100)}%`;
-  outer.append(inner);
-  return outer;
+/** Recordings whose Process was clicked, until the hub has the run: one click, one run. */
+const starting = new Set<string>();
+
+async function process(rec: RecordingInfo): Promise<void> {
+  if (starting.has(rec.id)) return;
+  starting.add(rec.id);
+  render();
+  try {
+    const run = await api.process(rec.id);
+    started.add(run.id);
+    recordings = recordings.map((r) => (r.id === rec.id ? { ...r, runs: [run] } : r));
+  } catch (err) {
+    toast(`Couldn't start processing. ${err instanceof Error ? err.message : ""}`, { error: true });
+  }
+  starting.delete(rec.id);
+  render();
+  refreshSoon();
 }
 
-function text(s: string): HTMLElement {
-  const el = document.createElement("span");
-  el.className = "run-status";
-  el.textContent = s;
-  return el;
+
+
+async function removeRun(run: RunInfo): Promise<void> {
+  started.delete(run.id);
+  await api.removeRun(run.id).catch(() => toast("Couldn't stop it.", { error: true }));
+  refreshSoon();
 }
 
-function mb(bytes: number): string {
-  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${Math.round(bytes / 1e6)} MB`;
+/** Delete, with a few seconds to undo it: only then is it removed on the hub. */
+function remove(rec: RecordingInfo): void {
+  deleting.add(rec.id);
+  uploads.delete(rec.id);
+  render();
+  toast(`Deleted ${title(rec)}`, {
+    action: {
+      label: "Undo",
+      run: () => {
+        deleting.delete(rec.id);
+        render();
+      },
+    },
+    onGone: async () => {
+      try {
+        await api.removeRecording(rec.id);
+      } catch {
+        toast("Couldn't delete it.", { error: true });
+      }
+      deleting.delete(rec.id);
+      refreshSoon();
+    },
+  });
 }

@@ -13,12 +13,17 @@ import {
   cameraNote,
   cameraOptions,
   capabilities,
+  exposureLabel,
+  exposureNote,
+  exposureSegment,
   frameRateLabel,
   frameRateNote,
+  gridLabel,
+  gridSegment,
   issues,
+  laptopDetail,
   ownValues,
   ownValuesDetail,
-  perMinute,
   resultSummary,
   rows,
   SETTINGS,
@@ -27,14 +32,20 @@ import {
   type Has,
   type IconName,
   type Issue,
+  type Note,
   type Row,
 } from "../../core/content.ts";
 import { FRAME_RATES, unavailableChoice } from "../../core/frame-rate.ts";
+import { EXPOSURE_CHOICES, choiceInUse, unavailableExposure } from "../../core/exposure.ts";
+import { GRIDS } from "../../core/grid.ts";
 import {
-  cameraRates,
+  cameraCapabilities,
   chosenCalibration,
+  exposureFits,
   frameRate,
+  grid,
   imuUsable,
+  possibleRates,
   toggleOn,
   type AppState,
   type PageId,
@@ -126,11 +137,13 @@ function capability(c: Capability): HTMLElement {
   );
 }
 
-export function badge(level: "warning" | "error"): HTMLElement {
+/** A card's badge: amber or red for problems, the laptop or a check for pairing. */
+export function badge(kind: "warning" | "error" | "laptop" | "healthy"): HTMLElement {
+  const name = kind === "laptop" ? "laptop" : kind === "healthy" ? "check" : "alert";
   return h(
     "span",
-    { class: `badge badge-${level}` },
-    icon("alert", T.size.icon.badge, T.size.icon.badgeStroke),
+    { class: `badge badge-${kind}` },
+    icon(name, T.size.icon.badge, T.size.icon.badgeStroke),
   );
 }
 
@@ -190,7 +203,7 @@ function settings(s: AppState, ctx: PageContext): HTMLElement {
   const toggle = (key: Toggle) =>
     h(
       "div",
-      { class: "row" },
+      { class: "row row-switch" },
       h(
         "span",
         { class: "row-text", id: `setting-${key}` },
@@ -221,10 +234,92 @@ function settings(s: AppState, ctx: PageContext): HTMLElement {
       { class: "rows" },
       cameraGroup(s, toggle),
       h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
+      h("div", { class: "setting-group" }, toggle("autoExposure"), ...exposure(s)),
+      h("div", { class: "setting-group" }, toggle("autoGrid"), ...grids(s)),
+      toggle("losslessImages"),
       toggle("imu"),
       toggle("gps"),
+      // Only where the device has them.
+      s.measurements.magnetometer !== null ? toggle("magnetometer") : null,
+      s.measurements.barometer !== null ? toggle("barometer") : null,
+      s.web ? null : laptops(s, ctx),
     ),
     ...calibrationChoice(s, ctx),
+  );
+}
+
+/** The paired laptops (behaviour.md, "Settings", "Laptops"). Not on the web. */
+function laptops(s: AppState, ctx: PageContext): HTMLElement {
+  // Only paired laptops need it; a code in view says so on its own card.
+  const denied =
+    s.permissions.localNetwork !== "granted" &&
+    s.laptops.length > 0 &&
+    h(
+      "div",
+      { class: "pin", "data-key": "pin-local-network" },
+      badge("warning"),
+      h(
+        "span",
+        { class: "pin-text" },
+        h("b", {}, TEXT.localNetworkPin.title),
+        h("small", {}, TEXT.localNetworkPin.detail),
+      ),
+      h(
+        "button",
+        { type: "button", class: "action", "data-action": "allowLocalNetwork" },
+        s.permissions.localNetwork === "blocked" ? TEXT.openSettings : TEXT.allow,
+      ),
+    );
+  const rows = s.laptops.length
+    ? s.laptops.map((l) =>
+        h(
+          "div",
+          { class: "row", "data-key": `laptop-${l.id}` },
+          h(
+            "span",
+            { class: "row-icon" },
+            icon("laptop", T.size.icon.drop, T.size.icon.dropStroke),
+          ),
+          h(
+            "span",
+            { class: "row-text" },
+            h("b", {}, l.name),
+            h("small", {}, laptopDetail(s, l, ctx.wall())),
+          ),
+          h(
+            "button",
+            {
+              type: "button",
+              class: "remove danger",
+              "data-action": `remove:${l.id}`,
+              "aria-label": `${TEXT.remove} ${l.name}`,
+            },
+            TEXT.remove,
+          ),
+        ),
+      )
+    : [
+        h(
+          "div",
+          { class: "row", "data-key": "laptop-none" },
+          h(
+            "span",
+            { class: "row-icon" },
+            icon("laptop", T.size.icon.drop, T.size.icon.dropStroke),
+          ),
+          h(
+            "span",
+            { class: "row-text" },
+            h("b", {}, TEXT.noLaptop.name),
+            h("small", {}, TEXT.noLaptop.detail),
+          ),
+        ),
+      ];
+  return h(
+    "div",
+    { class: "setting-group", role: "group", "aria-label": TEXT.laptopsGroup },
+    denied || null,
+    ...rows,
   );
 }
 
@@ -481,19 +576,20 @@ function cameras(s: AppState): (HTMLElement | null)[] {
       );
     }),
   );
-  return [
-    group,
-    note ? h("p", { class: `setting-note setting-note-${note.level}` }, note.text) : null,
-  ];
+  return [group, noteLine(note)];
 }
 
+/** A note under a control, in the colour of its level. */
+const noteLine = (note: Note | null): HTMLElement | null =>
+  note ? h("p", { class: `setting-note setting-note-${note.level}` }, note.text) : null;
+
 /**
- * The frame rate control below the Automatic switch, and the lines under it. The thumb sits on the
+ * The frame rate control below the Automatic switch, and the note under it. The thumb sits on the
  * rate in use; screen.ts slides it there.
  */
 function frameRates(s: AppState): (HTMLElement | null)[] {
   const auto = s.settings.frameRate === "auto";
-  const available = cameraRates(s);
+  const available = possibleRates(s);
   const used = frameRate(s);
   const chosen = unavailableChoice(s.settings.frameRate, available);
   const note = frameRateNote(s);
@@ -532,9 +628,95 @@ function frameRates(s: AppState): (HTMLElement | null)[] {
       );
     }),
   );
+  return [group, noteLine(note)];
+}
+
+/**
+ * The exposure control below the Automatic exposure switch, and the note under it. The thumb
+ * sits on the choice that applies; greyed out while automatic is on.
+ */
+function exposure(s: AppState): (HTMLElement | null)[] {
+  const on = s.settings.exposure;
+  const manual = cameraCapabilities(s).manualExposure;
+  const used = choiceInUse(on, manual);
+  const chosen = unavailableExposure(on, manual);
+  const mains = grid(s);
+  const note = exposureNote(s);
+  const group = h(
+    "div",
+    {
+      class: "frame-rates",
+      style: `--count: ${EXPOSURE_CHOICES.length}`,
+      role: "radiogroup",
+      "aria-label": TEXT.exposureGroup,
+      "aria-disabled": String(on.auto),
+      "data-segmented": "exposure",
+      "data-thumb": String(EXPOSURE_CHOICES.indexOf(used)),
+    },
+    h("i", { class: "frame-rates-thumb", "aria-hidden": "true" }),
+    ...EXPOSURE_CHOICES.map((c) => {
+      const can = c === "start" || (manual && exposureFits(s, c));
+      const classes = [
+        "frame-rate",
+        can ? "" : "option-unavailable",
+        c === used ? "option-in-use" : "",
+        c === chosen ? "option-chosen" : "",
+      ];
+      return h(
+        "button",
+        {
+          type: "button",
+          class: classes.filter(Boolean).join(" "),
+          role: "radio",
+          "aria-checked": String(c === used),
+          "aria-label": exposureLabel(c, mains, c === chosen),
+          disabled: on.auto || !can,
+          "data-action": `exposure:${c}`,
+          "data-key": `exposure-${c}`,
+        },
+        exposureSegment(c, mains),
+      );
+    }),
+  );
+  return [group, noteLine(note)];
+}
+
+/**
+ * The power grid control below its Automatic switch: greyed out while automatic, then showing the
+ * grid guessed.
+ */
+function grids(s: AppState): HTMLElement[] {
+  const auto = s.settings.grid === "auto";
+  const used = grid(s);
   return [
-    group,
-    note ? h("p", { class: "setting-note setting-note-warning" }, note) : null,
-    h("p", { class: "setting-note" }, perMinute(s.measurements)),
+    h(
+      "div",
+      {
+        class: "frame-rates",
+        style: `--count: ${GRIDS.length}`,
+        role: "radiogroup",
+        "aria-label": TEXT.gridGroup,
+        "aria-disabled": String(auto),
+        "data-segmented": "grid",
+        "data-thumb": String(GRIDS.indexOf(used)),
+      },
+      h("i", { class: "frame-rates-thumb", "aria-hidden": "true" }),
+      ...GRIDS.map((m) =>
+        h(
+          "button",
+          {
+            type: "button",
+            class: ["frame-rate", m === used ? "option-in-use" : ""].filter(Boolean).join(" "),
+            role: "radio",
+            "aria-checked": String(m === used),
+            "aria-label": gridLabel(m),
+            disabled: auto,
+            "data-action": `grid:${m}`,
+            "data-key": `grid-${m}`,
+          },
+          gridSegment(m),
+        ),
+      ),
+    ),
   ];
 }

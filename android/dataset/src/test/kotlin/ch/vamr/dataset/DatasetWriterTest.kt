@@ -18,11 +18,19 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 
+private fun RecordingInfo.withJpeg(quality: Int) = copy(camera = camera!!.copy(jpegQuality = quality))
+
 class DatasetWriterTest {
     private val tmp: File = Files.createTempDirectory("dataset").toFile()
 
-    private fun write(synthetic: Synthetic, dir: File = File(tmp, "rec"), chunkSize: Int = 64 * 1024): DatasetWriter.Summary {
-        val writer = DatasetWriter(dir, synthetic.info, ZstdCompression, "vamr-recorder test", chunkSize)
+    private fun write(
+        synthetic: Synthetic,
+        dir: File = File(tmp, "rec"),
+        chunkSize: Int = 64 * 1024,
+        images: Images = Images.Lossless,
+    ): DatasetWriter.Summary {
+        val info = if (images is Images.Jpeg) synthetic.info.withJpeg(images.quality) else synthetic.info
+        val writer = DatasetWriter(dir, info, ZstdCompression, "slam-dunk test", chunkSize, images)
         val merger = SampleMerger(writer, synthetic.withImu)
         synthetic.arrivals().forEach(merger::add)
         merger.finish()
@@ -52,6 +60,12 @@ class DatasetWriterTest {
         val channels = r["statistics"]!!.jsonObject["channels"]!!.jsonObject
         assertEquals(s.frames.size, channels["/camera/image_raw"]!!.jsonPrimitive.int)
         assertEquals(s.gps.size, channels["/gps/fix"]!!.jsonPrimitive.int)
+        assertEquals(s.mag.size, channels["/imu/mag"]!!.jsonPrimitive.int)
+        assertEquals(s.mag.size, channels["/imu/mag_bias"]!!.jsonPrimitive.int)
+        assertEquals(s.pressure.size, channels["/baro/pressure"]!!.jsonPrimitive.int)
+        val info = r["info"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertTrue(info.any { "median |B| 47.4 uT" in it }, info.toString())
+        assertTrue(info.any { "median 965.0 hPa" in it }, info.toString())
 
         val image = r["first_image"]!!.jsonObject
         assertEquals(s.width, image["width"]!!.jsonPrimitive.int)
@@ -64,7 +78,74 @@ class DatasetWriterTest {
         // Message definitions exactly as rosbags writes them.
         val expected = Json.parseToJsonElement(javaClass.getResource("/rosbags-schemas.json")!!.readText()).jsonObject
         val schemas = r["schemas"]!!.jsonObject
-        for (topic in Topic.entries) assertEquals(expected[topic.type]!!.jsonPrimitive.content, schemas[topic.type]!!.jsonPrimitive.content, topic.type)
+        // (JPEG images' in the JPEG test: a dataset has one of the two image topics.)
+        for (topic in Topic.entries - Topic.COMPRESSED_IMAGE) {
+            assertEquals(expected[topic.type]!!.jsonPrimitive.content, schemas[topic.type]!!.jsonPrimitive.content, topic.type)
+        }
+    }
+
+    @Test
+    fun `writes JPEG images the reference tools accept`() {
+        val s = Synthetic(width = 160, height = 120, rowStride = 176)
+        val summary = write(s, images = Images.Jpeg(90, ImageIoJpeg))
+        assertEquals(s.frames.size.toLong(), summary.counts[Topic.COMPRESSED_IMAGE])
+        assertEquals(s.frames.size.toLong(), summary.images)
+        assertNull(summary.counts[Topic.IMAGE])
+
+        val r = verify(File(tmp, "rec"))
+        assertEquals(emptyList(), r["errors"]!!.jsonArray.toList())
+        assertEquals(emptyList(), r["warnings"]!!.jsonArray.toList(), "no warnings expected")
+        val channels = r["statistics"]!!.jsonObject["channels"]!!.jsonObject
+        assertEquals(s.frames.size, channels["/camera/image_raw/compressed"]!!.jsonPrimitive.int)
+        assertFalse(channels.containsKey("/camera/image_raw"))
+        val info = r["info"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertTrue(info.any { "/camera/image_raw/compressed: 160x120 JPEG quality 90" in it }, info.toString())
+
+        val image = r["first_image"]!!.jsonObject
+        assertEquals(s.width, image["width"]!!.jsonPrimitive.int)
+        assertEquals(s.height, image["height"]!!.jsonPrimitive.int)
+        assertEquals("mono8; jpeg compressed mono8", image["format"]!!.jsonPrimitive.content)
+        assertEquals(s.frames[0].timeNs, image["stamp"]!!.jsonPrimitive.long)
+        // Lossy, but close: the padding between rows was skipped.
+        val meanError = (image["sum"]!!.jsonPrimitive.long - s.pixelSum(0)).toDouble() / (s.width * s.height)
+        assertTrue(kotlin.math.abs(meanError) < 2.0, "mean error $meanError")
+
+        val expected = Json.parseToJsonElement(javaClass.getResource("/rosbags-schemas.json")!!.readText()).jsonObject
+        assertEquals(
+            expected["sensor_msgs/msg/CompressedImage"]!!.jsonPrimitive.content,
+            r["schemas"]!!.jsonObject["sensor_msgs/msg/CompressedImage"]!!.jsonPrimitive.content,
+        )
+        assertTrue("  jpeg_quality: 90\n" in File(tmp, "rec/recording.yaml").readText())
+    }
+
+    @Test
+    fun `recovers a cut-off JPEG recording`() {
+        val s = Synthetic(durationS = 4.0, width = 160, height = 120, rowStride = 160)
+        val dir = File(tmp, "jpeg-cut")
+        DatasetWriter(dir, s.info.withJpeg(90), ZstdCompression, "test", 16 * 1024, Images.Jpeg(90, ImageIoJpeg)).apply {
+            val merger = SampleMerger(this, true)
+            s.arrivals().forEach(merger::add)
+            merger.finish()
+            close()
+        }
+        RandomAccessFile(File(dir, "bag/bag.mcap"), "rw").use { it.setLength(it.length() * 2 / 3) }
+        val summary = assertNotNull(DatasetWriter.recover(dir, ZstdCompression))
+        assertTrue(summary.images in 1 until s.frames.size)
+        assertEquals(summary.counts[Topic.COMPRESSED_IMAGE], summary.counts[Topic.FRAME_METADATA])
+        assertEquals(emptyList(), verify(dir)["errors"]!!.jsonArray.toList())
+    }
+
+    @Test
+    fun `recording yaml must say how images are stored`() {
+        val s = Synthetic()
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            DatasetWriter(File(tmp, "a"), s.info, ZstdCompression, "test", images = Images.Jpeg(90, ImageIoJpeg))
+        }
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            DatasetWriter(File(tmp, "b"), s.info.withJpeg(90), ZstdCompression, "test")
+        }
+        val w = DatasetWriter(File(tmp, "c"), s.info.withJpeg(90), ZstdCompression, "test", images = Images.Jpeg(90, ImageIoJpeg))
+        kotlin.test.assertFailsWith<IllegalArgumentException> { w.finish(s.info) }
     }
 
     @Test
@@ -198,6 +279,7 @@ class DatasetWriterTest {
         val yaml = File(tmp, "rec/recording.yaml").readText()
         assertTrue("T_imu_camera:\n    - [0.0, -1.0, 0.0, 0.01]" in yaml, yaml)
         assertTrue("values: [0.0137, -0.0239, 0.00003, 0.00067, 0.0107]" in yaml, yaml)
+        assertTrue("magnetometer:\n  rate_hz: 50.0\n  bias_corrected: false\nbarometer:\n  rate_hz: 25.0" in yaml, yaml)
         val (out, code) = Reference.python(
             "import sys; from vamr_dataset.recording import load_recording; d = load_recording(sys.argv[1]); print(d['extra']['app']['note'], d['camera']['id'])",
             File(tmp, "rec/recording.yaml").path,

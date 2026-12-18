@@ -4,7 +4,7 @@
   <name>vamr_player</name>
   <version>0.1.0</version>
   <description>Replays VAMR datasets (recording.yaml + MCAP rosbag2) according to docs/backend-interface.md.</description>
-  <maintainer email="vamr@uzh.ch">VAMR Team</maintainer>
+  <maintainer email="vamr@uzh.ch">SLAM Dunk Team</maintainer>
   <license>MIT</license>
 
   <exec_depend>rclpy</exec_depend>
@@ -14,6 +14,8 @@
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>vamr_msgs</exec_depend>
   <exec_depend>python3-jsonschema</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
 
   <test_depend>pytest</test_depend>

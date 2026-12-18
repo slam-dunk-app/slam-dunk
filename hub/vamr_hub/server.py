@@ -1,12 +1,19 @@
 """The hub's web server: the web app and a small JSON API over the library.
 
-    GET    /api/runs                    all runs, newest first
-    POST   /api/runs                    {"name": ...} -> a new run, ready for upload
-    PUT    /api/runs/<id>/files/<path>  one file of the recording (or a .zip of it)
-    POST   /api/runs/<id>/start         the upload is complete: check it and queue it
-    DELETE /api/runs/<id>               delete the run (stops it if it's processing)
-    GET    /api/runs/<id>/viewer.mcap   the file the viewer opens (supports Range)
-    GET    /api/runs/<id>/log           the backend's log
+    GET    /api/recordings                        all recordings with their runs, newest first
+    POST   /api/recordings                        {"name": ...} -> a new recording, ready for upload
+    PUT    /api/recordings/<id>/files/<path>      one file of it (or a .zip of it)
+    POST   /api/recordings/<id>/finish            the upload is complete: check it
+    POST   /api/recordings/<id>/runs              process it: a new run, queued
+    DELETE /api/recordings/<id>                   delete it and its runs
+    GET    /api/runs/<id>                         one run
+    DELETE /api/runs/<id>                         delete the run (stops it if it's processing)
+    GET    /api/runs/<id>/viewer.mcap             the file the viewer opens (supports Range)
+    GET    /api/runs/<id>/log                     the backend's log
+    GET    /api/phones                            pairing code, paired phones, connection
+    POST   /api/phones/code                       a new pairing code
+    DELETE /api/phones/<id>                       unpair the phone
+    POST   /api/phones/<id>/fetch/<recording>     fetch one of its older recordings
 
 Everything else is the web app (hub/app, built). Standard library only.
 """
@@ -24,12 +31,14 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from vamr_hub.library import Library
+from vamr_hub.phones import Phones
 
 CHUNK = 1 << 20
 
 
 class Handler(BaseHTTPRequestHandler):
     library: Library
+    phones: Phones
     app_dir: Path
     server_version = "vamr-hub"
 
@@ -52,22 +61,26 @@ class Handler(BaseHTTPRequestHandler):
 
     def _route(self, method: str) -> None:
         path = unquote(urlsplit(self.path).path)
+        lib = self.library
         try:
-            if path == "/api/runs" and method == "GET":
-                return self._json([asdict(r) for r in self.library.list()])
-            if path == "/api/runs" and method == "POST":
+            if path == "/api/recordings" and method == "GET":
+                return self._json(lib.overview())
+            if path == "/api/recordings" and method == "POST":
                 body = self._read_json()
-                return self._json(asdict(self.library.create(str(body.get("name", "")))), HTTPStatus.CREATED)
-            m = re.match(r"^/api/runs/([^/]+)(?:/(.*))?$", path)
-            if m:
+                return self._json(asdict(lib.create(str(body.get("name", "")))), HTTPStatus.CREATED)
+            if m := re.match(r"^/api/recordings/([^/]+)(?:/(.*))?$", path):
+                return self._recording_route(method, m.group(1), m.group(2) or "")
+            if m := re.match(r"^/api/runs/([^/]+)(?:/(.*))?$", path):
                 return self._run_route(method, m.group(1), m.group(2) or "")
+            if path.startswith("/api/phones"):
+                return self._phone_route(method, path[len("/api/phones"):])
             if path.startswith("/api/"):
                 return self._error(HTTPStatus.NOT_FOUND, "No such API.")
             if method in ("GET", "HEAD"):
                 return self._static(path)
             self._error(HTTPStatus.METHOD_NOT_ALLOWED, "Not allowed.")
         except KeyError:
-            self._error(HTTPStatus.NOT_FOUND, "No such run.")
+            self._error(HTTPStatus.NOT_FOUND, "Not found.")
         except PermissionError as exc:
             self._error(HTTPStatus.CONFLICT, str(exc))
         except ValueError as exc:
@@ -75,24 +88,57 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    def _recording_route(self, method: str, rec_id: str, rest: str) -> None:
+        lib = self.library
+        if rest == "" and method == "GET":
+            return self._json(asdict(lib.recording(rec_id)))
+        if rest == "" and method == "DELETE":
+            lib.delete_recording(rec_id)
+            return self._json({"deleted": rec_id})
+        if rest.startswith("files/") and method == "PUT":
+            if lib.recording(rec_id).status != "uploading":
+                raise PermissionError("This recording isn't being uploaded.")
+            return self._receive(lib.upload_path(rec_id, rest[len("files/"):]))
+        if rest == "finish" and method == "POST":
+            if lib.recording(rec_id).status != "uploading":
+                raise PermissionError("This recording isn't being uploaded.")
+            return self._json(asdict(lib.finish(rec_id)))
+        if rest == "runs" and method == "POST":
+            return self._json(asdict(lib.process(rec_id)), HTTPStatus.CREATED)
+        if rest == "thumbnail.jpg" and method in ("GET", "HEAD"):
+            # A recording's files never change once it's ready.
+            return self._file(lib.thumbnail(rec_id), "image/jpeg", "max-age=86400")
+        self._error(HTTPStatus.NOT_FOUND, "No such API.")
+
     def _run_route(self, method: str, run_id: str, rest: str) -> None:
         lib = self.library
         if rest == "" and method == "GET":
-            return self._json(asdict(lib.get(run_id)))
+            return self._json(asdict(lib.run(run_id)))
         if rest == "" and method == "DELETE":
-            lib.delete(run_id)
+            lib.delete_run(run_id)
             return self._json({"deleted": run_id})
-        if rest.startswith("files/") and method == "PUT":
-            return self._receive(lib.upload_path(run_id, rest[len("files/"):]))
-        if rest == "start" and method == "POST":
-            return self._json(asdict(lib.start(run_id)))
         if rest == "viewer.mcap" and method in ("GET", "HEAD"):
             return self._file(lib.viewer_file(run_id), "application/octet-stream")
         if rest == "log" and method in ("GET", "HEAD"):
-            log = lib.dir(run_id) / "log.txt"
+            log = lib.run_dir(run_id) / "log.txt"
             if not log.is_file():
                 raise KeyError(run_id)
             return self._file(log, "text/plain; charset=utf-8")
+        self._error(HTTPStatus.NOT_FOUND, "No such API.")
+
+    def _phone_route(self, method: str, rest: str) -> None:
+        phones = self.phones
+        if rest == "" and method == "GET":
+            return self._json(phones.overview())
+        if rest == "/code" and method == "POST":
+            phones.renew_code()
+            return self._json(phones.overview())
+        if (m := re.match(r"^/([0-9a-zA-Z_-]+)$", rest)) and method == "DELETE":
+            phones.forget(m.group(1))
+            return self._json(phones.overview())
+        if (m := re.match(r"^/([0-9a-zA-Z_-]+)/fetch/(.+)$", rest)) and method == "POST":
+            phones.fetch(m.group(1), m.group(2))
+            return self._json(phones.overview())
         self._error(HTTPStatus.NOT_FOUND, "No such API.")
 
     # -- requests ---------------------------------------------------------------
@@ -198,8 +244,8 @@ class Handler(BaseHTTPRequestHandler):
         pass  # the API is polled every second; don't flood the terminal
 
 
-def serve(library: Library, app_dir: Path, host: str, port: int) -> ThreadingHTTPServer:
-    handler = type("BoundHandler", (Handler,), {"library": library, "app_dir": app_dir})
+def serve(library: Library, phones: Phones, app_dir: Path, host: str, port: int) -> ThreadingHTTPServer:
+    handler = type("BoundHandler", (Handler,), {"library": library, "phones": phones, "app_dir": app_dir})
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
     return server

@@ -3,6 +3,7 @@ package ch.vamr.core
 import java.time.OffsetDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
@@ -26,6 +27,9 @@ class Scenarios(text: String) {
         val location: LocationAccess = LocationAccess.GRANTED,
         val imu: Boolean = true,
         val gps: Boolean = true,
+        val magnetometer: Boolean = true,
+        val barometer: Boolean = true,
+        val losslessImages: Boolean = false,
         /** Null for the fixture's (or the profile's). */
         val imuOnCameraClock: Boolean? = null,
         /** Seconds the recording has been running, or null for not recording. */
@@ -37,19 +41,35 @@ class Scenarios(text: String) {
         val calibration: Int? = null,
         val noRecordings: Boolean = false,
         val frameRate: FrameRateSetting = FrameRateSetting.Auto,
+        val exposure: ExposureSetting = ExposureSetting(),
+        /** Automatic (the grid guessed, [mainsHz]) or a grid set. */
+        val grid: GridSetting = GridSetting.Auto,
         /** The device's cameras: a set of `fixtures.cameraSets`; null for the profile's, else the fixture's. */
         val cameraSet: String? = null,
         val cameraChoice: CameraSetting = CameraSetting.Auto,
         /** The rates the camera in use can do; null for the fixture's. */
         val frameRates: List<Int>? = null,
-        /** Null for the fixture's. */
+        /** The rates the camera in use can do with the phone's auto-exposure; null for [frameRates]. */
+        val autoFrameRates: List<Int>? = null,
+        /** The grid guessed from the country; null for the fixture's. */
         val mainsHz: Int? = null,
         /**
          * A device from `fixtures.profiles`: what its camera and IMU can do. (Scenarios of the web
          * version, `web`, play as this app on that device.)
          */
         val profile: String? = null,
+        /** Paired laptops, oldest pairing first. */
+        val laptops: List<LaptopSpec> = emptyList(),
+        val localNetwork: NetworkAccess = NetworkAccess.GRANTED,
+        /** A fixture recording (by index) being sent to a laptop (by index). */
+        val sending: SendingSpec? = null,
+        /** For each fixture recording (by index), the laptops (by index) that have it. */
+        val onLaptops: List<List<Int>> = emptyList(),
     )
+
+    data class LaptopSpec(val name: String, val connected: Boolean = false, val lastSeenMinutesAgo: Double? = null)
+
+    data class SendingSpec(val recording: Int, val laptop: Int, val fraction: Double)
 
     sealed interface Action {
         val at: Double
@@ -66,6 +86,12 @@ class Scenarios(text: String) {
 
         /** The device's cameras become a set of `fixtures.cameraSets` (a backup from another phone). */
         data class Cameras(override val at: Double, val cameras: List<DeviceCamera>) : Action
+
+        /** The feed shows a laptop's pairing code (see [codeLaptop]). */
+        data class Code(override val at: Double, val laptop: String) : Action
+
+        /** A laptop (by name) reaches the phone: it is connected. */
+        data class Connect(override val at: Double, val laptop: String) : Action
     }
 
     data class Scenario(
@@ -106,6 +132,8 @@ class Scenarios(text: String) {
             camera = camera(m.obj("camera"), Measurements.Camera()),
             imu = imu(m.obj("imu"), Measurements.Imu()),
             gps = gps(m.obj("gps")),
+            magnetometer = stream(m, "magnetometer", null),
+            barometer = stream(m, "barometer", null),
             freeBytes = m.getValue("freeBytes").jsonPrimitive.long,
             storageKept = m.bool("storageKept"),
             dataRate = m.num("dataRate"),
@@ -137,11 +165,16 @@ class Scenarios(text: String) {
         val given = spec.cameraSet?.let { cameraSet(it, "state") } ?: fixture.cameras
         // `frameRates` are those of the camera in use.
         val inUse = cameraInUse(spec.cameraChoice, given)
-        val cameras = given.map { if (it.id == inUse?.id && spec.frameRates != null) it.copy(frameRates = spec.frameRates) else it }
-        val frameRates = cameraInUse(spec.cameraChoice, cameras)?.frameRates.orEmpty()
+        val cameras = given.map {
+            if (it.id != inUse?.id) it else it.copy(frameRates = spec.frameRates ?: it.frameRates, autoFrameRates = spec.autoFrameRates ?: it.autoFrameRates)
+        }
+        val used = cameraInUse(spec.cameraChoice, cameras)
+        val manual = used?.capabilities?.manualExposure ?: fixture.camera.manualExposure
+        val frameRates = (if (phoneExposes(spec.exposure, manual)) used?.autoFrameRates else null) ?: used?.frameRates.orEmpty()
         val mainsHz = spec.mainsHz ?: fixture.mainsHz
         // The fixture's data rate is for its own frame rate; the camera records at the rate in use.
-        val fps = rateInUse(spec.frameRate, frameRates, mainsHz) ?: fixture.camera.fps
+        val held = heldExposureMs(spec.exposure, manual, gridInUse(spec.grid, mainsHz))
+        val fps = rateInUse(spec.frameRate, ratesFitting(frameRates, held)) ?: fixture.camera.fps
         val m = fixture.copy(
             cameras = cameras,
             camera = fixture.camera.copy(fps = fps),
@@ -158,13 +191,23 @@ class Scenarios(text: String) {
                 Recording(
                     "f$index", started, Math.round(durationS * 1000), Math.round(durationS * m.dataRate),
                     "scene:${t.str("feed")}:${t.num("x")}:${t.num("y")}:${t.num("zoom")}",
+                    spec.onLaptops.getOrNull(index).orEmpty().map(::laptopId),
                 )
             }
         }
         val selected = spec.selected?.let { recordings.getOrNull(it)?.id }
+        val laptops = spec.laptops.mapIndexed { i, l ->
+            Laptop(laptopId(i), l.name, l.connected, l.lastSeenMinutesAgo?.let { nowMs - Math.round(it * 60_000) })
+        }
+        val sending = spec.sending?.let { sp ->
+            recordings.getOrNull(sp.recording)?.let { Sending(it.id, laptopId(sp.laptop), sp.fraction) }
+        }
         return AppState(
-            permissions = Permissions(spec.camera, spec.motion, spec.location),
-            settings = Settings(spec.imu, spec.gps, spec.frameRate, spec.cameraChoice, spec.calibration?.let { calibrations.getOrNull(it)?.id }),
+            permissions = Permissions(spec.camera, spec.motion, spec.location, spec.localNetwork),
+            settings = Settings(
+                spec.imu, spec.gps, spec.magnetometer, spec.barometer, spec.frameRate, spec.cameraChoice, spec.exposure, spec.grid, spec.losslessImages,
+                spec.calibration?.let { calibrations.getOrNull(it)?.id },
+            ),
             measurements = m,
             recordings = recordings,
             calibrations = calibrations,
@@ -177,8 +220,14 @@ class Scenarios(text: String) {
                 )
             },
             page = spec.page?.let { Page(it, Page.Phase.OPEN, now - SETTLE, selected) },
+            laptops = laptops,
+            sending = sending,
         )
     }
+
+    /** The laptop a "code" action shows: a paired one by name keeps its id. */
+    fun codeLaptop(state: AppState, name: String): LaptopCode =
+        state.laptops.firstOrNull { it.name == name }?.let { LaptopCode(it.id, it.name) } ?: LaptopCode("code-$name", name)
 
     /** The fixture's measurements with a profile's differences. */
     private fun withProfile(name: String?): Measurements {
@@ -189,6 +238,8 @@ class Scenarios(text: String) {
             camera = p["camera"]?.jsonObject?.let { camera(it, m.camera) } ?: m.camera,
             imu = p["imu"]?.jsonObject?.let { imu(it, m.imu) } ?: m.imu,
             gps = p["gps"]?.jsonObject?.let(::gps) ?: m.gps,
+            magnetometer = stream(p, "magnetometer", m.magnetometer),
+            barometer = stream(p, "barometer", m.barometer),
             freeBytes = p["freeBytes"]?.jsonPrimitive?.long ?: m.freeBytes,
             storageKept = p["storageKept"]?.jsonPrimitive?.boolean ?: m.storageKept,
         )
@@ -208,6 +259,9 @@ class Scenarios(text: String) {
             location = enum("location", LocationAccess.entries.toTypedArray()) ?: LocationAccess.GRANTED,
             imu = s["imu"]?.jsonPrimitive?.boolean ?: true,
             gps = s["gps"]?.jsonPrimitive?.boolean ?: true,
+            magnetometer = s["magnetometer"]?.jsonPrimitive?.boolean ?: true,
+            barometer = s["barometer"]?.jsonPrimitive?.boolean ?: true,
+            losslessImages = s["losslessImages"]?.jsonPrimitive?.boolean ?: false,
             imuOnCameraClock = s["imuOnCameraClock"]?.jsonPrimitive?.boolean,
             recordingFor = s["recordingFor"]?.jsonPrimitive?.double,
             page = enum("page", PageId.entries.toTypedArray()),
@@ -217,11 +271,29 @@ class Scenarios(text: String) {
             frameRate = s["frameRate"]?.jsonPrimitive?.let {
                 if (it.content == "auto") FrameRateSetting.Auto else FrameRateSetting.Manual(it.int)
             } ?: FrameRateSetting.Auto,
+            exposure = s["exposure"]?.jsonObject?.let {
+                val choice = it["choice"]?.jsonPrimitive?.content ?: "1"
+                ExposureSetting(
+                    it["auto"]?.jsonPrimitive?.boolean ?: false,
+                    ExposureChoice.parse(choice) ?: error("scenarios.json: no exposure $choice"),
+                )
+            } ?: ExposureSetting(),
             cameraSet = s["cameraSet"]?.jsonPrimitive?.content?.also { cameraSet(it, o.str("name")) },
             cameraChoice = s["cameraChoice"]?.jsonObject?.let { CameraSetting.Chosen(it.str("id"), it.str("name")) } ?: CameraSetting.Auto,
             frameRates = s["frameRates"]?.let { s.rates("frameRates") },
-            mainsHz = s["mainsHz"]?.jsonPrimitive?.int,
+            autoFrameRates = s["autoFrameRates"]?.let { s.rates("autoFrameRates") },
+            grid = s["grid"]?.jsonPrimitive?.let {
+                if (it.content == "auto") GridSetting.Auto else GridSetting.Set(it.int)
+            } ?: GridSetting.Auto,
+            mainsHz = s["mainsHz"]?.jsonPrimitive?.int?.also { require(it in GRIDS) { "scenarios.json: no power grid $it" } },
             profile = s["profile"]?.jsonPrimitive?.content?.also { require(it in profiles) { "scenarios.json: no profile $it" } },
+            laptops = s["laptops"]?.jsonArray.orEmpty().map { l ->
+                val lo = l.jsonObject
+                LaptopSpec(lo.str("name"), lo["connected"]?.jsonPrimitive?.boolean ?: false, lo.nullableNum("lastSeenMinutesAgo"))
+            },
+            localNetwork = enum("localNetwork", NetworkAccess.entries.toTypedArray()) ?: NetworkAccess.GRANTED,
+            sending = s["sending"]?.jsonObject?.let { SendingSpec(it.num("recording").toInt(), it.num("laptop").toInt(), it.num("fraction")) },
+            onLaptops = s["onLaptops"]?.jsonArray.orEmpty().map { list -> list.jsonArray.map { it.jsonPrimitive.int } },
         )
         val actions = o["actions"]?.jsonArray.orEmpty().map { a ->
             val ao = a.jsonObject
@@ -232,6 +304,8 @@ class Scenarios(text: String) {
                 "storageFull" -> Action.StorageFull(at)
                 "frameRates" -> Action.FrameRates(at, ao.rates("set"))
                 "cameras" -> Action.Cameras(at, cameraSet(ao.str("set"), o.str("name")))
+                "code" -> Action.Code(at, ao.str("laptop"))
+                "connect" -> Action.Connect(at, ao.str("laptop"))
                 "permissions" -> {
                     val set = ao.obj("set")
                     fun <E : Enum<E>> e(key: String, values: Array<E>): E? = set[key]?.jsonPrimitive?.content?.let { v -> values.first { it.name.equals(v, ignoreCase = true) } }
@@ -269,6 +343,9 @@ class Scenarios(text: String) {
     }
 
     companion object {
+        /** The id of a scenario's laptop: its pairing code's hub id would be random. */
+        fun laptopId(index: Int) = "laptop$index"
+
         /** How long a still waits for everything to settle by default, in ms. */
         const val SETTLE = 2000.0
         const val DEFAULT_FEED = "bright"
@@ -281,6 +358,8 @@ class Scenarios(text: String) {
             focus = o.enum("focus", Measurements.Focus.entries) ?: base.focus,
             focusM = if ("focusM" in o) o.nullableNum("focusM") else base.focusM,
             stabilisation = o.enum("stabilisation", Measurements.Stabilisation.entries) ?: base.stabilisation,
+            distortionCorrection = o.enum("distortionCorrection", Measurements.DistortionCorrection.entries)
+                ?: base.distortionCorrection,
             frameTiming = o.timing("frameTiming") ?: base.frameTiming,
             readoutMs = if ("readoutMs" in o) o.nullableNum("readoutMs") else base.readoutMs,
             own = (o["own"] as? JsonObject)?.let(::own) ?: base.own,
@@ -301,12 +380,14 @@ class Scenarios(text: String) {
                 fovDeg = o.nullableNum("fovDeg"),
                 main = o["main"]?.jsonPrimitive?.boolean ?: false,
                 frameRates = o.rates("frameRates"),
+                autoFrameRates = o["autoFrameRates"]?.let { o.rates("autoFrameRates") },
                 capabilities = o["capabilities"]?.jsonObject?.let { c ->
                     CapabilityPatch(
                         manualExposure = c["manualExposure"]?.jsonPrimitive?.boolean,
                         focus = c.enum("focus", Measurements.Focus.entries),
                         focusM = if ("focusM" in c) Given(c.nullableNum("focusM")) else null,
                         stabilisation = c.enum("stabilisation", Measurements.Stabilisation.entries),
+                        distortionCorrection = c.enum("distortionCorrection", Measurements.DistortionCorrection.entries),
                         frameTiming = c.timing("frameTiming"),
                         readoutMs = if ("readoutMs" in c) Given(c.nullableNum("readoutMs")) else null,
                     )
@@ -322,6 +403,13 @@ class Scenarios(text: String) {
             rounded = o["rounded"]?.jsonPrimitive?.boolean ?: base.rounded,
             sampleTiming = o.timing("sampleTiming") ?: base.sampleTiming,
         )
+
+        /** `{ "rateHz": N }`, or null for a device without the sensor; [base] if absent. */
+        private fun stream(o: JsonObject, key: String, base: Measurements.Stream?): Measurements.Stream? = when (val v = o[key]) {
+            null -> base
+            is JsonNull -> null
+            else -> Measurements.Stream(v.jsonObject.getValue("rateHz").jsonPrimitive.int)
+        }
 
         private fun gps(o: JsonObject) = Measurements.Gps(o.nullableNum("accuracyM"), o.num("intervalS").toInt())
 

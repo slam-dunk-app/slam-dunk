@@ -466,7 +466,17 @@ export class Screen {
   }
 
   #renderSwitches(s: AppState, now: number): void {
-    for (const key of ["autoCamera", "autoFrameRate", "imu", "gps"] as const) {
+    for (const key of [
+      "autoCamera",
+      "autoFrameRate",
+      "autoExposure",
+      "autoGrid",
+      "losslessImages",
+      "imu",
+      "gps",
+      "magnetometer",
+      "barometer",
+    ] as const) {
       const on = toggleOn(s.settings, key) ? 1 : 0;
       let motion = this.#switches.get(key);
       if (!motion) {
@@ -497,15 +507,40 @@ export class Screen {
   #renderCard(s: AppState, now: number): void {
     const card = s.card;
     if (card && card.id !== this.#shownCard) {
-      this.#cardBadge.replaceChildren(badge(card.level));
+      // Pairing isn't a problem: its cards have their own badges (behaviour.md, "Laptops").
+      this.#cardBadge.replaceChildren(
+        badge(
+          card.kind === "pair" || card.kind === "waiting" || card.kind === "hotspot"
+            ? "laptop"
+            : card.kind === "paired"
+              ? "healthy"
+              : card.level,
+        ),
+      );
       this.#cardText.textContent = card.text;
       const offer =
-        card.kind === "intro" ? TEXT.gotIt : card.kind === "download" ? TEXT.download : null;
+        card.kind === "intro"
+          ? TEXT.gotIt
+          : card.kind === "download"
+            ? TEXT.download
+            : card.kind === "pair"
+              ? TEXT.pair
+              : card.kind === "localNetwork"
+                ? s.permissions.localNetwork === "blocked"
+                  ? TEXT.openSettings
+                  : TEXT.allow
+                : null;
       this.#cardDismiss.hidden = offer !== null;
       this.#cardAction.hidden = offer === null;
       this.#cardAction.textContent = offer ?? "";
       this.#cardAction.dataset.action =
-        card.kind === "download" ? `download:${card.recordingId ?? ""}` : "dismiss";
+        card.kind === "download"
+          ? `download:${card.recordingId ?? ""}`
+          : card.kind === "pair"
+            ? "pair"
+            : card.kind === "localNetwork"
+              ? "allowLocalNetwork"
+              : "dismiss";
       this.#cardOpacity.jump(0);
       this.#cardMove.jump(0);
       this.#cardOpacity.set(1, now, T.motion.card.fadeIn);

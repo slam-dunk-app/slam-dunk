@@ -12,6 +12,7 @@ import {
   formatDuration,
   formatSize,
   formatWhen,
+  recordingPlace,
   recordingsSummary,
   TEXT,
 } from "../../core/content.ts";
@@ -149,7 +150,7 @@ export class RecordingsView {
         this.#rows.set(r.id, row);
       }
       row.when.textContent = formatWhen(r.startedAt, this.#ctx.wall());
-      row.detail.textContent = recordingDetail(r);
+      row.detail.textContent = recordingDetail(s, r);
     }
     // Newest first, leaving rows where they were.
     const order = [...this.#rows.values()].sort(
@@ -451,8 +452,10 @@ export class RecordingsView {
   }
 }
 
-/** "1:42 · 1.4 GB", and " · Not downloaded" on the web until it is. */
-function recordingDetail(r: Recording): string {
+/** "1:42 · 1.4 GB", then " · Not downloaded" on the web until it is, or where it is (laptops). */
+function recordingDetail(s: AppState, r: Recording): string {
   const base = `${formatDuration(r.durationMs)} · ${formatSize(r.sizeBytes)}`;
-  return r.downloaded === false ? `${base} · ${TEXT.notDownloaded}` : base;
+  if (r.downloaded === false) return `${base} · ${TEXT.notDownloaded}`;
+  const place = recordingPlace(s, r);
+  return place ? `${base} · ${place}` : base;
 }

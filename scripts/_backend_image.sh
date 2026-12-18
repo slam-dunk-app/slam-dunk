@@ -2,7 +2,7 @@
 # Sourced by scripts/hub.sh, scripts/run_demo.sh, and scripts/run_tests.sh;
 # requires REPO_ROOT to be set by the caller.
 
-export VAMR_IMAGE="${VAMR_IMAGE:-ghcr.io/vamr-team/slam_smartphone:latest}"
+export VAMR_IMAGE="${VAMR_IMAGE:-ghcr.io/slam-dunk-app/slam-dunk:latest}"
 export DOCKER_BUILDKIT=1
 export COMPOSE_DOCKER_CLI_BUILD=1
 

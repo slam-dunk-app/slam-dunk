@@ -14,12 +14,32 @@ class ContentTest {
     fun `status rows show healthy sensors with their measured numbers`() {
         assertEquals(
             listOf(
-                listOf("Camera", "Healthy", "Ultra-wide · 720p · 50 fps"),
+                listOf("Camera", "Healthy", "Ultra-wide · 720p · 60 fps"),
                 listOf("IMU", "Healthy", "200 Hz · synced with camera"),
                 listOf("GPS", "Healthy", "±4 m · once a second"),
-                listOf("Storage", "≈ 16 min left", "23.0 GB free"),
+                listOf("Magnetometer", "Healthy", "100 Hz · synced with camera"),
+                listOf("Barometer", "Healthy", "25 Hz · synced with camera"),
+                listOf("Storage", "≈ 14 min left", "23.0 GB free"),
             ),
             rows(state()).map { listOf(it.name, it.word, it.detail) },
+        )
+    }
+
+    @Test
+    fun `magnetometer and barometer rows only where the device has them`() {
+        val ids = rows(state(Scenarios.StateSpec(profile = "no-barometer"))).map { it.id }
+        assertTrue(Sensor.MAGNETOMETER in ids)
+        assertTrue(Sensor.BAROMETER !in ids)
+        val off = rows(state(Scenarios.StateSpec(magnetometer = false))).single { it.id == Sensor.MAGNETOMETER }
+        assertEquals(RowState.OFF to "Off", off.state to off.word)
+    }
+
+    @Test
+    fun `magnetometer and barometer aren't recorded off the camera's clock either`() {
+        val s = measured { it.copy(imu = it.imu.copy(onCameraClock = false)) }
+        assertEquals(
+            Row(Sensor.BAROMETER, IconName.BAROMETER, "Barometer", RowState.INFO, "Can't sync", "Not recorded"),
+            rows(s).single { it.id == Sensor.BAROMETER },
         )
     }
 
@@ -62,6 +82,18 @@ class ContentTest {
     }
 
     @Test
+    fun `a camera that keeps its distortion correction is a limitation, not a warning`() {
+        val s = measured { it.copy(camera = it.camera.copy(distortionCorrection = Measurements.DistortionCorrection.ON)) }
+        assertEquals(RowState.HEALTHY, rows(s)[0].state)
+        assertEquals("Healthy", rows(s)[0].word)
+        assertEquals(emptyList(), issues(s))
+        assertEquals(
+            Capability("distortion-correction", "Distortion correction off", Has.NO, "Always on"),
+            capabilities(s).getValue(Sensor.CAMERA).single { it.id == "distortion-correction" },
+        )
+    }
+
+    @Test
     fun `camera only on a phone without motion sensors, without a warning`() {
         val s = measured { it.copy(imu = it.imu.copy(available = false)) }
         assertEquals(Row(Sensor.IMU, IconName.IMU, "IMU", RowState.INFO, "None", "Camera only"), rows(s)[1])
@@ -75,9 +107,10 @@ class ContentTest {
         assertEquals(
             mapOf(
                 Sensor.CAMERA to listOf(
-                    listOf("Manual exposure", "YES", "Set by the app"),
+                    listOf("Manual exposure", "YES", "Exposure time and ISO"),
                     listOf("Focus locked", "YES", "At infinity"),
                     listOf("Stabilisation off", "YES", "Off"),
+                    listOf("Distortion correction off", "YES", "Off"),
                     listOf("Frame timing", "YES", "Start of exposure"),
                     listOf("Rolling-shutter readout", "YES", "12.4 ms"),
                 ),
@@ -86,6 +119,8 @@ class ContentTest {
                     listOf("Sample timing", "YES", "Per sample"),
                 ),
                 Sensor.GPS to emptyList(),
+                Sensor.MAGNETOMETER to emptyList(),
+                Sensor.BAROMETER to emptyList(),
                 null to emptyList(),
             ),
             lines(state()),
@@ -97,9 +132,10 @@ class ContentTest {
         val s = state(Scenarios.StateSpec(profile = "firefox-android"))
         assertEquals(
             listOf(
-                listOf("Manual exposure", "NO", "Automatic"),
+                listOf("Manual exposure", "NO", "Auto-exposure only"),
                 listOf("Focus locked", "UNKNOWN", "Can't be controlled"),
                 listOf("Stabilisation off", "UNKNOWN", "May be on"),
+                listOf("Distortion correction off", "UNKNOWN", "May be on"),
                 listOf("Frame timing", "NO", "Arrival time"),
                 listOf("Rolling-shutter readout", "NO", "Not reported"),
             ),
@@ -127,7 +163,7 @@ class ContentTest {
 
     @Test
     fun `capabilities never make the status amber on their own`() {
-        for (profile in listOf("chrome-android", "firefox-android", "laptop", "stabilised-lens")) {
+        for (profile in listOf("chrome-android", "firefox-android", "laptop", "stabilised-lens", "distortion-corrected")) {
             assertEquals(Overall.OK, overall(state(Scenarios.StateSpec(profile = profile))), profile)
         }
     }
@@ -182,7 +218,7 @@ class ContentTest {
 
     @Test
     fun `the recordings are summed up`() {
-        assertEquals("5 recordings · 10.9 GB", recordingsSummary(state().recordings))
+        assertEquals("5 recordings · 13.1 GB", recordingsSummary(state().recordings))
         assertEquals("", recordingsSummary(emptyList()))
     }
 
@@ -259,5 +295,56 @@ class ContentTest {
             CameraChoiceView.NoAccess("The cameras show here once the app may use the camera."),
             cameraChoice(state(Scenarios.StateSpec(camera = CameraAccess.DENIED))),
         )
+    }
+
+    @Test
+    fun `a time without manual exposure gets a note`() {
+        assertNull(exposureNote(state()))
+        assertEquals(
+            Note("10 ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead.", NoteLevel.WARNING),
+            exposureNote(state(Scenarios.StateSpec(profile = "laptop"))),
+        )
+    }
+
+    @Test
+    fun `a frame rate that needs an exposure time says so`() {
+        val spec = Scenarios.StateSpec(
+            frameRate = FrameRateSetting.Manual(15),
+            frameRates = listOf(10, 15, 30),
+            autoFrameRates = listOf(10, 30),
+            exposure = ExposureSetting(true, ExposureChoice.Periods(1)),
+        )
+        assertEquals(Note("15 fps needs an exposure time set. Recording at 10 fps.", NoteLevel.WARNING), frameRateNote(state(spec)))
+    }
+
+    @Test
+    fun `the exposure times are named for the grid in use`() {
+        val choices = ExposureChoice.ALL
+        assertEquals(listOf("At start", "10 ms", "20 ms"), choices.map { exposureSegment(it, 50) })
+        assertEquals(listOf("At start", "8.3 ms", "16.7 ms"), choices.map { exposureSegment(it, 60) })
+        assertEquals("8.3 milliseconds", exposureLabel(ExposureChoice.Periods(1), 60, false))
+        assertEquals(listOf("50 Hz", "60 Hz"), GRIDS.map(::gridSegment))
+    }
+
+    @Test
+    fun `a manual 60 fps rules out two periods, with a note under the exposure`() {
+        val spec = Scenarios.StateSpec(frameRate = FrameRateSetting.Manual(60))
+        assertEquals(Note("20 ms needs 30 fps or less.", NoteLevel.INFO), exposureNote(state(spec)))
+        assertEquals(Note("16.7 ms needs 30 fps or less.", NoteLevel.INFO), exposureNote(state(spec.copy(mainsHz = 60))))
+        assertNull(frameRateNote(state(spec)))
+    }
+
+    @Test
+    fun `two periods rule out 60 fps, with a note under the frame rate`() {
+        val spec = Scenarios.StateSpec(frameRate = FrameRateSetting.Manual(30), exposure = ExposureSetting(false, ExposureChoice.Periods(2)))
+        assertEquals(Note("60 fps needs an exposure of 10 ms.", NoteLevel.INFO), frameRateNote(state(spec)))
+        assertEquals(Note("60 fps needs an exposure of 8.3 ms.", NoteLevel.INFO), frameRateNote(state(spec.copy(mainsHz = 60))))
+        assertNull(exposureNote(state(spec)))
+    }
+
+    @Test
+    fun `a conflict from a backup keeps the rate chosen and says what it records at`() {
+        val spec = Scenarios.StateSpec(frameRate = FrameRateSetting.Manual(60), exposure = ExposureSetting(false, ExposureChoice.Periods(2)))
+        assertEquals(Note("60 fps needs an exposure of 10 ms. Recording at 30 fps.", NoteLevel.WARNING), frameRateNote(state(spec)))
     }
 }

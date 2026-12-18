@@ -7,7 +7,16 @@
  * in state.test.ts are the ones they should port.
  */
 
-import { issues, storageFull, TEXT } from "./content.ts";
+import {
+  hotspotText,
+  issues,
+  pairedText,
+  localNetworkText,
+  pairText,
+  storageFull,
+  TEXT,
+  waitingText,
+} from "./content.ts";
 import {
   cameraInUse,
   cameraName,
@@ -16,19 +25,40 @@ import {
   type CameraCapabilities,
   type CameraSetting,
 } from "./cameras.ts";
-import { rateInUse, type FrameRate, type FrameRateSetting, type MainsHz } from "./frame-rate.ts";
+import { rateInUse, type FrameRate, type FrameRateSetting } from "./frame-rate.ts";
+import {
+  exposureMs,
+  fitsFrame,
+  heldExposureMs,
+  phoneExposes,
+  ratesFitting,
+  type ExposureChoice,
+  type ExposureSetting,
+} from "./exposure.ts";
+import { gridInUse, type GridSetting, type MainsHz } from "./grid.ts";
 
 /** "calibration" opens from the settings page, not from a drop of its own. */
 export type PageId = "status" | "recordings" | "settings" | "calibration";
 export type DropId = "status" | "recordings" | "settings" | "shutter";
 export type CameraAccess = "granted" | "denied" | "busy";
 export type Access = "granted" | "denied";
+/**
+ * Network access, which laptops need to fetch recordings and to pair: "denied" while the system
+ * can still ask (its dialog), "blocked" once only the app's settings can allow it.
+ */
+export type NetworkAccess = Access | "blocked";
 /** Location also has a system-wide switch, separate from the app's permission. */
 export type LocationAccess = Access | "off";
 export type Sensor = "camera" | "imu" | "gps";
 export type Level = "warning" | "error";
 
 export interface Permissions {
+  /**
+   * Network access, which laptops need to fetch recordings: the local network permission
+   * (Android 17 and later), and network access at all, which the user can turn off too. Granted
+   * where the platform doesn't ask for it.
+   */
+  readonly localNetwork: NetworkAccess;
   readonly camera: CameraAccess;
   /** Motion sensors (IMU). */
   readonly motion: Access;
@@ -45,21 +75,42 @@ export interface Settings {
   readonly camera: CameraSetting;
   readonly imu: boolean;
   readonly gps: boolean;
+  readonly magnetometer: boolean;
+  readonly barometer: boolean;
   /** What the user asked for; the rate in use may differ (see frame-rate.ts). */
   readonly frameRate: FrameRateSetting;
+  /** Who decides the exposure, and how (see exposure.ts). */
+  readonly exposure: ExposureSetting;
+  /** The power grid the exposure times are whole flicker periods of (see grid.ts). */
+  readonly grid: GridSetting;
+  /** Images as the camera delivered them, rather than as JPEG (about 6 times smaller). */
+  readonly losslessImages: boolean;
   readonly calibration: string | null;
   readonly boardSquareMm: number;
 }
 
 /** The settings that are switches. */
-export type Toggle = "autoCamera" | "autoFrameRate" | "imu" | "gps";
+export type Toggle =
+  | "autoCamera"
+  | "autoFrameRate"
+  | "autoExposure"
+  | "autoGrid"
+  | "losslessImages"
+  | "imu"
+  | "gps"
+  | "magnetometer"
+  | "barometer";
 
 export const toggleOn = (on: Settings, t: Toggle): boolean =>
   t === "autoCamera"
     ? on.camera === "auto"
     : t === "autoFrameRate"
       ? on.frameRate === "auto"
-      : on[t];
+      : t === "autoExposure"
+        ? on.exposure.auto
+        : t === "autoGrid"
+          ? on.grid === "auto"
+          : on[t];
 
 /** A frame of a recording, used as its thumbnail: a crop of a feed image. */
 export interface Thumbnail {
@@ -75,6 +126,8 @@ export interface Recording {
   readonly id: string;
   /** On the web: the zip has been downloaded at least once. Undefined in the native apps. */
   readonly downloaded?: boolean;
+  /** The paired laptops (their ids) that have fetched and checked it. Native apps only. */
+  readonly onLaptops?: readonly string[];
   /** Wall-clock start, ms since the epoch. */
   readonly startedAt: number;
   readonly durationMs: number;
@@ -115,6 +168,10 @@ export interface Measurements {
   };
   /** `accuracyM` is null until the first fix. */
   readonly gps: { readonly accuracyM: number | null; readonly intervalS: number };
+  /** The magnetometer's rate as measured; null if the device has none the app can record. */
+  readonly magnetometer: { readonly rateHz: number } | null;
+  /** The barometer's rate as measured; null if the device has none (many phones don't). */
+  readonly barometer: { readonly rateHz: number } | null;
   readonly freeBytes: number;
   /**
    * The browser keeps the stored recordings until they're deleted (persistent storage). Always
@@ -123,7 +180,10 @@ export interface Measurements {
   readonly storageKept: boolean;
   /** Bytes written per second of recording, at the rate in use. */
   readonly dataRate: number;
-  /** The local power grid, guessed from the country. Never shown. */
+  /**
+   * The local power grid, guessed from the country (see grid.ts). Shown only as the grid in use
+   * while the grid setting is automatic; the country never is.
+   */
   readonly mainsHz: MainsHz;
 }
 
@@ -224,6 +284,25 @@ export interface CalibrationResult {
   readonly comparison?: readonly string[];
 }
 
+/** A laptop running the hub, paired by its code (behaviour.md, "Laptops"). Native apps only. */
+export interface Laptop {
+  /** The hub's id, from its pairing code. */
+  readonly id: string;
+  readonly name: string;
+  /** Talking to the app now: it fetched something in the last few seconds. */
+  readonly connected: boolean;
+  /** Wall-clock time of the last contact, ms since the epoch; null if there was none yet. */
+  readonly lastSeen: number | null;
+}
+
+/** A recording a laptop is fetching now. */
+export interface Sending {
+  readonly recordingId: string;
+  readonly laptopId: string;
+  /** 0–1. */
+  readonly fraction: number;
+}
+
 export interface Card {
   readonly id: number;
   readonly level: Level;
@@ -233,11 +312,21 @@ export interface Card {
   readonly sticky: boolean;
   /**
    * A card with a button in place of the cross: "intro" is the web's first-time card (Got it),
-   * "download" offers the recording that just stopped (Download).
+   * "download" offers the recording that just stopped (Download), "pair" a laptop's code (Pair),
+   * "localNetwork" asks for network access to pair (Allow, or Open settings once only the app's
+   * settings can allow it). The pairing cards with a cross:
+   * "waiting" for the laptop to reach the phone, "hotspot" when it hasn't, "paired" once it has.
    */
-  readonly kind?: "intro" | "download";
+  readonly kind?: "intro" | "download" | "pair" | "waiting" | "hotspot" | "paired" | "localNetwork";
   /** The recording a "download" card offers. */
   readonly recordingId?: string;
+  /** The laptop a pairing card is about. */
+  readonly laptop?: { readonly id: string; readonly name: string };
+  /**
+   * The code came from a link opened in another app, not from the feed: the card offering it
+   * stays for motion.pairing.openedOfferFor, as no code in view keeps it.
+   */
+  readonly opened?: boolean;
 }
 
 /** What only the web version has. Null in the native apps. */
@@ -281,6 +370,12 @@ export interface Deleted {
   readonly at: number;
 }
 
+/** The pairing code seen last in the feed, so it isn't offered on every frame. */
+export interface CodeSeen {
+  readonly laptopId: string;
+  readonly at: number;
+}
+
 export interface AppState {
   readonly permissions: Permissions;
   readonly settings: Settings;
@@ -300,6 +395,20 @@ export interface AppState {
   readonly deleted: Deleted | null;
   readonly nextId: number;
   readonly web: Web | null;
+  /** Paired laptops, oldest pairing first. Always empty on the web. */
+  readonly laptops: readonly Laptop[];
+  readonly sending: Sending | null;
+  readonly codeSeen: CodeSeen | null;
+  /**
+   * Pair, Allow or Open settings tapped without network access: allowing it pairs with this
+   * laptop, within motion.pairing.allowWithin, even once the card has gone.
+   */
+  readonly pendingPair: PendingPair | null;
+}
+
+export interface PendingPair {
+  readonly laptop: LaptopCode;
+  readonly at: number;
 }
 
 export type AppEvent =
@@ -321,6 +430,10 @@ export type AppEvent =
   | { readonly type: "pickCamera"; readonly id: string }
   /** Tap on a rate of the frame rate control: a manual choice. */
   | { readonly type: "pickFrameRate"; readonly rate: FrameRate }
+  /** Tap on a segment of the exposure control. */
+  | { readonly type: "pickExposure"; readonly choice: ExposureChoice }
+  /** Tap on a segment of the power grid control. */
+  | { readonly type: "pickGrid"; readonly mains: MainsHz }
   | { readonly type: "selectRecording"; readonly id: string }
   | { readonly type: "deleteRecording"; readonly id: string }
   /** Bring back the recording deleted last, while its undo card is up. */
@@ -360,6 +473,30 @@ export type AppEvent =
   | { readonly type: "appClosed" }
   /** Writing the recording failed for another reason than a full storage. */
   | { readonly type: "writeFailed" }
+  /**
+   * A recording with a fixed exposure got no frame taken with it in time (behaviour.md,
+   * "Exposure"): it has no images, so it stops and is discarded.
+   */
+  | { readonly type: "exposureNotFixed" }
+  /** The feed shows a laptop's pairing code (the apps look a few times a second). */
+  | { readonly type: "codeSeen"; readonly laptop: { readonly id: string; readonly name: string } }
+  /** A pairing link opened the app: the hub's code, scanned with the phone's camera app. */
+  | { readonly type: "codeOpened"; readonly laptop: { readonly id: string; readonly name: string } }
+  /** Pair on the pairing card. The apps ask for local network access first. */
+  | { readonly type: "pair" }
+  /** Allow on the local network card or pinned card. */
+  | { readonly type: "allowLocalNetwork" }
+  /** Remove on a laptop in settings. */
+  | { readonly type: "removeLaptop"; readonly id: string }
+  /** The apps' report: which laptops are connected, when each was last seen. */
+  | {
+      readonly type: "laptopsChanged";
+      readonly laptops: readonly Pick<Laptop, "id" | "connected" | "lastSeen">[];
+    }
+  /** The apps' report: what is being sent now, or nothing. */
+  | { readonly type: "sendingChanged"; readonly sending: Sending | null }
+  /** A laptop has fetched and checked a recording. */
+  | { readonly type: "recordingFetched"; readonly recordingId: string; readonly laptopId: string }
   /** Time passed. */
   | { readonly type: "tick" };
 
@@ -377,6 +514,14 @@ export interface Timing {
   readonly closeDuration: number;
   readonly cardAutoDismiss: number;
   readonly undoWindow: number;
+  /** A pairing code is offered again after this long out of view. */
+  readonly reofferAfter: number;
+  /** After Pair, the laptop is waited for this long before the hotspot card. */
+  readonly confirmWithin: number;
+  /** After asking for network access to pair, allowing it this long after still pairs. */
+  readonly allowWithin: number;
+  /** A code from an opened link is offered this long. */
+  readonly openedOfferFor: number;
 }
 
 export const pageOpen = (s: AppState): boolean => s.page?.phase === "open";
@@ -408,8 +553,34 @@ export const cameraCapabilities = (s: AppState): CameraCapabilities => ({
   ...camera(s)?.capabilities,
 });
 
-/** The rates the camera in use can do. */
-export const cameraRates = (s: AppState): readonly FrameRate[] => camera(s)?.frameRates ?? [];
+/** The rates the camera in use can do, with the phone's auto-exposure where that runs it. */
+export function cameraRates(s: AppState): readonly FrameRate[] {
+  const c = camera(s);
+  if (!c) return [];
+  const phone = phoneExposes(s.settings.exposure, cameraCapabilities(s).manualExposure);
+  return phone ? (c.autoFrameRates ?? c.frameRates) : c.frameRates;
+}
+
+/** The power grid the app goes by: the one set, else the one guessed. */
+export const grid = (s: AppState): MainsHz => gridInUse(s.settings.grid, s.measurements.mainsHz);
+
+/** The exposure time the app holds, in ms; null where the phone's auto-exposure decides. */
+export const heldExposure = (s: AppState): number | null =>
+  heldExposureMs(s.settings.exposure, cameraCapabilities(s).manualExposure, grid(s));
+
+/** The rates possible: those the camera can do that fit the exposure time (see exposure.ts). */
+export const possibleRates = (s: AppState): readonly FrameRate[] =>
+  ratesFitting(cameraRates(s), heldExposure(s));
+
+/**
+ * A time of the exposure control fits the frame rate. Only a manual rate limits the time;
+ * automatic picks a rate the time fits (behaviour.md, "Exposure").
+ */
+export function exposureFits(s: AppState, c: ExposureChoice): boolean {
+  if (c === "start" || s.settings.frameRate === "auto") return true;
+  const rate = frameRate(s);
+  return rate === null || fitsFrame(exposureMs(c, grid(s)), rate);
+}
 
 /** The record button does something: it records, or ends a calibration. */
 export const shutterEnabled = (s: AppState): boolean => s.calibrating !== null || canRecord(s);
@@ -454,7 +625,7 @@ export function update(s: AppState, e: AppEvent, ctx: Context): AppState {
 
 /** The rate the camera records at now. */
 export const frameRate = (s: AppState): FrameRate | null =>
-  rateInUse(s.settings.frameRate, cameraRates(s), s.measurements.mainsHz);
+  rateInUse(s.settings.frameRate, possibleRates(s));
 
 /**
  * A new rate in use: the camera restarts with it and delivers that many frames, and the data
@@ -525,6 +696,8 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
         : {
             ...s,
             card: null,
+            // Sending pauses while recording (behaviour.md, "Laptops").
+            sending: null,
             recording: {
               startedAt: ctx.now,
               startedWall: ctx.wall,
@@ -564,6 +737,15 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
             : "auto";
         return { ...s, settings: { ...s.settings, camera: choice } };
       }
+      if (e.setting === "autoGrid") {
+        // Off keeps the grid in use, now set, like the frame rate.
+        const choice: GridSetting = s.settings.grid === "auto" ? grid(s) : "auto";
+        return { ...s, settings: { ...s.settings, grid: choice } };
+      }
+      if (e.setting === "autoExposure") {
+        const exposure = { ...s.settings.exposure, auto: !s.settings.exposure.auto };
+        return { ...s, settings: { ...s.settings, exposure } };
+      }
       if (e.setting !== "autoFrameRate") {
         return { ...s, settings: { ...s.settings, [e.setting]: !s.settings[e.setting] } };
       }
@@ -585,18 +767,41 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
 
     case "pickFrameRate":
       // Only rates the camera can do take taps, and only while automatic is off.
-      if (s.settings.frameRate === "auto" || !cameraRates(s).includes(e.rate)) {
+      if (s.settings.frameRate === "auto" || !possibleRates(s).includes(e.rate)) {
         return s;
       }
       return s.settings.frameRate === e.rate
         ? s
         : { ...s, settings: { ...s.settings, frameRate: e.rate } };
 
+    case "pickExposure": {
+      // Only while automatic is off, and a time only with manual exposure and if it fits.
+      const on = s.settings.exposure;
+      const manual = cameraCapabilities(s).manualExposure;
+      if (on.auto || on.choice === e.choice) return s;
+      if (e.choice !== "start" && (!manual || !exposureFits(s, e.choice))) return s;
+      return { ...s, settings: { ...s.settings, exposure: { ...on, choice: e.choice } } };
+    }
+
+    case "pickGrid":
+      // Only while automatic is off.
+      if (s.settings.grid === "auto" || s.settings.grid === e.mains) return s;
+      return { ...s, settings: { ...s.settings, grid: e.mains } };
+
     case "frameRatesChanged": {
       const used = camera(s);
       if (!used) return s;
       const cameras = s.measurements.cameras.map((c) =>
-        c.id === used.id ? { ...c, frameRates: e.frameRates } : c,
+        c.id === used.id
+          ? {
+              ...c,
+              frameRates: e.frameRates,
+              // A rate that fails fails with either exposure.
+              ...(c.autoFrameRates
+                ? { autoFrameRates: c.autoFrameRates.filter((r) => e.frameRates.includes(r)) }
+                : {}),
+            }
+          : c,
       );
       return { ...s, measurements: { ...s.measurements, cameras } };
     }
@@ -755,7 +960,10 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
         : { ...s, card: null };
 
     case "permissionsChanged": {
-      const next: AppState = { ...s, permissions: { ...s.permissions, ...e.permissions } };
+      const next: AppState = followAccess(
+        { ...s, permissions: { ...s.permissions, ...e.permissions } },
+        ctx,
+      );
       if (next.recording && !canRecord(next)) {
         return stopRecording(next, ctx, "Recording stopped: camera lost.");
       }
@@ -774,12 +982,149 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
     case "writeFailed":
       return stopRecording(s, ctx, "Recording stopped: can't write to storage.");
 
+    case "exposureNotFixed": {
+      const r = s.recording;
+      if (!r) return s;
+      const discarded: AppState = {
+        ...s,
+        recording: null,
+        measurements: { ...s.measurements, freeBytes: r.startFree },
+      };
+      return withCard(discarded, "error", TEXT.exposureNotFixed, ctx.now, true);
+    }
+
+    case "codeSeen": {
+      // A code in view the whole time is offered once; again only after it was gone a while.
+      const again =
+        s.codeSeen?.laptopId === e.laptop.id && ctx.now - s.codeSeen.at < ctx.timing.reofferAfter;
+      const next: AppState = { ...s, codeSeen: { laptopId: e.laptop.id, at: ctx.now } };
+      // The card offering this code stays while the code is in view.
+      if (offerCard(s.card) && s.card?.laptop?.id === e.laptop.id) {
+        return { ...next, card: { ...s.card, shownAt: ctx.now } };
+      }
+      // Pair was tapped: the code stays on the hub until the laptop has reached the phone.
+      if (pairingCard(s.card) && s.card?.laptop?.id === e.laptop.id) return next;
+      const paired = s.laptops.find((l) => l.id === e.laptop.id);
+      if (again || s.web || s.recording || s.page || s.card?.sticky || paired?.connected) {
+        return next;
+      }
+      return offer(next, e.laptop, ctx.now);
+    }
+
+    case "codeOpened": {
+      // The user asked for this: it's offered at once, over a page or a card waiting to be
+      // dismissed. Not while recording, and the web has no laptops.
+      if (s.web || s.recording) return s;
+      // The page closes, but a deleted recording can still come back until the undo window ends.
+      const shown = s.page ? { ...s, page: null } : s;
+      // Pair was tapped already: waiting for the laptop goes on.
+      if (pairingCard(shown.card) && shown.card?.laptop?.id === e.laptop.id) return shown;
+      if (shown.laptops.find((l) => l.id === e.laptop.id)?.connected) {
+        return withCard(shown, "warning", pairedText(e.laptop.name), ctx.now, false, {
+          kind: "paired",
+          laptop: e.laptop,
+        });
+      }
+      return offer(shown, e.laptop, ctx.now, true);
+    }
+
+    case "pair": {
+      const laptop = s.card?.kind === "pair" ? s.card.laptop : undefined;
+      if (!laptop) return s;
+      // Without access, nothing is paired until it's allowed: the apps ask the system meanwhile.
+      return s.permissions.localNetwork === "granted"
+        ? startPairing(s, laptop, ctx.now)
+        : askAccess(
+            { ...s, pendingPair: { laptop, at: ctx.now } },
+            laptop,
+            ctx.now,
+            s.card?.opened,
+          );
+    }
+
+    case "allowLocalNetwork": {
+      // The apps then ask the system, or open the app's settings, and report the answer with
+      // permissionsChanged; the mock and the scenarios report it granted right away.
+      const laptop = s.card?.kind === "localNetwork" ? s.card.laptop : undefined;
+      return laptop ? { ...s, pendingPair: { laptop, at: ctx.now } } : s;
+    }
+
+    case "removeLaptop": {
+      if (!s.laptops.some((l) => l.id === e.id)) return s;
+      return {
+        ...s,
+        laptops: s.laptops.filter((l) => l.id !== e.id),
+        recordings: s.recordings.map((r) =>
+          r.onLaptops?.includes(e.id)
+            ? { ...r, onLaptops: r.onLaptops.filter((id) => id !== e.id) }
+            : r,
+        ),
+        sending: s.sending?.laptopId === e.id ? null : s.sending,
+      };
+    }
+
+    case "laptopsChanged": {
+      const report = new Map(e.laptops.map((l) => [l.id, l]));
+      const laptops = s.laptops.map((l) => {
+        const r = report.get(l.id);
+        return r ? { ...l, connected: r.connected, lastSeen: r.lastSeen } : l;
+      });
+      const next = { ...s, laptops };
+      // The laptop waited for has reached the phone: paired.
+      const card = s.card;
+      if (
+        pairingCard(card) &&
+        card?.laptop &&
+        laptops.find((l) => l.id === card.laptop?.id)?.connected
+      ) {
+        return withCard(next, "warning", pairedText(card.laptop.name), ctx.now, false, {
+          kind: "paired",
+          laptop: card.laptop,
+        });
+      }
+      return next;
+    }
+
+    case "sendingChanged":
+      if (e.sending && (s.recording || !s.laptops.some((l) => l.id === e.sending?.laptopId))) {
+        return s;
+      }
+      return { ...s, sending: e.sending };
+
+    case "recordingFetched": {
+      if (!s.laptops.some((l) => l.id === e.laptopId)) return s;
+      const recordings = s.recordings.map((r) =>
+        r.id === e.recordingId && !r.onLaptops?.includes(e.laptopId)
+          ? { ...r, onLaptops: [...(r.onLaptops ?? []), e.laptopId] }
+          : r,
+      );
+      const sending = s.sending?.recordingId === e.recordingId ? null : s.sending;
+      return { ...s, recordings, sending };
+    }
+
     case "tick": {
       let next = s.recording ? recordingTick(s, ctx) : s;
       if (s.page?.phase === "closing" && ctx.now - s.page.since >= ctx.timing.closeDuration) {
         next = { ...next, page: null };
       }
-      if (s.card && !s.card.sticky && ctx.now - s.card.shownAt >= ctx.timing.cardAutoDismiss) {
+      if (s.pendingPair && ctx.now - s.pendingPair.at >= ctx.timing.allowWithin) {
+        next = { ...next, pendingPair: null };
+      }
+      const card = s.card;
+      if (card?.kind === "waiting") {
+        // Still not there: it's probably not on the phone's hotspot.
+        if (card.laptop && ctx.now - card.shownAt >= ctx.timing.confirmWithin) {
+          next = withCard(next, "warning", hotspotText(card.laptop.name), ctx.now, true, {
+            kind: "hotspot",
+            laptop: card.laptop,
+          });
+        }
+      } else if (
+        card &&
+        !card.sticky &&
+        ctx.now - card.shownAt >=
+          (card.opened ? ctx.timing.openedOfferFor : ctx.timing.cardAutoDismiss)
+      ) {
         next = { ...next, card: null };
       }
       if (s.deleted && ctx.now - s.deleted.at >= ctx.timing.undoWindow) next = forget(next);
@@ -793,6 +1138,88 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       return next;
     }
   }
+}
+
+/** The cards between Pair and the laptop reaching the phone. */
+const pairingCard = (card: Card | null): boolean =>
+  card?.kind === "waiting" || card?.kind === "hotspot";
+
+/** The cards that offer a laptop's code: they stay while it's in view. */
+const offerCard = (card: Card | null): boolean =>
+  card?.kind === "pair" || card?.kind === "localNetwork";
+
+interface LaptopCode {
+  readonly id: string;
+  readonly name: string;
+}
+
+/**
+ * Offers a laptop's code: Pair, or, when only the app's settings can allow network access, the
+ * card that says so (behaviour.md, "Laptops").
+ */
+function offer(s: AppState, laptop: LaptopCode, now: number, opened = false): AppState {
+  // Another laptop's code: what was asked for before doesn't pair any more.
+  const next = s.pendingPair?.laptop.id === laptop.id ? s : { ...s, pendingPair: null };
+  const access = next.permissions.localNetwork;
+  return access === "blocked" || (access === "denied" && next.pendingPair)
+    ? askAccess(next, laptop, now, opened)
+    : withCard(next, "warning", pairText(laptop.name), now, false, {
+        kind: "pair",
+        laptop,
+        ...(opened ? { opened } : {}),
+      });
+}
+
+/** Network access is off: the card asks for it, to pair with the laptop. */
+function askAccess(s: AppState, laptop: LaptopCode, now: number, opened = false): AppState {
+  return withCard(s, "warning", localNetworkText(laptop.name), now, false, {
+    kind: "localNetwork",
+    laptop,
+    ...(opened ? { opened } : {}),
+  });
+}
+
+/**
+ * Pair tapped with network access: the app keeps a new key, and the two are paired once the
+ * laptop has reached the phone with it. Meanwhile, waiting for the laptop.
+ */
+function startPairing(s: AppState, laptop: LaptopCode, now: number): AppState {
+  const known = s.laptops.some((l) => l.id === laptop.id);
+  const fresh = { ...laptop, connected: false, lastSeen: null };
+  const laptops = known
+    ? s.laptops.map((l) => (l.id === laptop.id ? fresh : l))
+    : [...s.laptops, fresh];
+  return withCard(
+    { ...s, laptops, pendingPair: null },
+    "warning",
+    waitingText(laptop.name),
+    now,
+    false,
+    {
+      kind: "waiting",
+      laptop,
+    },
+  );
+}
+
+/**
+ * Network access changed. Allowed after the user asked to pair: pairing, even if the card has
+ * gone meanwhile. Otherwise a card offering a code offers what the access allows now.
+ */
+function followAccess(s: AppState, ctx: Context): AppState {
+  const access = s.permissions.localNetwork;
+  // Checked here too: no time passes for the app while it's away in the system's settings.
+  const pending =
+    s.pendingPair && ctx.now - s.pendingPair.at < ctx.timing.allowWithin ? s.pendingPair : null;
+  if (pending && access === "granted" && !s.recording) {
+    return startPairing(s, pending.laptop, ctx.now);
+  }
+  if (s.pendingPair && !pending) s = { ...s, pendingPair: null };
+  const card = s.card;
+  const laptop = card?.laptop;
+  if (!card || !laptop || !offerCard(card) || pending?.laptop.id === laptop.id) return s;
+  const wanted = access === "blocked" ? "localNetwork" : "pair";
+  return card.kind === wanted ? s : offer(s, laptop, ctx.now, card.opened);
 }
 
 /** Closing the calibration page drops a result that wasn't saved. */
@@ -946,7 +1373,7 @@ function withCard(
   text: string,
   now: number,
   sticky: boolean,
-  extra: Pick<Card, "kind" | "recordingId"> = {},
+  extra: Pick<Card, "kind" | "recordingId" | "laptop" | "opened"> = {},
 ): AppState {
   return {
     ...s,
