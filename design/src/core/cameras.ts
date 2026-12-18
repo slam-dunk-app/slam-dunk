@@ -27,6 +27,11 @@ export interface CameraCapabilities {
    */
   readonly distortionCorrection: "off" | "on" | "unknown";
   /**
+   * The camera's edge enhancement (sharpening): off as the app asks, always on, or "unknown" where
+   * the platform can't say, as in browsers.
+   */
+  readonly edgeEnhancement: "off" | "on" | "unknown";
+  /**
    * White balance: locked when recording starts, automatic throughout where it can't be locked,
    * or "unknown" where the platform can't say.
    */

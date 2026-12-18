@@ -94,6 +94,17 @@ class ContentTest {
     }
 
     @Test
+    fun `a camera that keeps its edge enhancement is a limitation, not a warning`() {
+        val s = measured { it.copy(camera = it.camera.copy(edgeEnhancement = Measurements.EdgeEnhancement.ON)) }
+        assertEquals(RowState.HEALTHY, rows(s)[0].state)
+        assertEquals(emptyList(), issues(s))
+        assertEquals(
+            Capability("edge-enhancement", "Edge enhancement off", Has.NO, "Always on"),
+            capabilities(s).getValue(Sensor.CAMERA).single { it.id == "edge-enhancement" },
+        )
+    }
+
+    @Test
     fun `a camera whose white balance can't be locked is a limitation, not a warning`() {
         val s = measured { it.copy(camera = it.camera.copy(whiteBalance = Measurements.WhiteBalance.AUTOMATIC)) }
         assertEquals(RowState.HEALTHY, rows(s)[0].state)
@@ -122,6 +133,7 @@ class ContentTest {
                     listOf("Focus locked", "YES", "At infinity"),
                     listOf("Stabilisation off", "YES", "Off"),
                     listOf("Distortion correction off", "YES", "Off"),
+                    listOf("Edge enhancement off", "YES", "Off"),
                     listOf("White balance locked", "YES", "At start"),
                     listOf("Frame timing", "YES", "Start of exposure"),
                     listOf("Rolling-shutter readout", "YES", "12.4 ms"),
@@ -148,6 +160,7 @@ class ContentTest {
                 listOf("Focus locked", "UNKNOWN", "Can't be controlled"),
                 listOf("Stabilisation off", "UNKNOWN", "May be on"),
                 listOf("Distortion correction off", "UNKNOWN", "May be on"),
+                listOf("Edge enhancement off", "UNKNOWN", "May be on"),
                 listOf("White balance locked", "UNKNOWN", "May change"),
                 listOf("Frame timing", "NO", "Arrival time"),
                 listOf("Rolling-shutter readout", "NO", "Not reported"),
@@ -176,7 +189,7 @@ class ContentTest {
 
     @Test
     fun `capabilities never make the status amber on their own`() {
-        for (profile in listOf("chrome-android", "firefox-android", "laptop", "stabilised-lens", "distortion-corrected", "white-balance-automatic")) {
+        for (profile in listOf("chrome-android", "firefox-android", "laptop", "stabilised-lens", "distortion-corrected", "edge-enhanced", "white-balance-automatic")) {
             assertEquals(Overall.OK, overall(state(Scenarios.StateSpec(profile = profile))), profile)
         }
     }
