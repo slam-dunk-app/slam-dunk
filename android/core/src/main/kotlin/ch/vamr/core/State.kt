@@ -153,6 +153,8 @@ data class Measurements(
         val stabilisation: Stabilisation = Stabilisation.OFF,
         /** The camera's own distortion correction; unknown where the platform can't say. */
         val distortionCorrection: DistortionCorrection = DistortionCorrection.OFF,
+        /** The camera's edge enhancement (sharpening); unknown where the platform can't say. */
+        val edgeEnhancement: EdgeEnhancement = EdgeEnhancement.OFF,
         /** White balance: locked when recording starts, or automatic where it can't be locked. */
         val whiteBalance: WhiteBalance = WhiteBalance.LOCKED,
         val frameTiming: Timing = Timing.SAMPLE,
@@ -165,6 +167,8 @@ data class Measurements(
     enum class Stabilisation { OFF, ON, UNKNOWN }
 
     enum class DistortionCorrection { OFF, ON, UNKNOWN }
+
+    enum class EdgeEnhancement { OFF, ON, UNKNOWN }
 
     enum class WhiteBalance { LOCKED, AUTOMATIC, UNKNOWN }
 

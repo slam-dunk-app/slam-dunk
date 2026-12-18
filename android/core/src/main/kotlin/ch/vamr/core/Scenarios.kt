@@ -327,6 +327,7 @@ class Scenarios(text: String) {
             stabilisation = o.enum("stabilisation", Measurements.Stabilisation.entries) ?: base.stabilisation,
             distortionCorrection = o.enum("distortionCorrection", Measurements.DistortionCorrection.entries)
                 ?: base.distortionCorrection,
+            edgeEnhancement = o.enum("edgeEnhancement", Measurements.EdgeEnhancement.entries) ?: base.edgeEnhancement,
             whiteBalance = o.enum("whiteBalance", Measurements.WhiteBalance.entries) ?: base.whiteBalance,
             frameTiming = o.timing("frameTiming") ?: base.frameTiming,
             readoutMs = if ("readoutMs" in o) o.nullableNum("readoutMs") else base.readoutMs,
@@ -349,6 +350,7 @@ class Scenarios(text: String) {
                         focusM = if ("focusM" in c) Given(c.nullableNum("focusM")) else null,
                         stabilisation = c.enum("stabilisation", Measurements.Stabilisation.entries),
                         distortionCorrection = c.enum("distortionCorrection", Measurements.DistortionCorrection.entries),
+                        edgeEnhancement = c.enum("edgeEnhancement", Measurements.EdgeEnhancement.entries),
                         whiteBalance = c.enum("whiteBalance", Measurements.WhiteBalance.entries),
                         frameTiming = c.timing("frameTiming"),
                         readoutMs = if ("readoutMs" in c) Given(c.nullableNum("readoutMs")) else null,

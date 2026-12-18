@@ -212,6 +212,11 @@ fun capabilities(s: AppState): Map<Sensor?, List<Capability>> {
                 Measurements.DistortionCorrection.UNKNOWN ->
                     Capability("distortion-correction", "Distortion correction off", Has.UNKNOWN, "May be on")
             },
+            when (c.edgeEnhancement) {
+                Measurements.EdgeEnhancement.OFF -> Capability("edge-enhancement", "Edge enhancement off", Has.YES, "Off")
+                Measurements.EdgeEnhancement.ON -> Capability("edge-enhancement", "Edge enhancement off", Has.NO, "Always on")
+                Measurements.EdgeEnhancement.UNKNOWN -> Capability("edge-enhancement", "Edge enhancement off", Has.UNKNOWN, "May be on")
+            },
             when (c.whiteBalance) {
                 Measurements.WhiteBalance.LOCKED -> Capability("white-balance", "White balance locked", Has.YES, "At start")
                 Measurements.WhiteBalance.AUTOMATIC -> Capability("white-balance", "White balance locked", Has.NO, "Automatic")

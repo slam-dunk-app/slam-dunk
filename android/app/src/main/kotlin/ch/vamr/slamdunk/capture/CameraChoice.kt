@@ -134,6 +134,21 @@ data class CameraChoice(
     val canDisableDistortionCorrection: Boolean
         get() = distortionCorrectionModes.contains(CameraMetadata.DISTORTION_CORRECTION_MODE_OFF)
 
+    /**
+     * The edge enhancement (sharpening) modes the camera that records lists; empty where it lists
+     * none (it has no control, but may still sharpen).
+     */
+    private val edgeModes: IntArray
+        get() = characteristics.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES) ?: IntArray(0)
+
+    /** Edge enhancement can be controlled at all: the camera lists its modes. */
+    val controlsEdgeEnhancement: Boolean
+        get() = edgeModes.isNotEmpty()
+
+    /** Edge enhancement can be turned off: the camera lists that mode. */
+    val canDisableEdgeEnhancement: Boolean
+        get() = edgeModes.contains(CameraMetadata.EDGE_MODE_OFF)
+
     /** True if the lens has optical stabilisation at all. */
     val hasOis: Boolean
         get() = characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
