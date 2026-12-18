@@ -1011,7 +1011,8 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       // dismissed. Not while recording, and the web has no laptops.
       if (s.web || s.recording) return s;
       // The page closes, but a deleted recording can still come back until the undo window ends.
-      const shown = s.page ? { ...s, page: null } : s;
+      // With it goes a calibration's result that wasn't saved, as when the page is closed.
+      const shown = s.page ? { ...s, page: null, calibrationResult: null } : s;
       // Pair was tapped already: waiting for the laptop goes on.
       if (pairingCard(shown.card) && shown.card?.laptop?.id === e.laptop.id) return shown;
       if (shown.laptops.find((l) => l.id === e.laptop.id)?.connected) {

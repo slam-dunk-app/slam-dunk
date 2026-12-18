@@ -870,7 +870,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
             s
         }
 
-    is Event.SetBoardSquare -> s.copy(settings = s.settings.copy(boardSquareMm = e.mm))
+    is Event.SetBoardSquare -> if (e.mm > 0 && e.mm.isFinite()) s.copy(settings = s.settings.copy(boardSquareMm = e.mm)) else s
 
     Event.MoveAgain -> {
         val result = s.calibrationResult
@@ -990,7 +990,8 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         // dismissed. Not while recording.
         if (s.recording != null) return s
         // The page closes, but a deleted recording can still come back until the undo window ends.
-        val shown = if (s.page != null) s.copy(page = null) else s
+        // With it goes a calibration's result that wasn't saved, as when the page is closed.
+        val shown = if (s.page != null) s.copy(page = null, calibrationResult = null) else s
         val card = shown.card
         // Pair was tapped already: waiting for the laptop goes on.
         if (card?.pairing == true && card.laptop?.id == e.laptop.id) return shown

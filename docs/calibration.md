@@ -213,8 +213,8 @@ the error of the phone's own values on the same views. The last five are
 there only if the calibration found how the camera sits to the IMU (a
 calibration of the camera alone has none of them): `T_imu_camera` and
 `time_offset_s` as in recording.yaml, `imu_distance_measured` (if false, the
-transform's translation is zero), `gyro_residual`, how far the camera's and
-the gyroscope's turning rates stayed apart (rad/s, RMS), and
+transform's translation is zero), `gyro_residual`, how far the gyroscope's
+rates stayed from the fitted motion's (rad/s, RMS), and
 `board_square_m`, the square size it was made with.
 
 **Import** on the settings page takes such a file from anywhere on the phone:

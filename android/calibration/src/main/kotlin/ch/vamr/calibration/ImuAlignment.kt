@@ -14,7 +14,8 @@ class CameraPose(val timeNs: Long, val rotation: DoubleArray, val position: Doub
 
 /**
  * Works out how the camera sits to the IMU, from frames of the board taken while the phone moved
- * and the IMU's samples from the same time.
+ * and the IMU's samples from the same time. A quick fit: the app starts [SplineCalibration] from
+ * its rotation and time offset, and takes from it why a run can't tell; its distance isn't used.
  *
  * The board gives the camera's path. In two steps, each a least-squares fit that makes little of
  * what doesn't fit (a board seen wrongly):

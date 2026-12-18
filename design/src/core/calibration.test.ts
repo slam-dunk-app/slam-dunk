@@ -124,6 +124,14 @@ describe("calibration page", () => {
     expect(pageDrop("calibration")).toBe("settings");
   });
 
+  it("drops the result too when a pairing link closes the page", () => {
+    const s = run(computed(), [
+      [500, { type: "codeOpened", laptop: { id: "hub1", name: "charge" } }],
+    ]);
+    expect(s.page).toBeNull();
+    expect(s.calibrationResult).toBeNull();
+  });
+
   it("drops a result that wasn't saved when it closes", () => {
     const s = run(computed(), [[500, { type: "back" }]]);
     expect(s.calibrationResult).toBeNull();

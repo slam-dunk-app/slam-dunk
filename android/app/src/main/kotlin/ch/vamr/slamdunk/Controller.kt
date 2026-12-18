@@ -90,9 +90,7 @@ import java.io.File
 import java.time.Instant
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
 import kotlin.math.acos
-import kotlin.math.hypot
 
 /**
  * Connects the design's state machine to the phone: the camera, the IMU and GPS, permissions,
@@ -1148,7 +1146,12 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val localNetwork = localNetworkAccess()
         if (localNetwork != current.localNetwork) dispatch(Event.PermissionsChanged(localNetwork = localNetwork))
         if (cameraNow != current.camera || location != current.location) {
-            if (cameraNow == CameraAccess.GRANTED && current.camera == CameraAccess.DENIED) ownParameters = readDeviceParameters()
+            if (cameraNow == CameraAccess.GRANTED && current.camera == CameraAccess.DENIED) {
+                ownParameters = readDeviceParameters()
+                // Known before the camera counts as granted, or "Camera not calibrated" would
+                // show for a moment on a phone that does report its values.
+                dispatch(Event.Measured(measure()))
+            }
             dispatch(Event.PermissionsChanged(camera = cameraNow, location = location))
             applySensors()
             if (cameraNow == CameraAccess.GRANTED) openCamera()

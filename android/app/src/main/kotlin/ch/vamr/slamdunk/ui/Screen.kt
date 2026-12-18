@@ -135,7 +135,7 @@ class ScreenHost(
     /** Where the board was seen while calibrating; read in composition. */
     val coverage: () -> Coverage?,
     /** How far the camera's images are turned from upright, in degrees clockwise. */
-    val cameraRotation: Int,
+    val cameraRotation: () -> Int,
 )
 
 /**
@@ -215,7 +215,7 @@ fun RecorderScreen(state: AppState, host: ScreenHost) {
         )
 
         FeedMessageView(state, motion, { frameNow }, viewport, host)
-        state.calibrating?.let { CalibrationOverlay(it, host.coverage(), host.cameraRotation, viewport) }
+        state.calibrating?.let { CalibrationOverlay(it, host.coverage(), host.cameraRotation(), viewport) }
         if (state.recording != null) RecordingCalibrationLabel(state, viewport)
         PageView(state, motion, { frameNow }, viewport, host)
         for (id in listOf(DropId.STATUS, DropId.RECORDINGS, DropId.SETTINGS)) {
@@ -267,7 +267,8 @@ private class ScreenMotion {
 
         val page = s.page
         if (page?.phase == Page.Phase.CLOSING) pageOpacity.jump(0.0)
-        // Also from one open page to another (the settings page to the calibration page and back).
+        // A fix can lead from one open page straight to another: that opens it too. So do the
+        // settings page and the calibration page, to each other.
         if (page?.phase == Page.Phase.OPEN && (previous?.page?.phase != Page.Phase.OPEN || previous.page?.id != page.id)) {
             pageOpacity.jump(0.0)
             pageOpacity.set(1.0, now, Tokens.motion.page.contentIn)

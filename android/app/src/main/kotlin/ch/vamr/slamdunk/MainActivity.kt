@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
             importCalibration = { calibrationFile.launch(arrayOf("application/json")) },
             saveCalibration = { name -> controller?.saveCalibration(name) },
             coverage = { controller?.coverage?.value },
-            cameraRotation = controller?.cameraRotation ?: 0,
+            cameraRotation = { controller?.cameraRotation ?: 0 },
         )
         setContent {
             val state by (controller?.state ?: scenario!!.state)

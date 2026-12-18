@@ -123,6 +123,20 @@ class CalibrationTest {
     }
 
     @Test
+    fun `a pairing link that closes the page drops the result too`() {
+        val s = run(collecting(CALIBRATION_VIEWS), 400 to Event.CalibrationComputed(result), 500 to Event.CodeOpened(LaptopCode("hub1", "charge")))
+        assertNull(s.page)
+        assertNull(s.calibrationResult)
+    }
+
+    @Test
+    fun `a board square that is no size is ignored`() {
+        val s = state()
+        assertEquals(s, run(s, 0 to Event.SetBoardSquare(0.0), 10 to Event.SetBoardSquare(Double.NaN)))
+        assertEquals(25.0, run(s, 0 to Event.SetBoardSquare(25.0)).settings.boardSquareMm)
+    }
+
+    @Test
     fun `closing the page drops a result that wasn't saved`() {
         val s = run(collecting(CALIBRATION_VIEWS), 400 to Event.CalibrationComputed(result), 500 to Event.Back)
         assertNull(s.calibrationResult)

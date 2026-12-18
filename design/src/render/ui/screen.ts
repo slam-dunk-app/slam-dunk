@@ -401,7 +401,8 @@ export class Screen {
       return;
     }
 
-    // Also from one open page to another (the settings page to the calibration page and back).
+    // A fix can lead from one open page straight to another: that opens it too. So do the
+    // settings page and the calibration page, to each other.
     const opening =
       page.phase === "open" && (previous?.page?.phase !== "open" || previous.page.id !== page.id);
     if (page.phase === "closing") {

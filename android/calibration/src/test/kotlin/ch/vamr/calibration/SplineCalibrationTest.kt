@@ -198,7 +198,7 @@ class SplineCalibrationTest {
 
     /**
      * Compares variants over several seeds: run with VAMR_EXPERIMENTS=1. Prints mean absolute
-     * errors; the numbers in the report on Kalibr come from here.
+     * errors.
      */
     @Tag("on-demand")
     @Test
