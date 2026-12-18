@@ -525,6 +525,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         camera = cam
         // A fixed recording that started while the camera restarted.
         if (state.value.recording != null && fixedRecording) cam.lockExposure(true)
+        if (state.value.recording != null) cam.lockWhiteBalance(true)
         cam.open(texture)
     }
 
@@ -712,6 +713,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val phone = phoneExposes(s.settings.exposure, c.manualFrameDuration)
         fixedRecording = !s.settings.exposure.auto && c.canFix(phone)
         if (fixedRecording) camera?.lockExposure(true)
+        camera?.lockWhiteBalance(true)
         // The other sensors only on the camera's clock: known to be boot time, or converted to it.
         // While the camera's clock is still being determined (its first frames), the camera only.
         val oneClock = cameraClock == CameraClock.BOOT_TIME || cameraClock == CameraClock.CONVERTED
@@ -766,6 +768,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     "manual_exposure" to !phone,
                     "stabilisation" to stabilisation(c).name.lowercase(),
                     "distortion_correction" to distortionCorrection(c).name.lowercase(),
+                    "white_balance" to whiteBalance(c).name.lowercase(),
                 ),
                 // Which calibration the recording carries, also when it is none of the saved ones.
                 "calibration" to (
@@ -817,6 +820,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private fun stopRecording(id: String) {
         fixedRecording = false
         camera?.lockExposure(false)
+        camera?.lockWhiteBalance(false)
         val c = recordingChoice
         recordingChoice = null
         val r = recorder ?: return
@@ -1226,6 +1230,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         return distortionCorrectionSeen
     }
 
+    /** White balance: locked when recording starts where the camera can lock it. */
+    private fun whiteBalance(c: CameraChoice?): Measurements.WhiteBalance = when {
+        c == null -> Measurements.WhiteBalance.UNKNOWN
+        c.awbLockAvailable -> Measurements.WhiteBalance.LOCKED
+        else -> Measurements.WhiteBalance.AUTOMATIC
+    }
+
     private fun measure(settings: AppSettings = state.value.settings): Measurements {
         val c = choiceFor(settings)
         camera?.readoutMs?.let { readoutMs = it }
@@ -1246,6 +1257,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 focusM = c?.focusDiopters?.takeIf { it > 0f }?.let { 1.0 / it },
                 stabilisation = stabilisation(c),
                 distortionCorrection = distortionCorrection(c),
+                whiteBalance = whiteBalance(c),
                 // Android's frame timestamp is the start of exposure.
                 frameTiming = Measurements.Timing.SAMPLE,
                 readoutMs = readoutMs,

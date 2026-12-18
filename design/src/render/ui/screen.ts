@@ -676,7 +676,9 @@ export class Screen {
       if (!motion) continue;
       const thumb = motion.thumb.value(now);
       el.style.setProperty("--thumb", String(thumb));
-      el.style.setProperty("--thumb-visible", thumb < 0 ? "0" : "1");
+      // None is the target -1, set without a transition. The position itself dips below 0 while
+      // the thumb overshoots on its way to the first segment, so it can't tell.
+      el.style.setProperty("--thumb-visible", motion.thumb.target < 0 ? "0" : "1");
       el.style.setProperty("--enabled", String(motion.enabled.value(now)));
     }
   }

@@ -473,6 +473,15 @@ export function capabilities(s: AppState): Record<Row["id"], Capability[]> {
               unknown: { has: "unknown" as const, value: "May be on" },
             }[c.distortionCorrection],
           },
+          {
+            id: "white-balance",
+            name: "White balance locked",
+            ...{
+              locked: { has: "yes" as const, value: "At start" },
+              automatic: { has: "no" as const, value: "Automatic" },
+              unknown: { has: "unknown" as const, value: "May change" },
+            }[c.whiteBalance],
+          },
           line(
             "frame-timing",
             "Frame timing",

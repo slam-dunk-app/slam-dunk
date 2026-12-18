@@ -56,6 +56,10 @@ data class CameraChoice(
     val aeLockAvailable: Boolean
         get() = characteristics.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true
 
+    /** Its white balance can be locked (when recording starts, behaviour.md "Capabilities"). */
+    val awbLockAvailable: Boolean
+        get() = characteristics.get(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE) == true
+
     /** The exposure can be fixed: by the app, or by locking its auto-exposure where that runs. */
     fun canFix(phoneExposes: Boolean) = manualFrameDuration && !phoneExposes || aeLockAvailable
 

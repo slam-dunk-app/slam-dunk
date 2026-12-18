@@ -218,6 +218,11 @@ fun capabilities(s: AppState): Map<Sensor?, List<Capability>> {
                 Measurements.DistortionCorrection.UNKNOWN ->
                     Capability("distortion-correction", "Distortion correction off", Has.UNKNOWN, "May be on")
             },
+            when (c.whiteBalance) {
+                Measurements.WhiteBalance.LOCKED -> Capability("white-balance", "White balance locked", Has.YES, "At start")
+                Measurements.WhiteBalance.AUTOMATIC -> Capability("white-balance", "White balance locked", Has.NO, "Automatic")
+                Measurements.WhiteBalance.UNKNOWN -> Capability("white-balance", "White balance locked", Has.UNKNOWN, "May change")
+            },
             line("frame-timing", "Frame timing", c.frameTiming == Measurements.Timing.SAMPLE, "Start of exposure", "Arrival time"),
             line("readout", "Rolling-shutter readout", c.readoutMs != null, "%.1f ms".format(java.util.Locale.ROOT, c.readoutMs ?: 0.0), "Not reported"),
         )

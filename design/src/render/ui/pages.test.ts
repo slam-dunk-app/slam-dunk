@@ -43,9 +43,10 @@ describe("status page, capabilities", () => {
         c.classList[1],
         c.querySelector(".capability-name")?.textContent,
       ]);
-    expect(under("camera")).toHaveLength(6);
+    expect(under("camera")).toHaveLength(7);
     expect(under("camera")[2]).toEqual(["capability-unknown", "Stabilisation off"]);
     expect(under("camera")[3]).toEqual(["capability-unknown", "Distortion correction off"]);
+    expect(under("camera")[4]).toEqual(["capability-unknown", "White balance locked"]);
     expect(under("imu")).toEqual([
       ["capability-no", "Raw sensors"],
       ["capability-yes", "Sample timing"],

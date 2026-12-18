@@ -42,7 +42,7 @@ by row without its padding.
 | Video stabilisation | Off. | It warps the image. |
 | Distortion correction | Off, where the camera allows it. The status page's "Distortion correction off" line says "Off" once the capture results show it off, "Always on" where the camera can't turn it off, "May be on" where it lists no modes to control it. | The recorded distortion must match the reported (or calibrated) one. |
 | Edge enhancement | Off, where the camera allows it. | It creates false corners. |
-| White balance | Automatic until it settles, then locked. | It shifts the gray levels. |
+| White balance | Automatic until recording starts, then locked as it is, settled or not, where the camera allows it. The status page's "White balance locked" line says "At start", or "Automatic" where it can't be locked. | It shifts the gray levels; only that they stay the same matters, not that the balance is right. |
 | Exposure | A setting (below): by default one period of the lights' flicker (10 ms on a 50 Hz grid, 8.3 ms on 60 Hz), with the ISO picked when recording starts, then fixed. | Exposure changes alter what the tracker sees; a whole flicker period shows no banding. |
 | Images | JPEG of quality 90 (`/camera/image_raw/compressed`), or lossless (`/camera/image_raw`) with the setting Lossless images. See below. | JPEG takes about a sixth of the storage; at quality 90 it moves tracked features by a few hundredths of a pixel. |
 | Frame rate | A setting: 10, 15, 30 or 60 fps, by default chosen automatically: the fastest the camera can do at the recording size that the exposure time fits (two flicker periods don't fit a 60 fps frame). See `design/behaviour.md`, "Frame rate". | More frames help tracking; the exposure time, not the rate, deals with flicker. |
