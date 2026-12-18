@@ -11,12 +11,13 @@ import ch.vamr.core.AppState
 import ch.vamr.core.DropId
 import ch.vamr.core.Overall
 import ch.vamr.core.Stage
-import ch.vamr.core.canRecord
+import ch.vamr.core.calibrationCount
 import ch.vamr.core.drop
 import ch.vamr.core.formatTimer
 import ch.vamr.core.iconOpacity
 import ch.vamr.core.overall
 import ch.vamr.core.pageOpen
+import ch.vamr.core.shutterEnabled
 import ch.vamr.core.shutterLook
 import ch.vamr.core.tokens.Rgba
 import ch.vamr.core.tokens.Shadow
@@ -62,7 +63,7 @@ class Sprites(private val density: Float, private val fontScale: Float) {
         }
 
         val shutter = stage.drop(DropId.SHUTTER)
-        val opacity = iconOpacity(shutter, Tokens.size.drop.shutter) * if (s.canRecord()) 1.0 else Tokens.opacity.disabledShutter
+        val opacity = iconOpacity(shutter, Tokens.size.drop.shutter) * if (s.shutterEnabled()) 1.0 else Tokens.opacity.disabledShutter
         if (opacity > 0) {
             val look = shutterLook(shutter)
             val left = shutter.x - shutter.w / 2
@@ -70,14 +71,16 @@ class Sprites(private val density: Float, private val fontScale: Float) {
             val d = look.disc
             out += shape(Tokens.color.record, left + d.x - d.size / 2, top + d.y - d.size / 2, d.size, d.size, d.radius, opacity.toFloat())
             val timerAlpha = (look.timerOpacity * opacity).toFloat()
-            val recording = s.recording
-            if (timerAlpha > 0 && recording != null) {
-                val elapsed = now - recording.startedAt
+            // The pill of a recording shows its time; that of a calibration, its views.
+            val calibrating = s.calibrating
+            val since = s.recording?.startedAt ?: calibrating?.startedAt
+            if (timerAlpha > 0 && since != null) {
+                val elapsed = now - since
                 val dim = elapsed % Tokens.motion.blink.period >= Tokens.motion.blink.period / 2 && !reducedMotion
                 val dot = Tokens.size.timer.dot
                 val x = left + Tokens.size.timer.inset
                 out += shape(Tokens.color.record, x, shutter.y - dot / 2, dot, dot, dot / 2, timerAlpha * if (dim) Tokens.opacity.blinkDim.toFloat() else 1f)
-                val text = timer(formatTimer(elapsed))
+                val text = timer(calibrating?.let { calibrationCount(it, now) } ?: formatTimer(elapsed))
                 val w = text.width / density
                 val h = text.height / density
                 out += Sprite.Image("timer", timerText, { text }, x + dot + Tokens.size.timer.gap - TEXT_MARGIN, shutter.y - h / 2, w.toDouble(), h.toDouble(), timerAlpha)

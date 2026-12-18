@@ -21,13 +21,16 @@ Algorithms for Mobile Robotics (UZH/ETH, fall 2026).
 3. Pair the phone in the hub, record, then *Process* and *Play* the recording.
 
 The hub runs [OpenVINS](https://docs.openvins.com) in Docker through ROS 2.
-Live streaming, calibration and other backends are not built yet.
+The app can also calibrate the camera and how it sits to the IMU, from a
+printed board: [`docs/calibration.md`](docs/calibration.md). Live streaming and
+other backends are not built yet.
 
 ## Repository
 
 | Directory | What | Docs |
 |---|---|---|
-| [`android/`](android) | The recording app | [`android/README.md`](android/README.md), [`docs/recorder.md`](docs/recorder.md) |
+| [`android/`](android) | The recording app, with its calibration | [`android/README.md`](android/README.md), [`docs/recorder.md`](docs/recorder.md), [`docs/calibration.md`](docs/calibration.md) |
+| [`calibration_sim/`](calibration_sim) | Checks the app's calibration on simulated phones | [`calibration_sim/README.md`](calibration_sim/README.md) |
 | [`design/`](design) | The app's design system and behaviour | [`design/README.md`](design/README.md) |
 | [`hub/`](hub) | Web app: pairing, library, processing, viewer | [`hub/README.md`](hub/README.md), [`docs/phone-transfer.md`](docs/phone-transfer.md) |
 | [`ros2_ws/`](ros2_ws), [`docker/`](docker) | Dataset player and OpenVINS backend | [`docs/backend-interface.md`](docs/backend-interface.md), [`docs/backend-tutorial.md`](docs/backend-tutorial.md) |

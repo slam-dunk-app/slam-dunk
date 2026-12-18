@@ -102,6 +102,22 @@ the phone reports, converted to the recorded images:
   front camera reports the identity, which would have it look out of the
   back.
 
+Where the phone reports no intrinsics (many phones don't; the Galaxy S20 is
+one) and no calibration is chosen, `camera.device.intrinsics` holds a rough
+estimate instead: a pinhole with the lens's focal length
+(`LENS_INFO_AVAILABLE_FOCAL_LENGTHS`) over the part of the sensor
+(`SENSOR_INFO_PHYSICAL_SIZE`) the images show, the optical centre in the
+middle of the image, and no distortion. `extra.calibration.source` is then
+`estimate`. It gives a backend a start; the app still shows "Camera not
+calibrated", since only a calibration measures the lens.
+
+**Calibration.** Not every phone reports intrinsics and distortion, so the
+app can measure them with a printed board and, as an option, how the camera
+sits to the IMU: [calibration.md](calibration.md). The calibration chosen on
+the settings page goes into `camera.calibration`; what it didn't measure
+(`T_imu_camera`, for a calibration of the camera alone) still comes from
+`camera.device`.
+
 ## Timestamps
 
 All timestamps in a dataset are on one clock. On Android that's boot time

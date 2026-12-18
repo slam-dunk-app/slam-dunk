@@ -5,7 +5,7 @@
  * hold on every phone. behaviour.md, "Main screen: layout", describes them in words.
  */
 
-import { pageOpen, type AppState, type DropId } from "./state.ts";
+import { pageDrop, pageOpen, type AppState, type DropId } from "./state.ts";
 
 export interface Insets {
   readonly top: number;
@@ -90,7 +90,7 @@ export function layout(s: AppState, v: Viewport, t: LayoutTokens): Record<DropId
   const rest = restingLayout(v, t);
   const hide = (b: Box): Box => ({ ...b, ...round(t.drop.hidden) });
 
-  if (s.recording) {
+  if (s.recording || s.calibrating) {
     // The record button stretches into a pill and swallows the other drops.
     const merged = (b: Box): Box => ({ ...b, x: rest.shutter.x, ...round(t.drop.merged) });
     return {
@@ -103,7 +103,7 @@ export function layout(s: AppState, v: Viewport, t: LayoutTokens): Record<DropId
 
   if (s.page && pageOpen(s)) {
     // Every drop melts away except the one that opened the page, which becomes its close button.
-    const origin = s.page.id;
+    const origin = pageDrop(s.page.id);
     return {
       status: origin === "status" ? closePosition(v, t) : hide(rest.status),
       recordings: origin === "recordings" ? closePosition(v, t) : hide(rest.recordings),

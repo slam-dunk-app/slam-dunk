@@ -401,6 +401,8 @@ const SYSTEM_ACTION = {
   folder: "Show folder opens the recordings folder in the system's file manager.",
   download: "Download saves the recording's zip in the browser's downloads.",
   copyLink: "Copy link puts the page's address on the clipboard.",
+  print: "Print board hands the calibration board to the system's print dialog.",
+  import: "Import opens the system's file picker for a calibration file.",
 } as const;
 
 let app = createApp({});

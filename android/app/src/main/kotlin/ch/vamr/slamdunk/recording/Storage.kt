@@ -34,13 +34,7 @@ class Storage(private val context: Context) {
     private val thumbnails = File(context.filesDir, "thumbnails")
 
     /** A new, empty folder name for a recording starting at [wallMs]. */
-    fun newRecordingId(wallMs: Long): String {
-        val base = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(wallMs), ZoneId.systemDefault()).format(NAME)
-        var name = base
-        var n = 2
-        while (File(root, name).exists()) name = "$base-${n++}"
-        return name
-    }
+    fun newRecordingId(wallMs: Long): String = timeName(wallMs) { File(root, it).exists() }
 
     fun dir(id: String) = File(root, id)
 
@@ -169,6 +163,16 @@ class Storage(private val context: Context) {
         const val FOLDER = "SLAM Dunk"
         private const val TAG = "Storage"
         private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
-        private val NAME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
     }
+}
+
+private val NAME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
+
+/** A name for what was made at [wallMs], local time (`2026-11-13_14-32-05`), that isn't [taken] yet. */
+fun timeName(wallMs: Long, taken: (String) -> Boolean): String {
+    val base = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(wallMs), ZoneId.systemDefault()).format(NAME)
+    var name = base
+    var n = 2
+    while (taken(name)) name = "$base-${n++}"
+    return name
 }

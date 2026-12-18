@@ -12,14 +12,20 @@ import { closePosition, restingLayout, type Box, type Viewport } from "../../cor
 import { iconOpacity, shutterLook, type Backdrop, type Stage } from "../../core/stage.ts";
 import type { Rect } from "../gl/glass.ts";
 import {
-  canRecord,
+  pageDrop,
   pageOpen,
+  shutterEnabled,
   toggleOn,
   type AppState,
   type DropId,
   type PageId,
 } from "../../core/state.ts";
-import { formatTimer } from "../../core/content.ts";
+import {
+  calibrationCount,
+  calibrationHint,
+  formatTimer,
+  recordingCalibration,
+} from "../../core/content.ts";
 import type { Transition } from "../../tokens/dtcg.ts";
 import { T } from "../../tokens/index.ts";
 import { h, icon } from "./dom.ts";
@@ -44,6 +50,9 @@ const RESTING_SIZE: Record<Exclude<DropId, "shutter">, number> = {
 
 const DROP_ICON = { recordings: "recordings", settings: "settings" } as const;
 
+/** The corners the mock's made-up board shows in each view. */
+const CORNERS = 24;
+
 interface SwitchMotion {
   readonly knob: Animated;
   readonly color: Animated;
@@ -64,6 +73,11 @@ export class Screen {
   readonly #drops: Record<DropId, HTMLButtonElement>;
   readonly #disc: HTMLElement;
   readonly #timer: HTMLElement;
+  readonly #hint: HTMLElement;
+  readonly #hintText: HTMLElement;
+  /** Above the record pill while recording: which calibration the recording carries. */
+  readonly #recordingCalibration: HTMLElement;
+  readonly #coverage: HTMLElement;
   readonly #timerDot: HTMLElement;
   readonly #timerText: HTMLElement;
   readonly #message: HTMLElement;
@@ -154,6 +168,14 @@ export class Screen {
       this.#timerText,
     );
     this.#drops.shutter.append(this.#disc, this.#timer);
+    this.#hintText = h("b", {});
+    this.#coverage = h("div", { class: "coverage", "aria-hidden": "true", hidden: true });
+    this.#recordingCalibration = h("div", { class: "recording-calibration", hidden: true });
+    this.#hint = h(
+      "div",
+      { class: "calibration-hint", role: "status", "aria-live": "polite", hidden: true },
+      this.#hintText,
+    );
 
     this.#cardBadge = h("span", {});
     this.#cardText = h("span", { class: "card-text" });
@@ -195,6 +217,9 @@ export class Screen {
       { class: "screen" },
       this.canvas,
       this.#message,
+      this.#coverage,
+      this.#hint,
+      this.#recordingCalibration,
       this.#page,
       this.#drops.status,
       this.#drops.recordings,
@@ -215,6 +240,7 @@ export class Screen {
     this.#card.style.left = `${v.safe.left + T.space.card.side}px`;
     this.#card.style.right = `${v.safe.right + T.space.card.side}px`;
     this.#undo.style.bottom = `${v.safe.bottom + T.space.edge.bottom}px`;
+    this.#recordingCalibration.style.bottom = `${v.safe.bottom + 2 * T.space.edge.bottom + T.size.recordingPill.height}px`;
     this.#undo.style.left = `${v.safe.left + T.space.card.side}px`;
     this.#undo.style.right = `${v.safe.right + T.space.card.side}px`;
     const s = this.#pageScroll.style;
@@ -227,6 +253,7 @@ export class Screen {
       inner.style.padding = `${v.safe.top + T.space.feedMessage.padding}px ${T.space.feedMessage.padding}px`;
     }
     this.#message.style.padding = `${v.safe.top + T.space.feedMessage.padding}px ${T.space.feedMessage.padding}px`;
+    this.#hint.style.top = `${v.safe.top + T.space.edge.top}px`;
   }
 
   /**
@@ -237,6 +264,9 @@ export class Screen {
     this.#reducedMotion = reducedMotion;
     this.#renderDrops(s);
     this.#renderMessage(s, now);
+    this.#renderCalibrating(s);
+    this.#recordingCalibration.hidden = !s.recording;
+    if (s.recording) this.#recordingCalibration.textContent = recordingCalibration(s);
     this.#renderPage(s, previous, now);
     this.#renderCard(s, now);
     this.#renderUnsupported(s);
@@ -268,7 +298,7 @@ export class Screen {
   }
 
   #renderDrops(s: AppState): void {
-    const origin = pageOpen(s) ? (s.page?.id ?? null) : null;
+    const origin = s.page && pageOpen(s) ? pageDrop(s.page.id) : null;
     const level = overall(s);
 
     const status = this.#drops.status;
@@ -296,13 +326,48 @@ export class Screen {
       const el = this.#drops[id];
       el.classList.toggle("drop-top", origin === id);
       // While a page is open only its close button stays reachable.
-      el.inert = Boolean(s.recording && id !== "shutter") || (origin !== null && origin !== id);
+      el.inert =
+        Boolean((s.recording ?? s.calibrating) && id !== "shutter") ||
+        (origin !== null && origin !== id);
     }
-    this.#drops.shutter.disabled = !canRecord(s);
+    this.#drops.shutter.disabled = !shutterEnabled(s);
     this.#drops.shutter.setAttribute(
       "aria-label",
-      s.recording ? TEXT.stopRecording : TEXT.startRecording,
+      s.calibrating
+        ? TEXT.finishCalibration
+        : s.recording
+          ? TEXT.stopRecording
+          : TEXT.startRecording,
     );
+  }
+
+  /**
+   * While calibrating: what to do next, and a dot on every corner of the board in the views
+   * taken, over the feed. The mock has no camera to see a board with, so each view puts the
+   * board's corners somewhere made up.
+   */
+  #renderCalibrating(s: AppState): void {
+    const c = s.calibrating;
+    this.#hint.hidden = !c;
+    this.#coverage.hidden = !c;
+    if (!c) {
+      this.#coverage.replaceChildren();
+      return;
+    }
+    this.#hintText.textContent = calibrationHint(c);
+    while (this.#coverage.childElementCount > c.views * CORNERS) this.#coverage.lastChild?.remove();
+    for (let view = this.#coverage.childElementCount / CORNERS; view < c.views; view++) {
+      // Each view a 4 × 6 grid of corners, somewhere else at another size.
+      const size = 18 + ((view * 7) % 12);
+      const left = (view * 37) % (100 - size);
+      const top = (view * 53) % (100 - size * 1.5);
+      for (let corner = 0; corner < CORNERS; corner++) {
+        const dot = h("i", {});
+        dot.style.left = `${left + ((corner % 4) / 3) * size}%`;
+        dot.style.top = `${top + (Math.floor(corner / 4) / 5) * size * 1.5}%`;
+        this.#coverage.append(dot);
+      }
+    }
   }
 
   #renderMessage(s: AppState, now: number): void {
@@ -336,7 +401,8 @@ export class Screen {
       return;
     }
 
-    // A fix can lead from one open page straight to another: that opens it too.
+    // A fix can lead from one open page straight to another: that opens it too. So do the
+    // settings page and the calibration page, to each other.
     const opening =
       page.phase === "open" && (previous?.page?.phase !== "open" || previous.page.id !== page.id);
     if (page.phase === "closing") {
@@ -344,7 +410,9 @@ export class Screen {
       this.#pageOpacity.jump(0);
       this.#page.inert = true;
       this.#renderUndo(s, now);
-      if (previous?.page?.phase === "open") this.#drops[page.id].focus({ preventScroll: true });
+      if (previous?.page?.phase === "open") {
+        this.#drops[pageDrop(page.id)].focus({ preventScroll: true });
+      }
       return;
     }
 
@@ -352,7 +420,15 @@ export class Screen {
     const key =
       page.id === "recordings"
         ? JSON.stringify([page.id, page.since])
-        : JSON.stringify([page.id, s.permissions, s.settings, s.measurements]);
+        : JSON.stringify([
+            page.id,
+            page.selected,
+            s.permissions,
+            s.settings,
+            s.measurements,
+            s.calibrations,
+            s.calibrationResult,
+          ]);
     if (key !== this.#pageKey || this.#shownPage !== page.id) {
       const scroll = this.#shownPage === page.id ? this.#pageScroll.scrollTop : 0;
       const focused = (document.activeElement as HTMLElement | null)?.dataset.key;
@@ -494,6 +570,16 @@ export class Screen {
   }
 
   /** The fallback's feed: placed like the glass would place it, frosted by CSS filters. */
+  /** Where the feed lies on screen: the board's corners are drawn over it. */
+  placeFeed(rect: Rect): void {
+    Object.assign(this.#coverage.style, {
+      left: `${rect.x}px`,
+      top: `${rect.y}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+    });
+  }
+
   fallbackFrame(feed: { url: string; rect: Rect } | null, backdrop: Backdrop): void {
     const img = this.#fallbackFeed;
     if (!img) return;
@@ -542,8 +628,8 @@ export class Screen {
     );
     this.#fade(
       this.#drops.shutter,
-      opacity * (canRecord(s) ? 1 : T.opacity.disabledShutter),
-      canRecord(s),
+      opacity * (shutterEnabled(s) ? 1 : T.opacity.disabledShutter),
+      shutterEnabled(s),
     );
     const d = look.disc;
     Object.assign(this.#disc.style, {
@@ -553,9 +639,11 @@ export class Screen {
       transform: `translate3d(${d.x - d.size / 2}px, ${d.y - d.size / 2}px, 0)`,
     });
     this.#timer.style.opacity = String(look.timerOpacity);
-    if (s.recording) {
-      const elapsed = now - s.recording.startedAt;
-      const text = formatTimer(elapsed);
+    // The pill of a recording shows its time; that of a calibration, its views.
+    const since = s.recording?.startedAt ?? s.calibrating?.startedAt;
+    if (since !== undefined) {
+      const elapsed = now - since;
+      const text = s.calibrating ? calibrationCount(s.calibrating, now) : formatTimer(elapsed);
       if (text !== this.#lastTimer) this.#timerText.textContent = this.#lastTimer = text;
       const dim = elapsed % T.motion.blinkPeriod >= T.motion.blinkPeriod / 2;
       this.#timerDot.style.opacity = String(dim && !reducedMotion ? T.opacity.blinkDim : 1);

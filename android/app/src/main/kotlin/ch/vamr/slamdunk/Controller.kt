@@ -19,16 +19,27 @@ import android.util.Log
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import ch.vamr.calibration.SavedCalibration
 import ch.vamr.core.LaptopCode
 import ch.vamr.slamdunk.transfer.CodeScanner
 import ch.vamr.slamdunk.transfer.Pairings
 import ch.vamr.slamdunk.transfer.Transfer
 import ch.vamr.core.AppState
+import ch.vamr.core.BOARD_SQUARE_MM
+import ch.vamr.core.Calibration
+import ch.vamr.core.CalibrationResult
+import ch.vamr.core.CalibrationValues
 import ch.vamr.core.CameraAccess
+import ch.vamr.core.ImuProblem
+import ch.vamr.core.calibrationName
+import ch.vamr.core.camera
+import ch.vamr.core.ImuValues
 import ch.vamr.core.Context as StateContext
 import ch.vamr.core.Event
 import ch.vamr.core.LocationAccess
 import ch.vamr.core.Measurements
+import ch.vamr.core.OwnValues
+import ch.vamr.core.chosenCalibration
 import ch.vamr.core.NetworkAccess
 import ch.vamr.core.Permissions
 import ch.vamr.core.Settings as AppSettings
@@ -60,6 +71,9 @@ import ch.vamr.dataset.ImuHistory
 import ch.vamr.dataset.RecentRate
 import ch.vamr.dataset.RecordingInfo
 import ch.vamr.dataset.SizeEstimate
+import ch.vamr.slamdunk.calibration.CalibrationFiles
+import ch.vamr.slamdunk.calibration.CalibrationSession
+import ch.vamr.slamdunk.calibration.Coverage
 import ch.vamr.slamdunk.capture.Camera
 import ch.vamr.slamdunk.capture.CameraChoice
 import ch.vamr.slamdunk.capture.CameraClock
@@ -72,8 +86,11 @@ import ch.vamr.slamdunk.capture.Imu
 import ch.vamr.slamdunk.recording.Recorder
 import ch.vamr.slamdunk.recording.Storage
 import ch.vamr.slamdunk.ui.gl.GlassRenderer
+import java.io.File
+import java.time.Instant
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.acos
 
 /**
  * Connects the design's state machine to the phone: the camera, the IMU and GPS, permissions,
@@ -93,6 +110,28 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private val choices: List<CameraChoice> = runCatching { CameraChoice.choose(cameraManager) }
         .onFailure { Log.w(TAG, "can't list the cameras", it) }
         .getOrDefault(emptyList())
+    private val deviceModel = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
+
+    /**
+     * What the phone itself reports about each camera's lens, by camera id. Android hides these
+     * values from an app without the camera permission (CameraCharacteristics.getKeysNeedingPermission),
+     * so they are read again once it is granted: after a fresh install the app starts without it.
+     */
+    @Volatile
+    private var ownParameters = readDeviceParameters()
+
+    private fun readDeviceParameters(): Map<String, RecordingInfo.CameraParameters> = choices.associate { c ->
+        c.id to runCatching { c.copy(characteristics = cameraManager.getCameraCharacteristics(c.physicalId ?: c.logicalId)).deviceParameters() }
+            .getOrElse { c.deviceParameters() }
+    }
+
+    /** What the phone itself reports about the lens of [c]. */
+    private fun deviceParameters(c: CameraChoice?): RecordingInfo.CameraParameters? = c?.let { ownParameters[it.id] }
+
+    /** How far the camera's images are turned from upright, in degrees clockwise. */
+    val cameraRotation: Int
+        get() = (calibrationChoice ?: choice)?.characteristics?.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+
     /** The camera open now; read on the camera thread, to drop frames of one being replaced. */
     @Volatile
     private var camera: Camera? = null
@@ -157,6 +196,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             imuArrivedMs = android.os.SystemClock.elapsedRealtime()
             recorder?.imu(it)
         }
+        calibrationSession?.imu(it)
     }
     private val locationManager = context.getSystemService(LocationManager::class.java)
     private val gps = Gps(locationManager) { recorder?.gps(it) }
@@ -165,6 +205,28 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
     @Volatile
     private var recorder: Recorder? = null
+
+    private val calibrationFiles = CalibrationFiles(File(storage.root.parentFile, CalibrationFiles.FOLDER))
+
+    /** The saved calibrations that fit the camera, by id; main thread only. */
+    private var calibrations = emptyMap<String, SavedCalibration>()
+
+    /**
+     * The run of a calibration, from Start until its result is saved or dropped; the camera's
+     * frames go to it instead of a recorder.
+     */
+    @Volatile
+    private var calibrationSession: CalibrationSession? = null
+
+    /** The camera the calibration in progress started with, until its result is saved or dropped. */
+    @Volatile
+    private var calibrationChoice: CameraChoice? = null
+
+    /** The calibration worked out last, until it is saved; main thread only. */
+    private var computed: CalibrationSession.Computed? = null
+
+    /** Where the board was seen while calibrating, for the screen to draw. */
+    val coverage = mutableStateOf<Coverage?>(null)
     private val thumbnail = java.util.concurrent.atomic.AtomicReference<Bitmap?>(null)
     private val recordingFrames = AtomicInteger()
 
@@ -226,6 +288,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             exposure = loadExposure(),
             grid = loadGrid(),
             losslessImages = prefs.getBoolean(KEY_LOSSLESS_IMAGES, false),
+            calibration = prefs.getString(KEY_CALIBRATION, null),
+            boardSquareMm = prefs.getString(KEY_BOARD_SQUARE, null)?.toDoubleOrNull() ?: BOARD_SQUARE_MM,
         )
         mutableStateOf(
             AppState(
@@ -301,11 +365,40 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     CameraSetting.Auto -> remove(KEY_CAMERA_ID).remove(KEY_CAMERA_NAME)
                     is CameraSetting.Chosen -> putString(KEY_CAMERA_ID, c.id).putString(KEY_CAMERA_NAME, c.name)
                 }
+                putString(KEY_CALIBRATION, after.settings.calibration)
+                putString(KEY_BOARD_SQUARE, after.settings.boardSquareMm.toString())
                 putBoolean(KEY_EXPOSURE_AUTO, after.settings.exposure.auto).putString(KEY_EXPOSURE_CHOICE, after.settings.exposure.choice.key)
                 putString(KEY_GRID, (after.settings.grid as? GridSetting.Set)?.mainsHz?.toString() ?: "auto")
                 putBoolean(KEY_LOSSLESS_IMAGES, after.settings.losslessImages)
             }
             applySensors()
+        }
+        val calibrating = after.calibrating
+        if (before.calibrating == null && calibrating != null && calibrating.redoOf == null) startCalibrating()
+        val moving = calibrating?.moving == true
+        if (moving != (before.calibrating?.moving == true)) {
+            if (moving) calibrationSession?.startMoving()
+            // The board must stay sharp while the phone moves. Only where the app holds the exposure
+            // time: the phone's own auto-exposure can't be told to.
+            camera?.let { cam ->
+                heldExposureNs(cam.choice, after.settings)?.let { held ->
+                    cam.setExposureTime(if (moving) minOf(MOVING_EXPOSURE_NS, held) else held)
+                }
+            }
+        }
+        if (calibrating?.computing == true && before.calibrating?.computing != true) computeCalibration()
+        // Moving again was given up: the result so far is back, and no more frames are looked at.
+        if (calibrating == null && before.calibrating != null) calibrationSession?.pause()
+        // The calibration is over, saved or not: nothing of it is needed any more.
+        if (calibrating == null && after.calibrationResult == null && (before.calibrating != null || before.calibrationResult != null)) endCalibration()
+        // Another camera records now: the saved calibrations that fit it are other ones.
+        if (before.camera()?.id != after.camera()?.id) io.execute { refreshCalibrations() }
+        // A calibration that left the list by a delete: its file goes. (One whose file was gone already left it too.)
+        if (before.calibrations != after.calibrations) {
+            for (gone in calibrations.keys - after.calibrations.map { it.id }.toSet()) {
+                calibrations -= gone
+                io.execute { calibrationFiles.delete(gone) }
+            }
         }
     }
 
@@ -329,6 +422,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             val repaired = storage.recoverUnfinished(skip = recorder?.dir?.name)
             if (repaired.isNotEmpty()) Log.i(TAG, "repaired $repaired")
             refreshRecordings()
+            refreshCalibrations()
         }
         main.post(ticker)
     }
@@ -336,7 +430,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** The app is hidden: a recording stops (behaviour.md), the camera and sensors are released. */
     fun stop() {
         started = false
-        if (state.value.recording != null) dispatch(Event.AppClosed)
+        if (state.value.recording != null || state.value.calibrating != null) dispatch(Event.AppClosed)
         camera?.close()
         camera = null
         stopImu()
@@ -441,7 +535,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private fun followCamera() {
         val cam = camera ?: return
         val s = state.value
-        if (s.recording != null) return
+        // Nor during a calibration, whose views are all of one camera.
+        if (s.recording != null || s.calibrating != null) return
         val want = choice ?: return
         val sameCamera = cam.choice.id == want.id
         val held = heldExposureNs(want, s.settings)
@@ -476,7 +571,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
      */
     private fun checkFrameRate() {
         val cam = camera ?: return
-        if (state.value.recording != null) return
+        if (state.value.recording != null || state.value.calibrating != null) return
         val measured = cam.measuredFps() ?: return
         if (measured >= cam.fps * FRAME_RATE_SHORTFALL) return
         val id = cam.choice.id
@@ -551,6 +646,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     }
 
     private fun onCameraFrame(from: Camera, frame: CapturedFrame) {
+        calibrationSession?.let {
+            // Only the open camera's frames: one being replaced may still deliver a few.
+            return if (from === camera) it.frame(frame) else frame.release()
+        }
         val r = recorder
         // Only the open camera's frames, and only of the camera the recording started with: one
         // being replaced may still deliver a few (behaviour.md, "Camera").
@@ -625,12 +724,17 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         // Measured before the recording starts, so the header can be written (or sent) first.
         val measuredRate = measuredImuRateHz()
         val nominalRate = imu.nominalRateHz
+        val calibration = s.chosenCalibration()?.let { calibrations[it.id] }
+        val own = deviceParameters(c)
+        // A phone that reports no intrinsics, and no calibration chosen: a rough estimate goes with
+        // the recording, so that a backend has more to start from than the image's size.
+        val estimate = if (own?.intrinsics == null && calibration == null) c.estimatedIntrinsics() else null
         // JPEG unless lossless is asked for (dataset-format.md, "Images").
         val jpegQuality = if (s.settings.losslessImages) null else JPEG_QUALITY
         recordingJpeg = jpegQuality != null
         val info = RecordingInfo(
             device = RecordingInfo.Device(
-                model = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}",
+                model = deviceModel,
                 platform = "android ${Build.VERSION.RELEASE}",
                 recorder = "$RECORDER ${BuildConfig.VERSION_NAME}",
             ),
@@ -640,7 +744,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 // Documented for CaptureResult.SENSOR_TIMESTAMP.
                 timestampRefersTo = RecordingInfo.TimestampRefersTo.START_OF_EXPOSURE,
                 jpegQuality = jpegQuality,
-                device = c.deviceParameters(),
+                device = if (estimate != null) (own ?: RecordingInfo.CameraParameters()).copy(intrinsics = estimate) else own,
+                calibration = calibration?.parameters,
             ),
             imu = if (withImu) RecordingInfo.Imu(rateHz = (measuredRate ?: nominalRate)?.let { Math.round(it * 10) / 10.0 }, biasCorrected = !imu.raw) else null,
             // Nominal rates for now; replaced by the rates delivered when the recording finishes.
@@ -666,6 +771,21 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     "edge_enhancement" to edgeEnhancement(c).name.lowercase(),
                     "white_balance" to whiteBalance(c).name.lowercase(),
                 ),
+                // Which calibration the recording carries, also when it is none of the saved ones.
+                "calibration" to (
+                    calibration?.let {
+                        mapOf(
+                            "source" to "calibration",
+                            "name" to it.name,
+                            "kind" to if (it.parameters.tImuCamera != null) "camera and imu" else "camera",
+                            "created" to Instant.ofEpochMilli(it.createdAt).toString(),
+                            "error_px" to it.errorPx,
+                            "views" to it.views,
+                            "test_error_px" to it.testErrorPx,
+                            "imu_distance_measured" to it.imuDistanceMeasured,
+                        ).filterValues { v -> v != null }
+                    } ?: mapOf("source" to if (own?.intrinsics != null) "phone" else if (estimate != null) "estimate" else "none")
+                    ),
             ),
         )
         recordingFrames.set(0)
@@ -761,6 +881,155 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private fun refreshRecordings() {
         val list = storage.list().map { it.copy(onLaptops = transfer.pairings.receivedBy(it.id)) }
         main.post { dispatch(Event.RecordingsChanged(list)) }
+    }
+
+    // Calibration
+
+    private fun startCalibrating() {
+        val c = choice ?: return
+        calibrationChoice = c
+        calibrationSession?.close()
+        lateinit var session: CalibrationSession
+        // Debug builds keep all that went into each calibration worked out, next to the calibrations.
+        val log = File(storage.root.parentFile, "${CalibrationFiles.FOLDER}/runs").takeIf { BuildConfig.DEBUG }
+        session = CalibrationSession(c.size.width, c.size.height, log) { views, sight, seen ->
+            main.post {
+                if (calibrationSession !== session) return@post
+                coverage.value = seen
+                dispatch(Event.CalibrationProgress(views, sight))
+            }
+        }
+        calibrationSession = session
+    }
+
+    private fun computeCalibration() {
+        val session = calibrationSession ?: return
+        val before = computed.takeIf { state.value.calibrating?.redoOf != null }
+        session.compute(deviceParameters(calibrationChoice), state.value.settings.boardSquareMm / 1000) { result ->
+            main.post {
+                if (calibrationSession !== session) return@post
+                // Moving again must not lose what moving the first time found: the better of the two stays.
+                val kept = if (result != null && before != null && before.saysMoreAboutTheImuThan(result)) result.with(before) else result
+                computed = kept
+                dispatch(
+                    Event.CalibrationComputed(
+                        kept?.let {
+                            CalibrationResult(
+                                it.testErrorPx ?: it.errorPx, it.ownErrorPx,
+                                values(it.parameters, it.views, it.testViews, it.errorPx, it.distanceMeasured, it.squareM), it.moved,
+                                it.imuProblem?.let { problem -> ImuProblem.valueOf(problem.name) },
+                            )
+                        },
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Whether this result says more of the IMU than [other]: it found how the camera sits to it at all, or the distance too. */
+    private fun CalibrationSession.Computed.saysMoreAboutTheImuThan(other: CalibrationSession.Computed): Boolean =
+        parameters.tImuCamera != null && (other.parameters.tImuCamera == null || (distanceMeasured && !other.distanceMeasured))
+
+    /** This result with the IMU's part of [other]. */
+    private fun CalibrationSession.Computed.with(other: CalibrationSession.Computed) = CalibrationSession.Computed(
+        parameters.copy(tImuCamera = other.parameters.tImuCamera, timeOffsetS = other.parameters.timeOffsetS),
+        errorPx, testErrorPx, testViews, views, ownErrorPx, moved, null, other.squareM, other.spline, other.distanceMeasured,
+    )
+
+    private fun endCalibration() {
+        calibrationSession?.close()
+        calibrationSession = null
+        calibrationChoice = null
+        computed = null
+        coverage.value = null
+    }
+
+    /** Saves the calibration that was just worked out under [name]. */
+    fun saveCalibration(name: String) {
+        val c = calibrationChoice ?: choice ?: return
+        val shown = state.value.calibrationResult ?: return
+        val result = computed ?: return
+        val now = System.currentTimeMillis()
+        store(
+            SavedCalibration(
+                name = name.trim().ifEmpty { calibrationName(shown, now) },
+                createdAt = now,
+                device = deviceModel,
+                camera = c.datasetId,
+                width = c.size.width,
+                height = c.size.height,
+                parameters = result.parameters,
+                errorPx = result.errorPx,
+                views = result.views,
+                testErrorPx = result.testErrorPx,
+                testViews = result.testViews,
+                deviceErrorPx = result.ownErrorPx,
+                imuDistanceMeasured = result.distanceMeasured.takeIf { result.parameters.tImuCamera != null },
+                gyroResidual = result.spline?.gyroRms?.let { Math.round(it * 1e4) / 1e4 },
+                boardSquareM = result.squareM,
+            ),
+        )
+    }
+
+    /** Takes in a calibration file's [text], if it is one of this camera. */
+    fun importCalibration(text: String?) {
+        val calibration = text?.let(SavedCalibration::parse)?.takeIf(::fitsCamera)
+        if (calibration == null) dispatch(Event.ImportFailed) else store(calibration)
+    }
+
+    private fun store(calibration: SavedCalibration) {
+        io.execute {
+            val id = runCatching { calibrationFiles.save(calibration, System.currentTimeMillis()) }
+                .onFailure { Log.e(TAG, "can't save the calibration", it) }
+                .getOrNull() ?: return@execute
+            main.post {
+                calibrations += id to calibration
+                dispatch(Event.CalibrationSaved(listed(id, calibration)))
+            }
+        }
+    }
+
+    private fun fitsCamera(c: SavedCalibration): Boolean =
+        choice?.let { c.fits(deviceModel, it.datasetId, it.size.width, it.size.height) } == true
+
+    private fun listed(id: String, c: SavedCalibration) =
+        Calibration(id, c.name, c.createdAt, c.testErrorPx ?: c.errorPx, values(c.parameters, c.views, c.testViews, c.errorPx, c.imuDistanceMeasured, c.boardSquareM))
+
+    /** A calibration's values as the pages show them. */
+    private fun values(p: RecordingInfo.CameraParameters, views: Int, testViews: Int, fitErrorPx: Double, distanceMeasured: Boolean?, squareM: Double?) = CalibrationValues(
+        model = p.distortion!!.model.yaml,
+        intrinsics = p.intrinsics!!,
+        distortion = p.distortion!!.values,
+        views = views,
+        testViews = testViews,
+        fitErrorPx = fitErrorPx,
+        imu = p.tImuCamera?.let {
+            ImuValues(
+                it,
+                (p.timeOffsetS ?: 0.0) * 1000,
+                distanceMeasured == true,
+                squareM,
+                // Against what this phone reports: a calibration only fits phones of its model.
+                deviceParameters(choice)?.tImuCamera?.let { own -> degreesApart(it, own) },
+            )
+        },
+    )
+
+    /**
+     * How far apart the rotations of two T_imu_camera are, in degrees: the angle of the one turned
+     * back by the other, R_a · R_bᵀ, whose trace is the sum of the two rotations' products entry by entry.
+     */
+    private fun degreesApart(a: List<List<Double>>, b: List<List<Double>>): Double {
+        val trace = (0 until 3).sumOf { r -> (0 until 3).sumOf { c -> a[r][c] * b[r][c] } }
+        return Math.toDegrees(acos(((trace - 1) / 2).coerceIn(-1.0, 1.0)))
+    }
+
+    private fun refreshCalibrations() {
+        val fitting = calibrationFiles.list().filterValues(::fitsCamera)
+        main.post {
+            calibrations = fitting
+            dispatch(Event.CalibrationsChanged(fitting.map { (id, c) -> listed(id, c) }.sortedByDescending { it.createdAt }))
+        }
     }
 
     // Laptops
@@ -877,6 +1146,12 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val localNetwork = localNetworkAccess()
         if (localNetwork != current.localNetwork) dispatch(Event.PermissionsChanged(localNetwork = localNetwork))
         if (cameraNow != current.camera || location != current.location) {
+            if (cameraNow == CameraAccess.GRANTED && current.camera == CameraAccess.DENIED) {
+                ownParameters = readDeviceParameters()
+                // Known before the camera counts as granted, or "Camera not calibrated" would
+                // show for a moment on a phone that does report its values.
+                dispatch(Event.Measured(measure()))
+            }
             dispatch(Event.PermissionsChanged(camera = cameraNow, location = location))
             applySensors()
             if (cameraNow == CameraAccess.GRANTED) openCamera()
@@ -964,6 +1239,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 // Android's frame timestamp is the start of exposure.
                 frameTiming = Measurements.Timing.SAMPLE,
                 readoutMs = readoutMs,
+                own = deviceParameters(c)?.let { OwnValues(it.intrinsics, it.distortion?.values, it.tImuCamera) } ?: OwnValues(),
             ),
             imu = Measurements.Imu(
                 available = imu.available,
@@ -1016,6 +1292,11 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
         /** Below this share of the rate asked for, a rate counts as unavailable. */
         private const val FRAME_RATE_SHORTFALL = 0.95
+        private const val KEY_CALIBRATION = "calibration"
+        private const val KEY_BOARD_SQUARE = "boardSquareMm"
+
+        /** The longest exposure while the phone is moved about for a calibration: a third of the usual, for a third of the blur. */
+        private const val MOVING_EXPOSURE_NS = 3_000_000L
         /** The size estimate of lossless recordings (all recordings were, before JPEG). */
         private const val KEY_SIZE_ESTIMATE = "sizeEstimate"
         private const val KEY_SIZE_ESTIMATE_JPEG = "sizeEstimateJpeg"

@@ -17,6 +17,7 @@ import type {
   Access,
   NetworkAccess,
   AppState,
+  CalibrationValues,
   CameraAccess,
   LocationAccess,
   Measurements,
@@ -26,6 +27,7 @@ import type {
   Thumbnail,
   Toggle,
 } from "../core/state.ts";
+import { BOARD_SQUARE_MM } from "../core/state.ts";
 import type { Viewport } from "../core/layout.ts";
 import { cameraInUse, type Camera, type CameraSetting } from "../core/cameras.ts";
 import { started } from "../core/state.ts";
@@ -54,6 +56,8 @@ export interface StateSpec {
   readonly page?: PageId;
   /** Index of the selected recording on the recordings page. */
   readonly selected?: number;
+  /** Index of the chosen calibration; absent for the phone's own values. */
+  readonly calibration?: number;
   readonly recordings?: "fixtures" | "none";
   /** "auto" (the default) or a manual choice. */
   readonly frameRate?: FrameRateSetting;
@@ -193,6 +197,14 @@ export interface Scenarios {
     /** Other devices' cameras, by name, for `cameraSet` and the "cameras" action. */
     readonly cameraSets: Readonly<Record<string, readonly Camera[]>>;
     readonly recordings: readonly RecordingFixture[];
+    /** Saved calibrations of the camera. None is chosen: the phone's own values are. */
+    readonly calibrations: readonly {
+      readonly name: string;
+      /** ISO 8601 with offset. */
+      readonly createdAt: string;
+      readonly errorPx: number;
+      readonly values: CalibrationValues;
+    }[];
   };
   readonly stills: readonly Still[];
   readonly videos: readonly Video[];
@@ -288,9 +300,20 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
         exposure,
         grid,
         losslessImages: spec.losslessImages ?? false,
+        calibration: spec.calibration === undefined ? null : `c${spec.calibration}`,
+        boardSquareMm: BOARD_SQUARE_MM,
       },
       measurements: m,
       recordings,
+      calibrations: s.fixtures.calibrations.map((c, i) => ({
+        id: `c${i}`,
+        name: c.name,
+        createdAt: Date.parse(c.createdAt),
+        errorPx: c.errorPx,
+        values: c.values,
+      })),
+      calibrating: null,
+      calibrationResult: null,
       recording:
         spec.recordingFor === undefined
           ? null
