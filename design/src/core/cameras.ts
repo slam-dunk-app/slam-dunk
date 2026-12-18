@@ -26,6 +26,11 @@ export interface CameraCapabilities {
    * the platform can't say, as in browsers.
    */
   readonly distortionCorrection: "off" | "on" | "unknown";
+  /**
+   * White balance: locked when recording starts, automatic throughout where it can't be locked,
+   * or "unknown" where the platform can't say.
+   */
+  readonly whiteBalance: "locked" | "automatic" | "unknown";
   /** What a frame's timestamp marks: the start of its exposure, or when it arrived. */
   readonly frameTiming: "exposure" | "arrival";
   /** The rolling shutter's readout time in ms, null if the camera doesn't report it. */

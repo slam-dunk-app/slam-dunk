@@ -110,6 +110,18 @@ describe("platform limits", () => {
     });
   });
 
+  it("show a camera whose white balance can't be locked as a limitation, not a warning", () => {
+    const s = measured({
+      camera: { ...state().measurements.camera, whiteBalance: "automatic" },
+    });
+    expect(rows(s)[0]).toMatchObject({ state: "healthy", word: "Healthy" });
+    expect(issues(s)).toEqual([]);
+    expect(capabilities(s).camera.find((c) => c.id === "white-balance")).toMatchObject({
+      has: "no",
+      value: "Automatic",
+    });
+  });
+
   it("record camera only on a device without motion sensors, without a warning", () => {
     const s = measured({ imu: { ...state().measurements.imu, available: false } });
     expect(rows(s)[1]).toMatchObject({ state: "info", word: "None", detail: "Camera only" });
@@ -208,6 +220,7 @@ describe("capabilities", () => {
         ["Focus locked", "yes", "At infinity"],
         ["Stabilisation off", "yes", "Off"],
         ["Distortion correction off", "yes", "Off"],
+        ["White balance locked", "yes", "At start"],
         ["Frame timing", "yes", "Start of exposure"],
         ["Rolling-shutter readout", "yes", "12.4 ms"],
       ],
@@ -229,6 +242,7 @@ describe("capabilities", () => {
         ["Focus locked", "unknown", "Can't be controlled"],
         ["Stabilisation off", "unknown", "May be on"],
         ["Distortion correction off", "unknown", "May be on"],
+        ["White balance locked", "unknown", "May change"],
         ["Frame timing", "no", "Arrival time"],
         ["Rolling-shutter readout", "no", "Not reported"],
       ],
@@ -264,7 +278,13 @@ describe("capabilities", () => {
   });
 
   it("never make the status amber on their own", () => {
-    for (const profile of ["chrome-android", "laptop", "stabilised-lens", "distortion-corrected"]) {
+    for (const profile of [
+      "chrome-android",
+      "laptop",
+      "stabilised-lens",
+      "distortion-corrected",
+      "white-balance-automatic",
+    ]) {
       expect(overall(state({ web: {}, profile }))).toBe("ok");
     }
   });
