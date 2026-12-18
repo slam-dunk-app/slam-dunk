@@ -216,6 +216,13 @@ fun RecorderScreen(state: AppState, host: ScreenHost) {
     }
 }
 
+/**
+ * Where a segmented control's thumb is, or NaN while it has none. None is the target -1, set
+ * without a transition, so it's told by the target: the position itself dips below 0 while the
+ * thumb overshoots on its way to the first segment.
+ */
+private fun Animated.thumb(now: Double): Double = if (target < 0) Double.NaN else value(now)
+
 /** The animated values that aren't springs: fades, the card's slide, the switches. */
 private class ScreenMotion {
     val pageOpacity = Animated(0.0)
@@ -493,13 +500,13 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
             PageContent(
                 s, page.id, host.wallNow(),
                 switchOn = { motion.knob.getValue(it).value(frame()) },
-                frameRateThumb = { motion.frameRateThumb.value(frame()) },
+                frameRateThumb = { motion.frameRateThumb.thumb(frame()) },
                 frameRatesEnabled = { motion.frameRatesEnabled.value(frame()) },
-                exposureThumb = { motion.exposureThumb.value(frame()) },
+                exposureThumb = { motion.exposureThumb.thumb(frame()) },
                 exposureEnabled = { motion.exposureEnabled.value(frame()) },
-                gridThumb = { motion.gridThumb.value(frame()) },
+                gridThumb = { motion.gridThumb.thumb(frame()) },
                 gridEnabled = { motion.gridEnabled.value(frame()) },
-                cameraThumb = { motion.cameraThumb.value(frame()) },
+                cameraThumb = { motion.cameraThumb.thumb(frame()) },
                 camerasEnabled = { motion.camerasEnabled.value(frame()) },
                 thumbnail = host.thumbnail,
                 actions = actions,

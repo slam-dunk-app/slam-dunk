@@ -132,7 +132,7 @@ fun PageContent(
     id: PageId,
     wallNow: Long,
     switchOn: (Setting) -> Double,
-    /** The frame rate control's thumb (a segment index, moving) and how enabled it looks (0–1). */
+    /** The frame rate control's thumb (a segment index, moving; NaN if none) and how enabled it looks (0–1). */
     frameRateThumb: () -> Double,
     frameRatesEnabled: () -> Double,
     /** The exposure control's, likewise. */
@@ -500,7 +500,7 @@ private fun Cameras(s: AppState, thumb: Double, enabled: Double, actions: PageAc
             .background(Tokens.color.segmented.track.color, RoundedCornerShape((t.row / 2 + t.inset).dp))
             .padding(t.inset.dp)
             .drawBehind {
-                if (thumb >= 0) {
+                if (!thumb.isNaN()) {
                     val h = t.row.dp.toPx()
                     drawRoundRect(thumbColor, Offset(0f, h * thumb.toFloat()), Size(size.width, h), CornerRadius(h / 2))
                 }
@@ -643,7 +643,7 @@ private fun Segmented(group: String, segments: List<Segment>, thumb: Double, ena
             .background(Tokens.color.segmented.track.color, CircleShape)
             .padding(t.inset.dp)
             .drawBehind {
-                if (thumb >= 0) {
+                if (!thumb.isNaN()) {
                     val w = size.width / segments.size
                     drawRoundRect(thumbColor, Offset(w * thumb.toFloat(), 0f), Size(w, size.height), CornerRadius(size.height / 2))
                 }
