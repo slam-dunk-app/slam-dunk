@@ -1,15 +1,10 @@
 # uv workspace for the Python packages in this repo.
 #
 # Members:
-#   vamr_dataset/   the dataset format: writer and checker (core)
-#   importers/*/    one package per recorder app; each converts that app's
-#                   recordings into the dataset format
-#
-# Importers depend on vamr_dataset, never the other way round, so removing an
-# importer needs no code changes elsewhere (see importers/mars/README.md).
+#   vamr_dataset/   the dataset format: writer and checker
 
 [tool.uv.workspace]
-members = ["vamr_dataset", "importers/*"]
+members = ["vamr_dataset"]
 
 [dependency-groups]
 dev = ["pytest>=8"]

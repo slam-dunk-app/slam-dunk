@@ -10,7 +10,6 @@ design
 !design/icons
 !design/app-icon/mark-dark.svg
 !design/app-icon/favicon.svg
-importers
 **/node_modules
 runs
 library
