@@ -55,7 +55,6 @@ jobs:
               - .github/**
             python:
               - vamr_dataset/**
-              - importers/**
               - vamr_msgs/**
               - pyproject.toml
               - uv.lock
@@ -138,7 +137,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-      - run: uv run --locked pytest vamr_dataset/tests importers/mars/tests
+      - run: uv run --locked pytest vamr_dataset/tests
 
   backend:
     needs: changes

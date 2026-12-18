@@ -3,8 +3,8 @@
 Writes and checks datasets in the project's [dataset format](../docs/dataset-format.md):
 a rosbag2 (zstd-compressed MCAP) plus `recording.yaml`.
 
-Importers for specific recorder apps (under [`importers/`](../importers)) use
-`DatasetWriter`. This package never depends on an importer.
+Code that converts another recorder's recordings into the format can use
+`DatasetWriter`.
 
 ```python
 from vamr_dataset import DatasetWriter
