@@ -1,2 +1,3 @@
 out/
-__pycache__/
+# Runs copied from a phone, to compare a simulated one with (compare_real.py)
+real/

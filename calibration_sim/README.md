@@ -108,8 +108,9 @@ Add a phone by adding an entry to `PHONES`.
 
 Phones A to C are tidy: a flat board, one clock for the whole IMU, every frame arrives, and a hand
 that moves smoothly. Phone D is modelled on a real one, a Pixel 9 Pro's ultra-wide camera, from a
-calibration run of 17 November 2026 kept in `real/pixel-9-pro-2026-11-17/` (what the app saved of
-the run) and two recordings of that phone lying still:
+calibration run of 17 November 2026 (what the app saved of the run) and two recordings of that
+phone lying still. The run itself is not in git: to compare a run of your own, copy its folder
+from the phone (`Documents/VAMR Calibrations/runs/<time>/`, kept by debug builds) to `real/`.
 
 - the lens, image size, frame rate, exposure and reported readout time are that phone's;
 - the IMU's noise is as measured with the phone lying still, per axis, with how much one sample
