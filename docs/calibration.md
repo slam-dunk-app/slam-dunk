@@ -128,30 +128,34 @@ Deleting a calibration asks first. Recordings made with it keep their values.
 ### Camera to IMU
 
 While the phone is moved about, every frame's board corners and every IMU
-sample are kept. Three fits are made of them; the first is what a
-calibration keeps, the other two are shown beside it on the result page
-while the methods are compared:
+sample are kept, and one fit is made of them (`SplineCalibration`). It is
+the method of Kalibr's camera–IMU calibration (Furgale, Rehder, Siegwart
+2013), with each corner at its own time for the rolling shutter (Huai et al.
+2022), cut down to what a phone needs: one smooth path of the phone through
+the whole run (a B-spline of order 4, a control point every 40 ms), constant
+IMU biases, the IMU's samples averaged in fours, and every board corner at
+the time of its image row, by the readout time the phone reports. Corners
+far off count less. It finds the rotation, the time offset and the distance
+at once, each with its uncertainty; the distance is only kept where it is
+pinned down. If it finds nothing, the calibration is of the camera alone,
+and the result page says why.
 
-- **Kalibr-faithful fit** (`KalibrFit`, `SplineCalibration.Settings.kalibr()`),
-  the one kept. The method of Kalibr's camera–IMU calibration (Furgale,
-  Rehder, Siegwart 2013) with rolling shutter (Huai et al. 2022, the
-  JzHuai0108/kalibr fork), written from the papers and the fork's
-  description: one smooth path of the phone through the whole run (a
-  B-spline of order 6, 100 control points a second), slowly drifting IMU
-  biases, every IMU sample, and every board corner at its own time (its
-  image row, for the rolling shutter, whose readout time is estimated too).
-  It finds the rotation, the time offset and the distance at once, each with
-  its uncertainty; the distance is only kept where it is pinned down. About
-  half a minute on a Pixel 9 Pro for a minute of moving. If it finds
-  nothing, the pose fit's values are kept instead.
-- **Spline fit**, the same idea made fast: a coarser path, every fourth IMU
-  sample, constant biases.
-- **Pose fit** (`ImuAlignment`): the camera's rotation in each frame from
-  the board, against the gyroscope over the whole run. Rotation and time
-  offset only; it also gives the others their start.
+The fit starts from the camera's axes along the IMU's as the phone reports
+them, rounded to a plain exchange of axes, and from the time offset of a
+quick fit of the camera's turning in each frame against the gyroscope
+(`ImuAlignment`). That quick fit also gives the axes where the phone reports
+none, and the reason when a run can't tell how the camera sits to the IMU.
 
-On a Pixel 9 Pro with an A4 board the three agree on the rotation within a
-few tenths of a degree (and lie 0.7–0.8° from the phone's own value) and on
+Two other fits were tried beside this one and dropped: one that followed the
+Kalibr fork's settings closely (a finer path, drifting biases, the readout
+time estimated too), and the quick fit as a result of its own. On the
+simulated phones below, the fit kept was as close or closer in seven of nine
+runs and three times as fast; the quick fit never found the distance. The
+numbers of all three are in
+[calibration_sim/results/2026-12-14.md](../calibration_sim/results/2026-12-14.md).
+
+On a Pixel 9 Pro with an A4 board the fits tried agreed on the rotation
+within a few tenths of a degree (0.7–0.8° from the phone's own value) and on
 the time offset within 0.2 ms (about 1.4 ms). The distance is the weakest
 value: with a printed board it came out 1–2 cm too far along the optical
 axis, which a board bent by a millimetre or so explains (the still views
@@ -339,10 +343,9 @@ and the IMU mounted 10° off the axis swap the calibration starts from.
 
 | Largest error | Phones A to C | Phone D | Phone E |
 |---|---|---|---|
-| Where the IMU sits | 0.3 mm | 0.6 mm | 5.7 mm |
+| Where the IMU sits | 0.4 mm | 0.2 mm | 0.9 mm |
 | Rotation (A to D: 0.7 to 1.3° off nominal; E: 10°) | 0.04° | 0.27° | 0.37° |
-| Time offset | under 0.01 ms | 0.01 ms | 0.03 ms |
-| Rolling-shutter readout time | 0.02 ms | 0.31 ms | 0.29 ms |
+| Time offset | 0.02 ms | 0.13 ms | 0.03 ms |
 | Focal length | 0.1 % | 0.3 % | 1.6 % |
 
 The calibration gets a simulated phone's recording and nothing else: the
@@ -350,19 +353,19 @@ benchmark locks the folders with the true values while it runs, and a
 calibration from a copy of a recording alone gives the same result.
 
 With Phone D's IMU noise and bias drift multiplied by 3, 10 and 30, the IMU's
-position came out 0.7, 1.4 and 3.1 mm off. A control run with Phone A's
+position came out 0.2, 0.7 and 2.3 mm off. A control run with Phone A's
 frames and IMU data simulated for another place found that other place, so
 the position follows from the data.
 
 What it showed beyond that:
 
 - **The time offset is tied to the readout time the phone reports.** The fit
-  times a frame by its middle row, which it reaches with the reported readout
-  time (as Kalibr does). So the offset it stores is the clocks' offset plus
-  half of what the reported readout time is off by: right for a backend that
-  uses the same reported readout time, 0.4 ms off the clocks' offset where
-  the phone reports the readout 0.8 ms wrong. The readout time the fit finds
-  itself is not saved.
+  times each corner by its image row, with the reported readout time. So the
+  offset it stores is the clocks' offset plus about half of what the reported
+  readout time is off by: right for a backend that uses the same reported
+  readout time, 0.4 ms off the clocks' offset where the phone reports the
+  readout 0.8 ms wrong. On Phone D, whose reported readout time is 0.9 ms
+  off, the offset came out 0.13 ms from that.
 - **The app's test error flatters the lens.** With the board placed anew in
   each test view, the error was 0.03 to 0.07 px on phones A to C, while the
   lens itself was 0.2 to 0.9 px RMS off the true one where the board had been
@@ -372,17 +375,10 @@ What it showed beyond that:
   camera turned by 0.37°. The camera–IMU fit turns the camera to make up for
   it: of its rotation error of 0.27°, 0.11° is left without that part. The
   two errors largely cancel when lens and rotation are used together.
-- **A focal length that is off pushes the IMU along the lens's axis.** On
-  Phone E the still views put the focal length 1.6 % off, and the kept fit's
-  IMU position is 5.6 mm off along the lens's axis, 0.9 mm at most sideways.
-  Across the phones that forward error grows with the focal length's error
-  (0.3 mm at 0.1 %, 0.5 mm at 0.3 %). The spline fit was 0.9 mm off on the
-  same run. Reruns with a third of the IMU noise and without the
-  accelerometer's lag changed nothing. Why the two fits differ here is not
-  yet known.
-- **The fit's own uncertainty doesn't see the noise.** At 30 times the IMU
-  noise it still reports ±0.7 mm for a position that is 3.1 mm off: the
-  uncertainty comes from the noise the app assumes, not from the data.
+- **The fit's own uncertainty hardly sees the noise.** At 30 times the IMU
+  noise it reports ±1.1 mm for a position that is 2.3 mm off, against
+  ±1.0 mm without the extra noise: the uncertainty comes mostly from the
+  noise the app assumes, not from the data.
 
 A simulation shows that the method and its code are right, not everything a
 real phone does (optical stabilisation, a lens that refocuses, temperature

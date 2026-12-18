@@ -501,7 +501,7 @@ fun resultSummary(r: CalibrationResult, own: OwnValues = OwnValues()): Pair<Stri
     val ownError = r.ownErrorPx?.let { "With the phone's own values: ${formatError(it)}" }
     val noImu = r.imuProblem?.let(Text.imuProblem::getValue)
     val on = if (r.values.testViews > 0) " on the test views" else ""
-    return verdict to listOfNotNull("Accuracy: ${formatError(r.errorPx)}$on (below $GOOD_ERROR_PX is good)", ownError) + calibrationValues(r.values, own) + listOfNotNull(noImu) + r.comparison
+    return verdict to listOfNotNull("Accuracy: ${formatError(r.errorPx)}$on (below $GOOD_ERROR_PX is good)", ownError) + calibrationValues(r.values, own) + listOfNotNull(noImu)
 }
 
 /** The name of the camera in use: "Ultra-wide", "Front". Null without one. */

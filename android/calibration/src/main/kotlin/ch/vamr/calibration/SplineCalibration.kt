@@ -76,43 +76,7 @@ object SplineCalibration {
         /** Estimate the camera's position relative to the IMU; without, it stays where [Input.cameraInImu] puts it. */
         val estimateTranslation: Boolean = true,
         val estimateTimeOffset: Boolean = true,
-        /**
-         * Fit as the JzHuai0108/kalibr fork's kalibr_calibrate_imu_camera does (see [KalibrFit]);
-         * then the settings below apply, and of those above only the noise densities,
-         * [cornerSigmaPx], [maxIterations] and [estimateTimeOffset].
-         */
-        val faithful: Boolean = false,
-        val poseKnotsPerSecond: Int = 100,
-        val poseOrder: Int = 6,
-        val biasKnotsPerSecond: Int = 50,
-        val biasOrder: Int = 4,
-        /** Bias random walks (rad/s²/√Hz, m/s³/√Hz) holding the bias splines; must be above 0. */
-        val gyroRandomWalk: Double = 0.0002,
-        val accelRandomWalk: Double = 0.003,
-        val estimateLineDelay: Boolean = true,
-        /** The spline extends this far beyond the frames at each end, twice over (the fork's --timeoffset-padding). */
-        val timeOffsetPaddingS: Double = 0.03,
-        /** Kalibr's gravity_in_target default: only its length counts. */
-        val gravityMagnitude: Double = 9.81,
-        /** Drop corners that miss their frame's PnP pose by more than mean + 2σ and 0.2 px, as Kalibr's GridDetector does. */
-        val filterCorners: Boolean = true,
-        // Beyond the fork, to look into what the fit might be missing:
-        /** The fork's --estimate-intrinsics: fx, fy, cx, cy along with the rest. */
-        val estimateIntrinsics: Boolean = false,
-        /** The fork's --estimate-distortion (radtan k1, k2, p1, p2; and k3, which Kalibr's radtan lacks). */
-        val estimateDistortion: Boolean = false,
-        /** A bowed board: height bow · r² above its plane, r from its centre. */
-        val estimateBoardBow: Boolean = false,
-        /** A time offset of the accelerometer's samples against the gyroscope's (separate sensors on Android). */
-        val estimateAccelDelay: Boolean = false,
-        /** The accelerometer's scale and misalignment, a lower-triangular matrix (as the fork's scale-misalignment model). */
-        val estimateAccelScale: Boolean = false,
-    ) {
-        companion object {
-            /** As the fork's kalibr_calibrate_imu_camera runs by default, with --estimate-line-delay. */
-            fun kalibr() = Settings(faithful = true, imuDecimation = 1, huber = 0.0)
-        }
-    }
+    )
 
     class Result(
         /** 4 × 4, rows: p_imu = T_imu_camera · p_camera. */
@@ -139,12 +103,10 @@ object SplineCalibration {
         val corners: Int,
         val iterations: Int,
         val seconds: Double,
-        /** What else the fit estimated, by name (line delay, accelerometer delay and scale, intrinsics). */
-        val extras: Map<String, Double> = emptyMap(),
     )
 
     fun calibrate(input: Input, settings: Settings = Settings()): Result? =
-        if (settings.faithful) KalibrFit(input, settings).run() else Problem(input, settings).run()
+        Problem(input, settings).run()
 
     // Indices of the unknowns other than the spline's.
     internal const val ROT = 0

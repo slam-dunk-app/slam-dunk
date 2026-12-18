@@ -19,9 +19,7 @@ import android.util.Log
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
-import ch.vamr.calibration.ImuAlignment
 import ch.vamr.calibration.SavedCalibration
-import ch.vamr.calibration.SplineCalibration
 import ch.vamr.core.LaptopCode
 import ch.vamr.slamdunk.transfer.CodeScanner
 import ch.vamr.slamdunk.transfer.Pairings
@@ -917,7 +915,6 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                                 it.testErrorPx ?: it.errorPx, it.ownErrorPx,
                                 values(it.parameters, it.views, it.testViews, it.errorPx, it.distanceMeasured, it.squareM), it.moved,
                                 it.imuProblem?.let { problem -> ImuProblem.valueOf(problem.name) },
-                                comparison(it),
                             )
                         },
                     ),
@@ -933,47 +930,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** This result with the IMU's part of [other]. */
     private fun CalibrationSession.Computed.with(other: CalibrationSession.Computed) = CalibrationSession.Computed(
         parameters.copy(tImuCamera = other.parameters.tImuCamera, timeOffsetS = other.parameters.timeOffsetS),
-        errorPx, testErrorPx, testViews, views, ownErrorPx, other.imu, moved, null, other.squareM, other.spline, other.kalibr, other.distanceMeasured,
+        errorPx, testErrorPx, testViews, views, ownErrorPx, moved, null, other.squareM, other.spline, other.distanceMeasured,
     )
-
-    /**
-     * While the camera–IMU methods are tried out: what each method found on the same run, against
-     * the phone's own rotation where it reports one.
-     */
-    private fun comparison(c: CalibrationSession.Computed): List<String> {
-        fun f(value: Double, decimals: Int) = "%.${decimals}f".format(java.util.Locale.ROOT, value)
-        val lines = ArrayList<String>()
-        if (!c.moved) return lines
-        val own = deviceParameters(calibrationChoice ?: choice)
-        val reference = own?.tImuCamera
-        fun rotation(t: List<List<Double>>) =
-            if (reference != null) "${f(degreesApart(t, reference), 1)}° from the phone's rotation" else "${f(degreesFromSquare(t), 1)}° from square"
-        fun cm(t: List<List<Double>>) = (0 until 3).joinToString(", ") { f(t[it][3] * 100, 1) }
-        lines += c.imu?.let {
-            "Pose fit: ${rotation(it.tImuCamera)} · offset ${f(it.timeOffsetS * 1000, 1)} ms · " +
-                if (it.distanceMeasured) "distance ${cm(it.tImuCamera)} cm" else "distance not found"
-        } ?: "Pose fit: nothing found"
-        fun spline(name: String, result: SplineCalibration.Result?) = result?.let {
-            val std = it.translationStdM.maxOrNull() ?: 0.0
-            "$name: ${rotation(it.tImuCamera)} (± ${f(it.rotationStdDeg.maxOrNull() ?: 0.0, 1)}°) · " +
-                "offset ${f(it.timeOffsetS * 1000, 1)} ± ${f(it.timeOffsetStdS * 1000, 1)} ms · " +
-                (if (it.translationObservable) "distance ${cm(it.tImuCamera)} cm ± ${f(std * 100, 1)}" else "distance not pinned down (± ${f(std * 100, 1)} cm)") +
-                " · ${f(it.seconds, 0)} s"
-        } ?: "$name: nothing found"
-        lines += spline("Spline fit", c.spline)
-        lines += spline("Kalibr-faithful fit", c.kalibr)
-        return lines
-    }
-
-    /** How far T_imu_camera's rotation is from the nearest plain exchange of axes, in degrees. */
-    private fun degreesFromSquare(t: List<List<Double>>): Double {
-        val square = List(3) { r -> MutableList(4) { 0.0 } }
-        for (c in 0 until 3) {
-            val along = (0 until 3).maxBy { abs(t[it][c]) }
-            square[along][c] = if (t[along][c] < 0) -1.0 else 1.0
-        }
-        return degreesApart(t, square)
-    }
 
     private fun endCalibration() {
         calibrationSession?.close()
@@ -1004,7 +962,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 testViews = result.testViews,
                 deviceErrorPx = result.ownErrorPx,
                 imuDistanceMeasured = result.distanceMeasured.takeIf { result.parameters.tImuCamera != null },
-                gyroResidual = result.imu?.gyroResidual,
+                gyroResidual = result.spline?.gyroRms?.let { Math.round(it * 1e4) / 1e4 },
                 boardSquareM = result.squareM,
             ),
         )

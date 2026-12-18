@@ -38,10 +38,10 @@ def minus(s):
 
 def error_chart(results):
     """Position error per axis with the fit's own ±2σ, one row per phone and axis."""
-    rows = [(r, a) for r in results if r.get("kalibr") for a in range(3)]
+    rows = [(r, a) for r in results if r.get("spline") for a in range(3)]
     if not rows:
         return ""
-    reach = max(max(abs(r["kalibr"]["imu_in_camera_error_mm"][a]) + 2 * r["kalibr"]["translation_std_mm"][a] for r, a in rows), 2.0)
+    reach = max(max(abs(r["spline"]["imu_in_camera_error_mm"][a]) + 2 * r["spline"]["translation_std_mm"][a] for r, a in rows), 2.0)
     step = 1 if reach <= 4 else 2 if reach <= 9 else 5 if reach <= 22 else 10
     limit = step * (int(reach / step) + 1)
     left, right, top, row_h = 150, 24, 34, 26
@@ -66,8 +66,8 @@ def error_chart(results):
         if last is not r:
             out.append(f'<text x="0" y="{y + 5}" class="group">{html.escape(r["title"])}</text>')
         last = r
-        error = r["kalibr"]["imu_in_camera_error_mm"][a]
-        sigma = r["kalibr"]["translation_std_mm"][a]
+        error = r["spline"]["imu_in_camera_error_mm"][a]
+        sigma = r["spline"]["translation_std_mm"][a]
         tip = f'{r["title"]}, {AXES[a]}: {minus(f"{error:+.2f}")} mm (±2σ {2 * sigma:.2f} mm)'
         out.append(f'<text x="{left - 12}" y="{y + 5}" class="axis" text-anchor="end">{AXES[a]}</text>')
         out.append(f'<g><title>{html.escape(tip)}</title>'
@@ -103,7 +103,7 @@ def spread(values, digits):
 
 def facts(r):
     """A test's result in a few numbers: true, found, off by."""
-    k = r.get("kalibr")
+    k = r.get("spline")
     if not k:
         return f'<p>No camera–IMU result: {html.escape(str(r.get("imu_problem")))}.</p>'
     return f"""<div class="facts">
@@ -136,7 +136,7 @@ def tests(everything, videos):
 </article>""")
     cards = ['<div class="cards">' + "".join(cards) + "</div>"]
     for r in everything:
-        if r.get("control") and r.get("kalibr"):
+        if r.get("control") and r.get("spline"):
             cards.append(f"""
 <article class="test" id="{r["phone"]}">
   <h3>Control: does the answer come from the data?</h3>
@@ -148,7 +148,7 @@ def tests(everything, videos):
     if noisy and base:
         rows = []
         for v in base[:1] + noisy:
-            k = v.get("kalibr")
+            k = v.get("spline")
             label = "The real phone's noise" if v.get("imu_noise") is None else f'{v["imu_noise"]:g} times as much'
             if not k:
                 rows.append(f'<tr class="pair"><th scope="row">{label}</th><td colspan="4">no camera–IMU result ({html.escape(str(v.get("imu_problem")))})</td></tr>')
@@ -197,7 +197,7 @@ def page(everything, videos, date):
     results = [r for r in everything if r.get("imu_noise") is None]
     phones = [r for r in results if not r.get("control")]
     count = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five"}.get(len(phones), str(len(phones)))
-    done = [r for r in phones if r.get("kalibr")]
+    done = [r for r in phones if r.get("spline")]
     tidy = [r for r in done if not r.get("harder")]
     hard = [r for r in done if r.get("harder")]
     real = next((r for r in hard if r.get("real")), None)
@@ -221,9 +221,9 @@ def page(everything, videos, date):
     # At a glance: a row per phone; the control has its card.
     glance = "\n".join(
         f'<tr class="pair"><th scope="row">{html.escape(r["title"])}</th><td class="num">{triple(r["truth"]["imu_in_camera_cm"])}</td>'
-        f'<td class="num found">{triple(r["kalibr"]["imu_in_camera_cm"])}</td><td class="num">{f(r["kalibr"]["distance_error_mm"], 1)}</td>'
-        f'<td class="num">{f(r["kalibr"]["rotation_error_deg"], 2)}</td><td class="num">{f(abs(r["kalibr"]["time_offset_error_ms"]), 2)}</td>'
-        f'<td class="num">{f(abs(r["kalibr"]["readout_error_ms"]), 2)}</td><td class="num">{f(abs(r["camera"]["focal_error_percent"]), 2)}</td></tr>'
+        f'<td class="num found">{triple(r["spline"]["imu_in_camera_cm"])}</td><td class="num">{f(r["spline"]["distance_error_mm"], 1)}</td>'
+        f'<td class="num">{f(r["spline"]["rotation_error_deg"], 2)}</td><td class="num">{f(abs(r["spline"]["time_offset_error_ms"]), 2)}</td>'
+        f'<td class="num">{f(abs(r["camera"]["focal_error_percent"]), 2)}</td></tr>'
         for r in done)
     def coefficients(r):
         true = r["truth"].get("distortion")
@@ -233,17 +233,16 @@ def page(everything, videos, date):
 
     table = "\n".join([
         row("IMU from camera, true (cm)", lambda r: triple(r["truth"]["imu_in_camera_cm"]), "num", "pair"),
-        row("IMU from camera, found (cm)", lambda r: triple(r["kalibr"]["imu_in_camera_cm"]), "num found"),
-        row("Position off by (mm)", lambda r: f(r["kalibr"]["distance_error_mm"], 1), "num"),
+        row("IMU from camera, found (cm)", lambda r: triple(r["spline"]["imu_in_camera_cm"]), "num found"),
+        row("Position off by (mm)", lambda r: f(r["spline"]["distance_error_mm"], 1), "num"),
         row("Lens turned off nominal, true (°)", lambda r: f(r["truth"]["mounting_deg"]), "num", "pair"),
-        row("Rotation off by (°)", lambda r: f(r["kalibr"]["rotation_error_deg"], 3), "num"),
-        row("Rotation off by, without the lens centre's part (°)", lambda r: f(r["kalibr"]["rotation_error_beyond_centre_deg"], 3), "num"),
+        row("Rotation off by (°)", lambda r: f(r["spline"]["rotation_error_deg"], 3), "num"),
+        row("Rotation off by, without the lens centre's part (°)", lambda r: f(r["spline"]["rotation_error_beyond_centre_deg"], 3), "num"),
         row("Time offset between the clocks, true (ms)", lambda r: minus(f(r["truth"]["time_offset_ms"], 2, True)), "num", "pair"),
         row("Time offset as the app defines it, true (ms)", lambda r: minus(f(r["truth"]["time_offset_expected_ms"], 2, True)), "num"),
-        row("Time offset, found (ms)", lambda r: minus(f(r["kalibr"]["time_offset_ms"], 2, True)), "num found"),
+        row("Time offset, found (ms)", lambda r: minus(f(r["spline"]["time_offset_ms"], 2, True)), "num found"),
         row("Readout time, true (ms)", lambda r: f(r["truth"]["readout_ms"]), "num", "pair"),
         row("Readout time, phone reported (ms)", lambda r: f(r["truth"]["reported_readout_ms"]), "num"),
-        row("Readout time, found (ms)", lambda r: f(r["kalibr"]["readout_ms"]), "num found"),
         row("Focal length, true (px)", lambda r: f(r["truth"]["intrinsics"][0], 1), "num", "pair"),
         row("Focal length, found (px)", lambda r: f'{f(r["camera"]["intrinsics"][0], 1)} ({minus(f(r["camera"]["focal_error_percent"], 2, True))} %)', "num found"),
         row("Lens centre off by (px right, down)", lambda r: minus(f'{f(r["camera"]["intrinsics_error_px"][2], 1, True)}, {f(r["camera"]["intrinsics_error_px"][3], 1, True)}'), "num"),
@@ -258,7 +257,7 @@ def page(everything, videos, date):
         row("Views taken, tested on", lambda r: f'{r["camera"]["views"]}, {r["camera"]["test_views"]}', "num"),
         row("Corners found while moving, off by (px RMS)", lambda r: f(r["corners"]["error_rms_px"], 3), "num"),
         row("Distance kept by the app", lambda r: "yes" if r["distance_kept"] else "no"),
-        row("Camera–IMU fit time on the laptop (s)", lambda r: f(r["kalibr"]["seconds"], 0), "num"),
+        row("Camera–IMU fit time on the laptop (s)", lambda r: f(r["spline"]["seconds"], 0), "num"),
     ])
 
     def arrow(r, i):
@@ -269,32 +268,6 @@ def page(everything, videos, date):
         f'<tr class="pair"><th scope="row">{html.escape(r["title"])}</th>' + "".join(f'<td class="num">{arrow(r, i)}</td>' for i in range(4))
         + f'<td class="num">{f(r["camera"]["lens_error_shown_rms_px"], 1)}</td></tr>'
         for r in phones if r.get("camera"))
-
-    def method_rows(name, key):
-        position = (lambda r: f(r[key]["distance_error_mm"], 1)) if key != "pose_fit" else (lambda r: "–")
-        return "\n".join([
-            f'<tr class="pair method"><th scope="row" colspan="{len(results) + 1}"><strong>{name}</strong></th></tr>',
-            row("IMU position off by (mm)", position, "num"),
-            row("Rotation off by (°)", lambda r: f(r[key]["rotation_error_deg"], 3), "num"),
-            row("Time offset off by (ms)", lambda r: minus(f(r[key]["time_offset_error_ms"], 2, True)), "num"),
-        ])
-
-    methods_full = "\n".join([method_rows("Kalibr-faithful fit", "kalibr"), method_rows("Spline fit", "spline"), method_rows("Pose fit", "pose_fit")])
-
-    def method(name, key, what, kept=False):
-        got = [r[key] for r in done if r.get(key)]
-        position = spread([m["distance_error_mm"] for m in got], 1) if key != "pose_fit" else "not measured"
-        seconds = spread([m["seconds"] for m in got], 0) if key != "pose_fit" else "under 1"
-        tag = ' <span class="tag">kept by the app</span>' if kept else ""
-        return (f'<tr class="pair"><th scope="row"><strong>{name}</strong>{tag}<br><span class="what">{what}</span></th>'
-                f'<td class="num">{position}</td><td class="num">{spread([m["rotation_error_deg"] for m in got], 2)}</td>'
-                f'<td class="num">{spread([abs(m["time_offset_error_ms"]) for m in got], 2)}</td><td class="num">{seconds}</td></tr>')
-
-    methods = "\n".join([
-        method("Kalibr-faithful fit", "kalibr", "One smooth path through the whole run, every IMU sample, every corner at its own row time; also finds the readout time.", True),
-        method("Spline fit", "spline", "The same idea made fast: a coarser path, every fourth IMU sample."),
-        method("Pose fit", "pose_fit", "The camera's rotation from the board in each frame, against the gyroscope. Rotation and time offset only; it gives the other two their start."),
-    ])
 
     def tile(name, get, digits, unit):
         if not done:
@@ -308,23 +281,23 @@ def page(everything, videos, date):
     tiles = "".join(
         f'<div class="tile"><div class="k">{k}</div><div class="v">{v}<span>{u}</span></div><div class="n">{n}</div></div>'
         for k, v, u, n in [
-            tile("IMU position", lambda r: r["kalibr"]["distance_error_mm"], 1, " mm"),
-            tile("Rotation", lambda r: r["kalibr"]["rotation_error_deg"], 2, "°"),
-            tile("Time offset", lambda r: r["kalibr"]["time_offset_error_ms"], 2, " ms"),
+            tile("IMU position", lambda r: r["spline"]["distance_error_mm"], 1, " mm"),
+            tile("Rotation", lambda r: r["spline"]["rotation_error_deg"], 2, "°"),
+            tile("Time offset", lambda r: r["spline"]["time_offset_error_ms"], 2, " ms"),
             tile("Focal length", lambda r: r["camera"]["focal_error_percent"], 1, " %"),
         ]
     )
 
     # What the runs showed beyond the numbers.
     findings = [
-        "<li><strong>The time offset is tied to the readout time the phone reports.</strong> The app times a frame by its middle row, which it reaches with the phone's reported readout time, as Kalibr does. The stored offset is therefore the clocks' offset plus half of what the reported readout time is off by. That is right for a backend that uses the same reported readout time. The readout time the fit finds itself is not saved.</li>"
+        "<li><strong>The time offset is tied to the readout time the phone reports.</strong> The app times each corner by its image row, with the readout time the phone reports. The stored offset is therefore the clocks' offset plus about half of what the reported readout time is off by. That is right for a backend that uses the same reported readout time.</li>"
     ]
     if tidy:
         findings.append(
             f"<li><strong>The app's own test error flatters the lens.</strong> On the tidy phones it shows {spread([r['camera']['test_error_px'] for r in tidy], 2)} px, "
             f"while the lens itself is {spread([r['camera']['lens_error_shown_rms_px'] for r in tidy], 1)} px RMS off the true one where the board was shown, and more in image corners the board never reached.</li>")
     for r in hard[:1]:
-        c, k = r["camera"], r["kalibr"]
+        c, k = r["camera"], r["spline"]
         if k["rotation_error_beyond_centre_deg"] < k["rotation_error_deg"]:
             findings.append(
                 f"<li><strong>A print that isn't flat shifts the lens centre, and the rotation with it.</strong> On {html.escape(r['title'])} the lens centre came out "
@@ -332,18 +305,9 @@ def page(everything, videos, date):
                 f"The camera–IMU fit turns the camera to make up for it: of its rotation error of {f(k['rotation_error_deg'], 2)}°, {f(k['rotation_error_beyond_centre_deg'], 2)}° is left without that. "
                 f"The two errors largely cancel when lens and rotation are used together. The IMU's position is hardly touched.</li>")
 
-    worst_focal = max(done, key=lambda r: abs(r["camera"]["focal_error_percent"]), default=None)
-    if worst_focal and abs(worst_focal["camera"]["focal_error_percent"]) > 1 and abs(worst_focal["kalibr"]["imu_in_camera_error_mm"][2]) > 2:
-        r = worst_focal
-        findings.append(
-            f"<li><strong>A focal length that is off pushes the IMU along the lens's axis.</strong> On {html.escape(r['title'])} the still views put the focal length "
-            f"{f(abs(r['camera']['focal_error_percent']), 1)} % off, and the kept fit's IMU position is {f(abs(r['kalibr']['imu_in_camera_error_mm'][2]), 1)} mm off along the lens's axis, "
-            f"{f(max(abs(v) for v in r['kalibr']['imu_in_camera_error_mm'][:2]), 1)} mm at most sideways. Across the phones that forward error grows with the focal length's error. "
-            f"The spline fit was {f(r['spline']['distance_error_mm'], 1)} mm off on the same run. Reruns with a third of the IMU noise and without the accelerometer's lag changed nothing, so neither of those is the cause.</li>")
-
-    noisiest = max((r for r in everything if r.get("imu_noise") and r.get("kalibr")), key=lambda r: r["imu_noise"], default=None)
-    if noisiest and noisiest["kalibr"]["distance_error_mm"] > 3 * max(noisiest["kalibr"]["translation_std_mm"]):
-        k = noisiest["kalibr"]
+    noisiest = max((r for r in everything if r.get("imu_noise") and r.get("spline")), key=lambda r: r["imu_noise"], default=None)
+    if noisiest and noisiest["spline"]["distance_error_mm"] > 3 * max(noisiest["spline"]["translation_std_mm"]):
+        k = noisiest["spline"]
         findings.append(
             f"<li><strong>The fit's own uncertainty doesn't see the noise.</strong> At {noisiest['imu_noise']:g} times the IMU noise the position is {f(k['distance_error_mm'], 1)} mm off, "
             f"but the fit still reports ±{f(max(k['translation_std_mm']), 1)} mm, the same as without the extra noise: it comes from the noise the app assumes, not from the noise in the data.</li>")
@@ -378,15 +342,6 @@ def page(everything, videos, date):
     </table></div>
     <h3>IMU position error per axis</h3>
     {error_chart(results)}
-  </details>
-  <details>
-    <summary>The three fits, phone by phone</summary>
-    <div class="scroll"><table>
-      <thead><tr><th></th>{heads}</tr></thead>
-      <tbody>
-{methods_full}
-      </tbody>
-    </table></div>
   </details>
   {f'<details><summary>The real phone beside {html.escape(real["title"])}, every row</summary>{real_table(real)}</details>' if real else ""}
   {"".join(f'<details><summary>What {html.escape(h["title"])} adds to the tidy phones</summary><ul>' + "".join(f"<li>{html.escape(w[0].upper() + w[1:])}.</li>" for w in h["harder"]) + "</ul></details>" for h in hard)}
@@ -513,7 +468,7 @@ summary {{ cursor: pointer; font: 500 1rem var(--display); }}
 <section>
   <h2>Results at a glance</h2>
   <div class="scroll"><table>
-    <thead><tr><th></th><th>IMU position, true (cm)</th><th>found (cm)</th><th>Position off (mm)</th><th>Rotation off (°)</th><th>Time offset off (ms)</th><th>Readout time off (ms)</th><th>Focal length off (%)</th></tr></thead>
+    <thead><tr><th></th><th>IMU position, true (cm)</th><th>found (cm)</th><th>Position off (mm)</th><th>Rotation off (°)</th><th>Time offset off (ms)</th><th>Focal length off (%)</th></tr></thead>
     <tbody>
 {glance}
     </tbody>
@@ -531,16 +486,6 @@ summary {{ cursor: pointer; font: 500 1rem var(--display); }}
   </table></div>
 </section>
 
-<section>
-  <h2>Three methods, one kept</h2>
-  <p>The app computes three camera–IMU fits of the same run. Every number above is the Kalibr-faithful fit's. Errors over the {count.lower()} phones, smallest to largest:</p>
-  <div class="scroll"><table>
-    <thead><tr><th></th><th>Position off by (mm)</th><th>Rotation off by (°)</th><th>Time offset off by (ms)</th><th>Time on the laptop (s)</th></tr></thead>
-    <tbody>
-{methods}
-    </tbody>
-  </table></div>
-</section>
 {like_real}
 <section>
   <h2>What the calibration is given</h2>

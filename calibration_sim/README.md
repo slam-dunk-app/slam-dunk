@@ -18,7 +18,8 @@ uv run page.py out                                        # the results as a web
 ```
 
 `run.sh` prints the results and writes them to `out/results.md` and `out/results.json`
-(`out/` is not in git; the results of 14 December 2026 are kept in `results/2026-12-14.md`).
+(`out/` is not in git; results are kept in `results/`: `2026-12-18.md` for the fit the app keeps,
+`2026-12-14.md` from when three camera–IMU fits were compared on the same runs).
 `TEX=table.tex ./run.sh` also writes them as a LaTeX table, to copy into the report by hand.
 `SEED=2 OUT=out-2 ./run.sh` repeats it with another hand motion and other noise. A render that
 was stopped goes on where it left off.
@@ -85,10 +86,9 @@ which checks the renderer and the detector against each other.
   the app's own test error, where the board is placed anew in each view.
 - **The IMU's place** as seen from the camera, per axis, with the fit's own uncertainty.
 - **The rotation** as the angle between the one found and the true one.
-- **The time offset** in the app's terms: the app times a frame by its middle row, which it
-  reaches with the readout time the phone reports (as Kalibr does). The offset it should find is
-  therefore the clocks' offset plus half of what the reported readout time is off by.
-- **The readout time** the fit finds against the true one.
+- **The time offset** in the app's terms: the app times each corner by its image row, with the
+  readout time the phone reports. The offset it should find is therefore the clocks' offset plus
+  half of what the reported readout time is off by.
 
 ## The phones (`phones.py`)
 

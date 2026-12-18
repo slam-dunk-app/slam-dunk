@@ -277,11 +277,6 @@ export interface CalibrationResult {
   readonly moved: boolean;
   /** If that told nothing of the IMU, why. */
   readonly imuProblem: ImuProblem | null;
-  /**
-   * While camera–IMU methods are tried out: lines setting what was found against the phone's own
-   * values and against the other methods, shown after the rest.
-   */
-  readonly comparison?: readonly string[];
 }
 
 /** A laptop running the hub, paired by its code (behaviour.md, "Laptops"). Native apps only. */

@@ -18,17 +18,10 @@ applies to it. The papers are cited here and in the code.
 
 | What | Where in the code | Source |
 |---|---|---|
-| Camera–IMU calibration as one continuous-time batch fit (B-spline trajectory, every board corner and IMU sample at once) | `android/calibration/.../SplineCalibration.kt`, `KalibrFit.kt`, `Spline.kt` | P. Furgale, J. Rehder, R. Siegwart, "Unified temporal and spatial calibration for multi-sensor systems", IROS 2013. The method of [Kalibr](https://github.com/ethz-asl/kalibr) (ETH Zurich, Autonomous Systems Lab). |
-| Rolling-shutter camera–IMU calibration (each corner at its own row time, line delay estimated) | `KalibrFit.kt`, `SplineCalibration.kt` | J. Huai et al., "Continuous-time spatiotemporal calibration of a rolling shutter camera-IMU system", IEEE Sensors Journal 2022, [arXiv:2108.07200](https://arxiv.org/abs/2108.07200). The method of the [JzHuai0108/kalibr](https://github.com/JzHuai0108/kalibr) fork. |
-| Weighting of corner errors by the image motion (rolling shutter) | `KalibrFit.kt` | L. Oth, P. Furgale, L. Kneip, R. Siegwart, "Rolling shutter camera calibration", CVPR 2013. |
+| Camera–IMU calibration as one continuous-time batch fit (B-spline trajectory, every board corner and IMU sample at once) | `android/calibration/.../SplineCalibration.kt`, `Spline.kt` | P. Furgale, J. Rehder, R. Siegwart, "Unified temporal and spatial calibration for multi-sensor systems", IROS 2013. The method of [Kalibr](https://github.com/ethz-asl/kalibr) (ETH Zurich, Autonomous Systems Lab). |
+| Rolling-shutter camera–IMU calibration (each corner at its own row time) | `SplineCalibration.kt` | J. Huai et al., "Continuous-time spatiotemporal calibration of a rolling shutter camera-IMU system", IEEE Sensors Journal 2022, [arXiv:2108.07200](https://arxiv.org/abs/2108.07200). The method of the [JzHuai0108/kalibr](https://github.com/JzHuai0108/kalibr) fork. |
 | Derivatives of cumulative B-splines on rotations | `Spline.kt` | C. Sommer et al., "Efficient derivative computation for cumulative B-splines on Lie groups", CVPR 2020. |
-| Camera–IMU rotation and time offset from per-frame board poses against the gyroscope ("pose fit") | `ImuAlignment.kt` | Written in this project (a hand-eye style rotation fit); no single source. |
-
-Settings taken from the Kalibr fork (spline order 6, 100 knots per second,
-bias splines at 50 knots per second, noise and stopping defaults) are facts,
-not code. They are listed with file references in
-`~/ETH/vamr_project/reports/Kalibr on the phone.md`, section 7 (outside
-the repository).
+| Camera–IMU rotation and time offset from per-frame board poses against the gyroscope (the start of the batch fit) | `ImuAlignment.kt` | Written in this project (a hand-eye style rotation fit); no single source. |
 
 ## Methods used through OpenCV
 

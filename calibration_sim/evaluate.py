@@ -90,9 +90,9 @@ def detection_error(run, truth_dir):
 
 
 def expected_time_offset(truth):
-    """The time offset in the app's terms. The app places a frame by its middle row, which it
-    reaches with the readout time the phone reports (as Kalibr does); so the offset it should find
-    is the clocks' offset plus half of what the reported readout time is off by."""
+    """The time offset in the app's terms. The app places each corner by its image row, with the
+    readout time the phone reports; so the offset it should find is the clocks' offset plus half
+    of what the reported readout time is off by (for corners spread evenly about the middle row)."""
     return truth["time_offset_s"] + (truth["readout_s"] - truth["reported_readout_s"]) / 2
 
 
@@ -122,10 +122,6 @@ def imu_fit(fit, truth):
         out["reprojection_rms_px"] = fit["reprojection_rms_px"]
         out["seconds"] = fit["seconds"]
         out["frames"], out["corners"] = fit["frames"], fit["corners"]
-        line = fit.get("extras", {}).get("line_delay_s")
-        if line is not None:
-            out["readout_ms"] = 1000 * line * truth["height"]
-            out["readout_error_ms"] = 1000 * (line * truth["height"] - truth["readout_s"])
     return out
 
 
@@ -162,20 +158,18 @@ def evaluate(folder):
     if runs:
         rms, count = detection_error(runs[-1], os.path.join(folder, "truth"))
         out["corners"] = dict(error_rms_px=rms, count=count)
-    out["kept"] = imu_fit(dict(T_imu_camera=result["T_imu_camera"], time_offset_s=result["time_offset_s"]), truth) if result["T_imu_camera"] else None
-    out["distance_kept"] = result["distance_measured"]
-    out["imu_problem"] = result["imu_problem"]
-    out["kalibr"] = imu_fit(result["kalibr"], truth)
+    # The app keeps the spline fit's values, its distance only where the motion pinned it down.
+    # (Results from when the app tried three fits hold the others too; they are left aside.)
     out["spline"] = imu_fit(result["spline"], truth)
-    out["pose_fit"] = imu_fit(result["pose_fit"], truth)
+    out["distance_kept"] = bool(result["spline"] and result["spline"]["translation_observable"])
+    out["imu_problem"] = result["imu_problem"] if result["spline"] is None else None
     # A lens centre that is off looks like the camera turned, and a fit turns the camera to make up
     # for it: how much of a turn the centre's error is, and each fit's rotation error without it.
     centre_turn = np.array([(result["intrinsics"][3] - lens["cy"]) / lens["fy"], -(result["intrinsics"][2] - lens["cx"]) / lens["fx"], 0.0])
     out["camera"]["centre_as_turn_deg"] = float(np.degrees(np.linalg.norm(centre_turn)))
-    for key in ("kalibr", "spline", "pose_fit"):
-        if out[key]:
-            turn = log_so3(np.array(result[key]["T_imu_camera"])[:3, :3].T @ np.array(truth["T_imu_camera"])[:3, :3])
-            out[key]["rotation_error_beyond_centre_deg"] = float(np.degrees(np.linalg.norm(np.ravel(turn) - centre_turn)))
+    if out["spline"]:
+        turn = log_so3(np.array(result["spline"]["T_imu_camera"])[:3, :3].T @ np.array(truth["T_imu_camera"])[:3, :3])
+        out["spline"]["rotation_error_beyond_centre_deg"] = float(np.degrees(np.linalg.norm(np.ravel(turn) - centre_turn)))
     out["seconds"] = result["seconds"]
     return out
 
@@ -218,15 +212,12 @@ def markdown(results):
     row("Reprojection error on test views, px", lambda r: fmt(r["camera"]["test_error_px"], 3))
     row("Corners found while moving off by, px RMS", lambda r: fmt(r["corners"]["error_rms_px"], 3))
     row("**IMU from camera, true, cm**", lambda r: vec(r["truth"]["imu_in_camera_cm"], 2))
-    row("**IMU from camera, found, cm**", lambda r: vec(r["kalibr"]["imu_in_camera_cm"], 2))
-    row("Off by, mm (the fit's own ± 1σ)", lambda r: f"{vec(r['kalibr']['imu_in_camera_error_mm'])} (± {', '.join(fmt(v, 1) for v in r['kalibr']['translation_std_mm'])})")
+    row("**IMU from camera, found, cm**", lambda r: vec(r["spline"]["imu_in_camera_cm"], 2))
+    row("Off by, mm (the fit's own ± 1σ)", lambda r: f"{vec(r['spline']['imu_in_camera_error_mm'])} (± {', '.join(fmt(v, 1) for v in r['spline']['translation_std_mm'])})")
     row("Distance kept by the app", lambda r: "yes" if r["distance_kept"] else "no")
-    row("Rotation off by, ° (lens mounted this far off nominal)", lambda r: f"{fmt(r['kalibr']['rotation_error_deg'], 3)} ({fmt(r['truth']['mounting_deg'], 2)})")
-    row("Time offset found (expected; clocks alone), ms", lambda r: f"{fmt(r['kalibr']['time_offset_ms'])} ({fmt(r['truth']['time_offset_expected_ms'])}; {fmt(r['truth']['time_offset_ms'])})")
-    row("Readout time found (true; phone reported), ms", lambda r: f"{fmt(r['kalibr']['readout_ms'])} ({fmt(r['truth']['readout_ms'])}; {fmt(r['truth']['reported_readout_ms'])})")
-    row("Fit time on this computer, s", lambda r: fmt(r["kalibr"]["seconds"], 0))
-    row("Spline fit: IMU off by, mm; rotation, °; offset, ms", lambda r: f"{fmt(r['spline']['distance_error_mm'], 1)}; {fmt(r['spline']['rotation_error_deg'], 3)}; {fmt(r['spline']['time_offset_error_ms'])}")
-    row("Pose fit: rotation off by, °; offset, ms", lambda r: f"{fmt(r['pose_fit']['rotation_error_deg'], 3)}; {fmt(r['pose_fit']['time_offset_error_ms'])}")
+    row("Rotation off by, ° (lens mounted this far off nominal)", lambda r: f"{fmt(r['spline']['rotation_error_deg'], 3)} ({fmt(r['truth']['mounting_deg'], 2)})")
+    row("Time offset found (expected; clocks alone), ms", lambda r: f"{fmt(r['spline']['time_offset_ms'])} ({fmt(r['truth']['time_offset_expected_ms'])}; {fmt(r['truth']['time_offset_ms'])})")
+    row("Fit time on this computer, s", lambda r: fmt(r["spline"]["seconds"], 0))
     return "\n".join(lines) + "\n"
 
 
@@ -255,11 +246,10 @@ def tex(results):
             "  Test reprojection error (px) & " + cells(lambda r: fmt(r["camera"]["test_error_px"])),
             r"  \midrule",
             "  IMU from camera, true (cm) & " + cells(lambda r: triple(r["truth"]["imu_in_camera_cm"], 2)),
-            "  IMU from camera, found (cm) & " + cells(lambda r: triple(r["kalibr"]["imu_in_camera_cm"], 2)),
-            "  Position error (mm) & " + cells(lambda r: fmt(r["kalibr"]["distance_error_mm"], 1)),
-            "  Rotation error (\\si{\\degree}) & " + cells(lambda r: fmt(r["kalibr"]["rotation_error_deg"], 3)),
-            "  Time offset error (ms) & " + cells(lambda r: f"{r['kalibr']['time_offset_error_ms']:+.2f}"),
-            "  Readout time error (ms) & " + cells(lambda r: f"{r['kalibr']['readout_error_ms']:+.2f}"),
+            "  IMU from camera, found (cm) & " + cells(lambda r: triple(r["spline"]["imu_in_camera_cm"], 2)),
+            "  Position error (mm) & " + cells(lambda r: fmt(r["spline"]["distance_error_mm"], 1)),
+            "  Rotation error (\\si{\\degree}) & " + cells(lambda r: fmt(r["spline"]["rotation_error_deg"], 3)),
+            "  Time offset error (ms) & " + cells(lambda r: f"{r['spline']['time_offset_error_ms']:+.2f}"),
             r"  \bottomrule",
             r"\end{tabular}",
             "",

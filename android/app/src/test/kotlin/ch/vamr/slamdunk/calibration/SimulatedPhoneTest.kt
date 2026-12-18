@@ -168,8 +168,7 @@ class SimulatedPhoneTest {
     "translation_observable": ${s.translationObservable},
     "gyro_bias": ${numbers(s.gyroBias)}, "accel_bias": ${numbers(s.accelBias)}, "gravity": ${numbers(s.gravity)},
     "reprojection_rms_px": ${number(s.reprojectionRmsPx)}, "gyro_rms": ${number(s.gyroRms)}, "accel_rms": ${number(s.accelRms)},
-    "frames": ${s.frames}, "corners": ${s.corners}, "iterations": ${s.iterations}, "seconds": ${number(s.seconds)},
-    "extras": {${s.extras.entries.joinToString(", ") { "\"${it.key}\": ${number(it.value)}" }}}
+    "frames": ${s.frames}, "corners": ${s.corners}, "iterations": ${s.iterations}, "seconds": ${number(s.seconds)}
   }"""
         return """{
   "calibrated": true,
@@ -183,9 +182,7 @@ class SimulatedPhoneTest {
   "moved": ${r.moved},
   "imu_problem": ${r.imuProblem?.let { "\"$it\"" }},
   "still_frames": $stillFrames, "moving_frames": $movingFrames, "seconds": ${number(seconds)},
-  "kalibr": ${fit(r.kalibr)},
-  "spline": ${fit(r.spline)},
-  "pose_fit": ${r.imu?.let { "{\"T_imu_camera\": ${matrix(it.tImuCamera)}, \"time_offset_s\": ${number(it.timeOffsetS)}, \"gyro_residual\": ${number(it.gyroResidual)}, \"distance_measured\": ${it.distanceMeasured}}" }}
+  "spline": ${fit(r.spline)}
 }
 """
     }

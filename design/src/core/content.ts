@@ -753,7 +753,6 @@ export function resultSummary(
     facts.push(`With the phone's own values: ${formatError(r.ownErrorPx)}`);
   facts.push(...calibrationValues(r.values, own));
   if (r.imuProblem) facts.push(TEXT.imuProblem[r.imuProblem]);
-  facts.push(...(r.comparison ?? []));
   return { verdict, facts };
 }
 
