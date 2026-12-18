@@ -455,6 +455,15 @@ export function capabilities(s: AppState): Record<Row["id"], Capability[]> {
             }[c.distortionCorrection],
           },
           {
+            id: "edge-enhancement",
+            name: "Edge enhancement off",
+            ...{
+              off: { has: "yes" as const, value: "Off" },
+              on: { has: "no" as const, value: "Always on" },
+              unknown: { has: "unknown" as const, value: "May be on" },
+            }[c.edgeEnhancement],
+          },
+          {
             id: "white-balance",
             name: "White balance locked",
             ...{

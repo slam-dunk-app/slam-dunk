@@ -139,6 +139,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** The distortion correction the last results showed: it stays while the camera restarts. */
     private var distortionCorrectionSeen = Measurements.DistortionCorrection.UNKNOWN
 
+    /** The edge enhancement the last results showed: it stays while the camera restarts. */
+    private var edgeEnhancementSeen = Measurements.EdgeEnhancement.UNKNOWN
+
     /**
      * The IMU's recent samples, for the rate it delivers and for the start of a recording. Guarded
      * by itself: the IMU thread adds a sample and passes it to the recorder in one step, so a
@@ -452,6 +455,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             readoutMs = null
             stabilisationSeen = Measurements.Stabilisation.UNKNOWN
             distortionCorrectionSeen = Measurements.DistortionCorrection.UNKNOWN
+            edgeEnhancementSeen = Measurements.EdgeEnhancement.UNKNOWN
             cameraClock = CameraClock.UNKNOWN
         }
         camera = null
@@ -659,6 +663,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     "manual_exposure" to !phone,
                     "stabilisation" to stabilisation(c).name.lowercase(),
                     "distortion_correction" to distortionCorrection(c).name.lowercase(),
+                    "edge_enhancement" to edgeEnhancement(c).name.lowercase(),
                     "white_balance" to whiteBalance(c).name.lowercase(),
                 ),
             ),
@@ -916,6 +921,17 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         return distortionCorrectionSeen
     }
 
+    /**
+     * Edge enhancement as far as known: unknown for a camera that lists no modes (it may still
+     * sharpen), on for one that can't turn it off, else what the results show.
+     */
+    private fun edgeEnhancement(c: CameraChoice?): Measurements.EdgeEnhancement {
+        if (c == null || !c.controlsEdgeEnhancement) return Measurements.EdgeEnhancement.UNKNOWN
+        if (!c.canDisableEdgeEnhancement) return Measurements.EdgeEnhancement.ON
+        camera?.edgeEnhancement?.takeIf { it != Measurements.EdgeEnhancement.UNKNOWN }?.let { edgeEnhancementSeen = it }
+        return edgeEnhancementSeen
+    }
+
     /** White balance: locked when recording starts where the camera can lock it. */
     private fun whiteBalance(c: CameraChoice?): Measurements.WhiteBalance = when {
         c == null -> Measurements.WhiteBalance.UNKNOWN
@@ -943,6 +959,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 focusM = c?.focusDiopters?.takeIf { it > 0f }?.let { 1.0 / it },
                 stabilisation = stabilisation(c),
                 distortionCorrection = distortionCorrection(c),
+                edgeEnhancement = edgeEnhancement(c),
                 whiteBalance = whiteBalance(c),
                 // Android's frame timestamp is the start of exposure.
                 frameTiming = Measurements.Timing.SAMPLE,

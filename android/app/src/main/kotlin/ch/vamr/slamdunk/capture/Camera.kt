@@ -168,6 +168,14 @@ class Camera(
     var distortionCorrection = Measurements.DistortionCorrection.UNKNOWN
         private set
 
+    /**
+     * Edge enhancement as the capture results show it: on once any result shows a mode other than
+     * off; off while results show it off; unknown until then, or where they don't say.
+     */
+    @Volatile
+    var edgeEnhancement = Measurements.EdgeEnhancement.UNKNOWN
+        private set
+
     /** White balance locked as it is (a recording is running). */
     @Volatile
     private var awbLocked = false
@@ -307,9 +315,8 @@ class Camera(
         if (choice.canDisableDistortionCorrection) {
             set(CaptureRequest.DISTORTION_CORRECTION_MODE, CameraMetadata.DISTORTION_CORRECTION_MODE_OFF)
         }
-        if (c.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES)?.contains(CameraMetadata.EDGE_MODE_OFF) == true) {
-            b.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
-        }
+        // Sharpening off where the camera that records allows it, for it as well as the logical one.
+        if (choice.canDisableEdgeEnhancement) set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
         val range = Range(capture.sourceFps, capture.sourceFps)
         if (c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.contains(range) == true) {
             b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
@@ -348,6 +355,7 @@ class Camera(
             readoutMs = r.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW)?.let { it / 1e6 }
             observeStabilisation(result, physical)
             observeDistortionCorrection(result, physical)
+            observeEdgeEnhancement(result, physical)
             while (results.size > 16) results.remove(results.keys.first())
             pending.remove(t)?.let {
                 observeExposure(it.data, r)
@@ -385,6 +393,20 @@ class Camera(
             null -> Measurements.DistortionCorrection.UNKNOWN
             CameraMetadata.DISTORTION_CORRECTION_MODE_OFF -> Measurements.DistortionCorrection.OFF
             else -> Measurements.DistortionCorrection.ON
+        }
+    }
+
+    /**
+     * Edge enhancement of the recording camera: the physical camera's result, if any and if it
+     * says, else the logical camera's.
+     */
+    private fun observeEdgeEnhancement(logical: CaptureResult, physical: CaptureResult?) {
+        if (edgeEnhancement == Measurements.EdgeEnhancement.ON) return
+        val mode = physical?.get(CaptureResult.EDGE_MODE) ?: logical.get(CaptureResult.EDGE_MODE)
+        edgeEnhancement = when (mode) {
+            null -> Measurements.EdgeEnhancement.UNKNOWN
+            CameraMetadata.EDGE_MODE_OFF -> Measurements.EdgeEnhancement.OFF
+            else -> Measurements.EdgeEnhancement.ON
         }
     }
 

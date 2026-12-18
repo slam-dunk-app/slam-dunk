@@ -47,6 +47,7 @@
         "focusM": null,
         "stabilisation": "off",
         "distortionCorrection": "off",
+        "edgeEnhancement": "off",
         "whiteBalance": "locked",
         "frameTiming": "exposure",
         "readoutMs": 12.4
@@ -74,6 +75,9 @@
       "distortion-corrected": {
         "camera": { "distortionCorrection": "on" }
       },
+      "edge-enhanced": {
+        "camera": { "edgeEnhancement": "on" }
+      },
       "white-balance-automatic": {
         "camera": { "whiteBalance": "automatic" }
       },
@@ -82,6 +86,7 @@
         "camera": {
           "stabilisation": "unknown",
           "distortionCorrection": "unknown",
+          "edgeEnhancement": "unknown",
           "whiteBalance": "unknown",
           "readoutMs": null
         },
@@ -96,6 +101,7 @@
           "focus": "unknown",
           "stabilisation": "unknown",
           "distortionCorrection": "unknown",
+          "edgeEnhancement": "unknown",
           "whiteBalance": "unknown",
           "frameTiming": "arrival",
           "readoutMs": null
@@ -112,6 +118,7 @@
           "focus": "unknown",
           "stabilisation": "unknown",
           "distortionCorrection": "unknown",
+          "edgeEnhancement": "unknown",
           "whiteBalance": "unknown",
           "frameTiming": "arrival",
           "readoutMs": null
@@ -411,6 +418,11 @@
       "name": "status-distortion-corrected",
       "description": "A camera whose distortion correction can't be turned off: a cross under the camera, no warning.",
       "state": { "page": "status", "profile": "distortion-corrected" }
+    },
+    {
+      "name": "status-edge-enhanced",
+      "description": "A camera whose edge enhancement can't be turned off: a cross under the camera, no warning.",
+      "state": { "page": "status", "profile": "edge-enhanced" }
     },
     {
       "name": "status-white-balance-automatic",
