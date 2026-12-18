@@ -2,9 +2,8 @@
 
 # SLAM Dunk
 
-**SLAM demo in 5 minutes.** Record a dataset with the phone in your pocket,
-then watch visual-inertial SLAM run on it on your laptop. As simple as it
-gets.
+**SLAM demo in 5 minutes.** Record a dataset with your phone, then watch
+visual-inertial SLAM run on it on your laptop. As simple as it gets.
 
 [Website](https://slam-dunk-app.github.io) · A mini project for Vision
 Algorithms for Mobile Robotics (UZH/ETH, fall 2026).
