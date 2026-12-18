@@ -47,6 +47,7 @@
         "focusM": null,
         "stabilisation": "off",
         "distortionCorrection": "off",
+        "whiteBalance": "locked",
         "frameTiming": "exposure",
         "readoutMs": 12.4
       },
@@ -73,11 +74,15 @@
       "distortion-corrected": {
         "camera": { "distortionCorrection": "on" }
       },
+      "white-balance-automatic": {
+        "camera": { "whiteBalance": "automatic" }
+      },
       "chrome-android": {
         "cameraSet": "web-phone",
         "camera": {
           "stabilisation": "unknown",
           "distortionCorrection": "unknown",
+          "whiteBalance": "unknown",
           "readoutMs": null
         },
         "imu": { "rateHz": 60, "raw": false, "rounded": true },
@@ -91,6 +96,7 @@
           "focus": "unknown",
           "stabilisation": "unknown",
           "distortionCorrection": "unknown",
+          "whiteBalance": "unknown",
           "frameTiming": "arrival",
           "readoutMs": null
         },
@@ -106,6 +112,7 @@
           "focus": "unknown",
           "stabilisation": "unknown",
           "distortionCorrection": "unknown",
+          "whiteBalance": "unknown",
           "frameTiming": "arrival",
           "readoutMs": null
         },
@@ -404,6 +411,11 @@
       "name": "status-distortion-corrected",
       "description": "A camera whose distortion correction can't be turned off: a cross under the camera, no warning.",
       "state": { "page": "status", "profile": "distortion-corrected" }
+    },
+    {
+      "name": "status-white-balance-automatic",
+      "description": "A camera whose white balance can't be locked: a cross under the camera, no warning.",
+      "state": { "page": "status", "profile": "white-balance-automatic" }
     },
     {
       "name": "web-intro",

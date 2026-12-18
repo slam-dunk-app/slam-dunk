@@ -27,6 +27,7 @@ data class CapabilityPatch(
     val focusM: Given<Double?>? = null,
     val stabilisation: Measurements.Stabilisation? = null,
     val distortionCorrection: Measurements.DistortionCorrection? = null,
+    val whiteBalance: Measurements.WhiteBalance? = null,
     val frameTiming: Measurements.Timing? = null,
     val readoutMs: Given<Double?>? = null,
 ) {
@@ -36,6 +37,7 @@ data class CapabilityPatch(
         focusM = focusM?.let { it.value } ?: c.focusM,
         stabilisation = stabilisation ?: c.stabilisation,
         distortionCorrection = distortionCorrection ?: c.distortionCorrection,
+        whiteBalance = whiteBalance ?: c.whiteBalance,
         frameTiming = frameTiming ?: c.frameTiming,
         readoutMs = readoutMs?.let { it.value } ?: c.readoutMs,
     )

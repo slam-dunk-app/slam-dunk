@@ -137,8 +137,6 @@ class Camera(
     private var previewSurface: Surface? = null
     private val results = LinkedHashMap<Long, CaptureResult>()
     private val pending = LinkedHashMap<Long, PendingImage>()
-    private var awbLocked = false
-    private var framesSeen = 0
     private var clock = if (choice.timestampOnBootClock && Overrides.bootClock) CameraClock.BOOT_TIME else CameraClock.UNKNOWN
     private var clockOffsetNs = 0L
     private var clockReported = false
@@ -169,6 +167,17 @@ class Camera(
     @Volatile
     var distortionCorrection = Measurements.DistortionCorrection.UNKNOWN
         private set
+
+    /** White balance locked as it is (a recording is running). */
+    @Volatile
+    private var awbLocked = false
+
+    /** Locks the white balance as it is now, or lets it follow the light again. */
+    fun lockWhiteBalance(on: Boolean) = handler.post {
+        if (awbLocked == on) return@post
+        awbLocked = on
+        repeat()
+    }
 
     /** Exposure fixed as it is (a recording that started with it fixed): no more adjusting. */
     @Volatile
@@ -310,9 +319,10 @@ class Camera(
             b.set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
             set(CaptureRequest.LENS_FOCUS_DISTANCE, choice.focusDiopters)
         }
-        // White balance: automatic until it settles, then locked (it shifts the gray levels).
+        // White balance: follows the light until recording starts, then locked as it is, settled
+        // or not (it shifts the gray levels; only that it stays the same matters).
         b.set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
-        b.set(CaptureRequest.CONTROL_AWB_LOCK, awbLocked)
+        if (choice.awbLockAvailable) b.set(CaptureRequest.CONTROL_AWB_LOCK, awbLocked)
         // Exposure: the time the app holds, with its ISO; or the camera's own auto-exposure,
         // which avoids flicker itself, locked where it's fixed.
         val held = iso
@@ -342,10 +352,6 @@ class Camera(
             pending.remove(t)?.let {
                 observeExposure(it.data, r)
                 deliver(it.timeNs, it.data, r)
-            }
-            if (!awbLocked && result.get(CaptureResult.CONTROL_AWB_STATE) == CameraMetadata.CONTROL_AWB_STATE_CONVERGED && framesSeen > 30) {
-                awbLocked = true
-                repeat()
             }
         }
     }
@@ -389,7 +395,6 @@ class Camera(
             // Rates the camera's auto-exposure doesn't offer: every n-th frame of a faster one.
             if (sourceFrames++ % capture.keepEvery != 0L) return
             count(t)
-            framesSeen++
             val buffer = pool.poll()
             if (buffer == null) {
                 framesDropped.incrementAndGet()
