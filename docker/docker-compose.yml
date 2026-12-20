@@ -20,11 +20,12 @@ services:
     command:
       - ros2
       - launch
-      - vamr_openvins
-      - demo.launch.py
+      - ${VAMR_BACKEND_PKG:-vamr_openvins}
+      - ${VAMR_BACKEND_LAUNCH:-demo.launch.py}
       - dataset_dir:=${DATASET_PATH:-/datasets/sample}
       - rate:=${PLAYBACK_RATE:-1.0}
       - loop:=${LOOP_DATASET:-false}
+      - bridge:=${VAMR_BRIDGE:-true}
       - record:=${RECORD_PATH:-}
       - exit_at_end:=${EXIT_AT_END:-false}
 

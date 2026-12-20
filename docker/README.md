@@ -1,8 +1,8 @@
-# Dockerized ROS 2 + OpenVINS Backend
+# Dockerized ROS 2 Multi-Backend Image
 
-Runs the `source` (`vamr_player`), `backend` (`vamr_openvins` wrapping OpenVINS),
-and browser visualization bridge (`foxglove_bridge`) defined in
-[`docs/backend-interface.md`](../docs/backend-interface.md).
+Runs the `source` (`vamr_player`), a SLAM backend (`vamr_openvins` or headless
+`vamr_orbslam3`), and browser visualization bridge (`foxglove_bridge`) defined
+in [`docs/backend-interface.md`](../docs/backend-interface.md).
 
 For a full walkthrough (including downloading and converting a public UZH demo
 dataset), see [`docs/backend-tutorial.md`](../docs/backend-tutorial.md).
@@ -20,7 +20,13 @@ The same image also runs the hub (the `hub` service in
 ## Running a dataset
 
 ```sh
-./scripts/run_demo.sh /path/to/your/recording [playback-rate] [--record [<output-dir>]]
+./scripts/run_demo.sh /path/to/your/recording [playback-rate] [--backend openvins|orbslam3|orbslam3-mono] [--record [<output-dir>]] [--no-bridge]
+```
+
+To compare multiple backends on the same dataset:
+
+```sh
+./scripts/compare_backends.sh /path/to/your/recording --backends openvins,orbslam3,orbslam3-mono --rate 0.5
 ```
 
 `--record` saves the run (default `./runs/`): the output topics as an MCAP bag

@@ -7,18 +7,22 @@ source "${REPO_ROOT}/scripts/_backend_image.sh"
 
 usage() {
   cat <<USAGE
-Usage: $0 <path-to-vamr-dataset> [playback-rate] [--record [<output-dir>]] [--build | --pull]
+Usage: $0 <path-to-vamr-dataset> [playback-rate] [--backend <name>] [--record [<output-dir>]] [--run-name <name>] [--no-bridge] [--build | --pull]
 
-Replays the dataset through OpenVINS and serves the result to Lichtblick or
-Foxglove on ws://localhost:8765. Pulls the pre-built backend image on first run
-unless --build is passed.
+Replays the dataset through a SLAM backend and serves the result to Lichtblick
+or Foxglove on ws://localhost:8765. Pulls the pre-built backend image on first
+run unless --build is passed.
 
   playback-rate   speed multiplier, default 1.0 (use e.g. 0.5 if the computer
                   can't keep up in real time)
+  --backend       backend to run: openvins (default), orbslam3 (auto IMU-mono
+                  or mono), or orbslam3-mono (forced monocular)
   --record        save the run in a new directory in <output-dir> (default:
                   ./runs): the output topics (/slam/pose, /slam/landmarks, ...)
                   as an MCAP bag in bag/, and result.json saying whether the
                   backend processed the whole recording. Stops once it has.
+  --run-name      override the recorded run directory name inside <output-dir>
+  --no-bridge     do not start foxglove_bridge
   --build         build the backend image locally instead of pulling
   --pull          pull the latest pre-built backend image before running
 
@@ -27,18 +31,28 @@ Environment:
   VAMR_IMAGE      Docker image to use (default ${VAMR_IMAGE})
 
 Example:
-  $0 ./datasets/2026-11-13_14-32-05 --record
+  $0 ./datasets/2026-11-13_14-32-05 --backend orbslam3 --record
 USAGE
 }
 
 DATASET_ARG=""
 PLAYBACK_RATE="1.0"
+BACKEND="openvins"
 RECORD=false
+RUN_NAME_OVERRIDE=""
 OUTPUT_DIR="${REPO_ROOT}/runs"
+BRIDGE=true
 IMAGE_MODE="auto"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
+    --backend)
+      if [ "$#" -lt 2 ]; then echo "Error: --backend requires a value."; exit 1; fi
+      BACKEND="$2"; shift ;;
+    --run-name)
+      if [ "$#" -lt 2 ]; then echo "Error: --run-name requires a value."; exit 1; fi
+      RUN_NAME_OVERRIDE="$2"; shift ;;
+    --no-bridge) BRIDGE=false ;;
     --record)
       RECORD=true
       if [ "$#" -gt 1 ] && [ "${2#-}" = "$2" ]; then OUTPUT_DIR="$2"; shift; fi ;;
@@ -49,6 +63,26 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
+
+case "${BACKEND}" in
+  openvins)
+    export VAMR_BACKEND_PKG="vamr_openvins"
+    export VAMR_BACKEND_LAUNCH="demo.launch.py"
+    ;;
+  orbslam3)
+    export VAMR_BACKEND_PKG="vamr_orbslam3"
+    export VAMR_BACKEND_LAUNCH="demo.launch.py"
+    ;;
+  orbslam3-mono)
+    export VAMR_BACKEND_PKG="vamr_orbslam3"
+    export VAMR_BACKEND_LAUNCH="demo_mono.launch.py"
+    ;;
+  *)
+    echo "Error: unknown backend '${BACKEND}' (expected: openvins, orbslam3, orbslam3-mono)."
+    exit 1
+    ;;
+esac
+export VAMR_BRIDGE="${BRIDGE}"
 
 if [ -z "${DATASET_ARG}" ]; then
   usage
@@ -95,21 +129,27 @@ export RECORD_PATH=""
 export EXIT_AT_END=false
 if [ "${RECORD}" = true ]; then
   mkdir -p "${OUTPUT_DIR}"
-  RUN_NAME="${DATASET_NAME}_$(date +%Y-%m-%d_%H-%M-%S)"
+  if [ -n "${RUN_NAME_OVERRIDE}" ]; then
+    RUN_NAME="${RUN_NAME_OVERRIDE}"
+  else
+    RUN_NAME="${DATASET_NAME}_${BACKEND}_$(date +%Y-%m-%d_%H-%M-%S)"
+  fi
   export VAMR_OUTPUT_DIR="$(cd "${OUTPUT_DIR}" && pwd)"
   export RECORD_PATH="/output/${RUN_NAME}"
   export EXIT_AT_END=true
 fi
 
 echo "============================================================"
-echo " VAMR Backend Demo (Dataset Player + OpenVINS + Lichtblick)"
+echo " VAMR Backend Demo (${BACKEND})"
 echo " Dataset : ${DATASET_HOST_PATH}"
 echo " Rate    : ${PLAYBACK_RATE}x"
 if [ "${RECORD}" = true ]; then
   echo " Output  : ${VAMR_OUTPUT_DIR}/${RUN_NAME}"
 fi
-echo " Viewer  : Open https://app.lichtblick.dev (or Foxglove)"
-echo "           Connect -> Foxglove WebSocket -> ws://localhost:8765"
+if [ "${BRIDGE}" = true ]; then
+  echo " Viewer  : Open https://app.lichtblick.dev (or Foxglove)"
+  echo "           Connect -> Foxglove WebSocket -> ws://localhost:8765"
+fi
 echo "============================================================"
 
 ensure_backend_image "${IMAGE_MODE}"
