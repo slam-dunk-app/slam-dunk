@@ -38,9 +38,21 @@ rm -rf datasets/raw
 ./scripts/run_demo.sh ./datasets/shapes_translation
 ```
 
+To choose a specific backend (`openvins`, `orbslam3`, or `orbslam3-mono`):
+
+```sh
+./scripts/run_demo.sh ./datasets/shapes_translation --backend orbslam3
+./scripts/run_demo.sh ./datasets/shapes_translation --backend orbslam3-mono
+```
+
+`orbslam3` automatically uses monocular-inertial mode when the dataset contains
+IMU data and falls back to monocular mode otherwise; `orbslam3-mono` forces
+monocular mode even on visual-inertial datasets.
+
 On first run, this pulls the pre-built multi-arch Docker image (typically under
 2 minutes; falls back to a local build if offline). Pass `--build` after local
-backend edits or `--pull` to fetch the latest published image.
+backend edits or `--pull` to fetch the latest published image. Pass
+`--no-bridge` to skip starting `foxglove_bridge` during headless runs.
 
 Optional playback speed multiplier, e.g. `0.5` if the computer can't run
 OpenVINS in real time (OpenVINS's results get worse when it falls behind or
@@ -54,19 +66,32 @@ The player waits until OpenVINS is subscribed before it starts, so no data is
 lost at the start. To run several stacks on one host, give each a different
 `ROS_DOMAIN_ID` (ROS 2 nodes on one host find each other otherwise).
 
-## 4. Save a run
+## 4. Save a run or compare multiple backends
 
 ```sh
-./scripts/run_demo.sh ./datasets/shapes_translation --record [<output-dir>]
+./scripts/run_demo.sh ./datasets/shapes_translation --backend openvins --record [<output-dir>]
 ```
 
-saves the run in `<output-dir>/<dataset>_<date>/` (default `./runs/`):
+saves the run in `<output-dir>/<dataset>_<backend>_<date>/` (default `./runs/`):
 
 - `bag/`: the output topics (`/slam/pose`, `/slam/features`, `/slam/landmarks`)
   and `/recording/info` as an MCAP bag. Open it in Lichtblick or Foxglove, or
   read it with `rosbags` or `rosbag2_py` to compare trajectories.
-- `result.json`: whether OpenVINS processed the whole recording, e.g.
+- `result.json`: whether the backend processed the whole recording, e.g.
   `{"ok": true, "message": "...", "poses": 956}`.
+
+To run and compare multiple backends sequentially on the same dataset:
+
+```sh
+./scripts/compare_backends.sh ./datasets/shapes_translation \
+  --backends openvins,orbslam3,orbslam3-mono \
+  --rate 0.5
+```
+
+This writes each backend's `bag/`, `result.json`, `log.txt`, and exported TUM
+trajectory (`trajectory.tum`) into `<output>/<backend>/`, prints per-backend
+tracking metrics and pairwise SE(3)/Sim(3) ATE/RPE agreement (plus accuracy vs
+an optional `--ground-truth <tum-file>`), and saves `<output>/summary.json`.
 
 It stops once OpenVINS has processed everything it was sent, and exits with an
 error if the recording is incomplete, the backend didn't start, OpenVINS never

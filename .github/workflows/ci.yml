@@ -64,6 +64,7 @@ jobs:
               - docker/**
               - ros2_ws/**
               - hub/**
+              - scripts/**
               - vamr_msgs/**
               - vamr_dataset/src/vamr_dataset/recording.schema.json
               - .dockerignore

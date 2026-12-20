@@ -39,7 +39,7 @@ ensure_backend_image "${IMAGE_MODE}"
 docker run --rm \
   -v "${REPO_ROOT}:/repo:ro" -w /repo \
   -e PYTHONDONTWRITEBYTECODE=1 \
-  -e PYTHONPATH=ros2_ws/src/vamr_player:ros2_ws/src/vamr_openvins:hub \
+  -e PYTHONPATH=ros2_ws/src/vamr_player:ros2_ws/src/vamr_openvins:ros2_ws/src/vamr_orbslam3:hub:scripts \
   --entrypoint python3 \
   "${VAMR_IMAGE}" \
-  -m pytest -p no:cacheprovider ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"} ros2_ws/src/vamr_player/test ros2_ws/src/vamr_openvins/test hub/test
+  -m pytest -p no:cacheprovider ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"} ros2_ws/src/vamr_player/test ros2_ws/src/vamr_openvins/test ros2_ws/src/vamr_orbslam3/test hub/test scripts/tests
