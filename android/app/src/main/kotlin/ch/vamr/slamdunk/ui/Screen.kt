@@ -236,7 +236,7 @@ private class ScreenMotion {
     val frameRatesEnabled = Animated(Double.NaN)
     /** The exposure control, likewise. */
     val exposureThumb = Animated(Double.NaN)
-    val exposureEnabled = Animated(Double.NaN)
+    val compressionThumb = Animated(Double.NaN)
     /** The power grid control, likewise. */
     val gridThumb = Animated(Double.NaN)
     val gridEnabled = Animated(Double.NaN)
@@ -286,10 +286,14 @@ private class ScreenMotion {
 
         val exposure = s.settings.exposure
         val choice = ExposureChoice.ALL.indexOf(choiceInUse(exposure, s.cameraCapabilities().manualExposure)).toDouble()
-        val exposureOn = if (exposure.auto) 0.0 else 1.0
         if (exposureThumb.target.isNaN()) exposureThumb.jump(choice) else exposureThumb.set(choice, now, move(Tokens.motion.segmented.thumb))
-        if (exposureEnabled.target.isNaN()) exposureEnabled.jump(exposureOn)
-        exposureEnabled.set(exposureOn, now, Tokens.motion.switch.color)
+
+        val compression = Text.COMPRESSION.indexOfFirst { it.lossless == s.settings.losslessImages }.toDouble()
+        if (compressionThumb.target.isNaN()) {
+            compressionThumb.jump(compression)
+        } else {
+            compressionThumb.set(compression, now, move(Tokens.motion.segmented.thumb))
+        }
 
         val grid = GRIDS.indexOf(s.grid()).toDouble()
         val gridOn = if (s.settings.grid == GridSetting.Auto) 0.0 else 1.0
@@ -466,6 +470,7 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
             pickFrameRate = { host.dispatch(Event.PickFrameRate(it)) },
             pickExposure = { host.dispatch(Event.PickExposure(it)) },
             pickGrid = { host.dispatch(Event.PickGrid(it)) },
+            pickCompression = { host.dispatch(Event.PickCompression(it)) },
             pickCamera = { host.dispatch(Event.PickCamera(it)) },
             openPage = { host.dispatch(Event.OpenPage(it)) },
             select = { host.dispatch(Event.SelectRecording(it)) },
@@ -503,11 +508,11 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
                 frameRateThumb = { motion.frameRateThumb.thumb(frame()) },
                 frameRatesEnabled = { motion.frameRatesEnabled.value(frame()) },
                 exposureThumb = { motion.exposureThumb.thumb(frame()) },
-                exposureEnabled = { motion.exposureEnabled.value(frame()) },
                 gridThumb = { motion.gridThumb.thumb(frame()) },
                 gridEnabled = { motion.gridEnabled.value(frame()) },
                 cameraThumb = { motion.cameraThumb.thumb(frame()) },
                 camerasEnabled = { motion.camerasEnabled.value(frame()) },
+                compressionThumb = { motion.compressionThumb.thumb(frame()) },
                 thumbnail = host.thumbnail,
                 actions = actions,
                 titleFocus = motion.titleFocus,

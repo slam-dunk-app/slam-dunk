@@ -36,7 +36,7 @@ enum class Sensor { CAMERA, IMU, GPS, MAGNETOMETER, BAROMETER }
 enum class Level { WARNING, ERROR }
 
 /** The settings that are switches. */
-enum class Setting { AUTO_CAMERA, AUTO_FRAME_RATE, AUTO_EXPOSURE, AUTO_GRID, LOSSLESS_IMAGES, IMU, GPS, MAGNETOMETER, BAROMETER }
+enum class Setting { AUTO_CAMERA, AUTO_FRAME_RATE, AUTO_GRID, IMU, GPS, MAGNETOMETER, BAROMETER }
 
 data class Permissions(
     val camera: CameraAccess = CameraAccess.GRANTED,
@@ -61,7 +61,7 @@ data class Settings(
     /** What the user asked for; the camera in use may differ (see Cameras.kt). */
     val camera: CameraSetting = CameraSetting.Auto,
     /** Who decides the exposure, and how (see Exposure.kt). */
-    val exposure: ExposureSetting = ExposureSetting(),
+    val exposure: ExposureChoice = ExposureChoice.DEFAULT,
     /** The power grid the exposure times are whole flicker periods of (see Grid.kt). */
     val grid: GridSetting = GridSetting.Auto,
     /** Images as the camera delivered them, rather than as JPEG (about 6 times smaller). */
@@ -75,9 +75,7 @@ data class Settings(
         Setting.MAGNETOMETER -> magnetometer
         Setting.BAROMETER -> barometer
         Setting.AUTO_FRAME_RATE -> frameRate == FrameRateSetting.Auto
-        Setting.AUTO_EXPOSURE -> exposure.auto
         Setting.AUTO_GRID -> grid == GridSetting.Auto
-        Setting.LOSSLESS_IMAGES -> losslessImages
     }
 }
 
@@ -306,6 +304,9 @@ sealed interface Event {
 
     /** Tap on a segment of the power grid control. */
     data class PickGrid(val mainsHz: Int) : Event
+
+    /** Tap on a segment of the compression control: JPEG or lossless. */
+    data class PickCompression(val lossless: Boolean) : Event
 
     /** A fix that leads to another page: the open page gives way to it. */
     data class OpenPage(val page: PageId) : Event
@@ -553,11 +554,6 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         Setting.GPS -> s.copy(settings = s.settings.copy(gps = !s.settings.gps))
         Setting.MAGNETOMETER -> s.copy(settings = s.settings.copy(magnetometer = !s.settings.magnetometer))
         Setting.BAROMETER -> s.copy(settings = s.settings.copy(barometer = !s.settings.barometer))
-        Setting.LOSSLESS_IMAGES -> s.copy(settings = s.settings.copy(losslessImages = !s.settings.losslessImages))
-        Setting.AUTO_EXPOSURE -> {
-            val on = s.settings.exposure
-            s.copy(settings = s.settings.copy(exposure = on.copy(auto = !on.auto)))
-        }
         // Off keeps the grid in use, now set, like the frame rate.
         Setting.AUTO_GRID -> {
             val choice = if (s.settings.grid == GridSetting.Auto) GridSetting.Set(s.grid()) else GridSetting.Auto
@@ -594,16 +590,18 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
     }
 
     is Event.PickExposure -> {
-        // Only while automatic is off, and a time only with manual exposure and if it fits.
-        val on = s.settings.exposure
+        // A time only with manual exposure and if it fits.
         val manual = s.cameraCapabilities().manualExposure
         val time = e.choice is ExposureChoice.Periods
-        if (on.auto || on.choice == e.choice || (time && (!manual || !s.exposureFits(e.choice)))) {
+        if (s.settings.exposure == e.choice || (time && (!manual || !s.exposureFits(e.choice)))) {
             s
         } else {
-            s.copy(settings = s.settings.copy(exposure = on.copy(choice = e.choice)))
+            s.copy(settings = s.settings.copy(exposure = e.choice))
         }
     }
+
+    is Event.PickCompression ->
+        if (s.settings.losslessImages == e.lossless) s else s.copy(settings = s.settings.copy(losslessImages = e.lossless))
 
     is Event.PickGrid -> when {
         // Only while automatic is off.

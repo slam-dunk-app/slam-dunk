@@ -307,7 +307,7 @@ Not lines: the camera (in the camera row's detail), the IMU rate (in the IMU row
 
 The camera, then the frame rate and the exposure (which depend on the
 camera and on each other), then the power grid (which the exposure times
-follow), then lossless images (off by default), then IMU,
+follow), then compression, then IMU,
 GPS, magnetometer and barometer, each on or off and on by default, then the
 laptops the phone is paired with (see Laptops). The magnetometer and the
 barometer show only where the device has them: many phones have no
@@ -316,13 +316,50 @@ neither can raise a problem: they're extras the pipeline doesn't rely on. The ca
 switch. Resolution isn't a setting (yet): one fixed, good default means fewer
 setup assumptions than options would.
 
-Images are recorded as JPEG of quality 90 unless **Lossless images** is on.
-JPEG takes about a sixth of the storage, and at that quality it moves the
-features odometry tracks by a few hundredths of a pixel, far less than their
-own noise. Lossless keeps the pixels exactly as the camera delivered them,
-for when that matters more than storage. The storage row's minutes left
-follow the switch: each way has its own estimate, learned from the
-recordings made that way.
+**How a setting reads.** Each setting is named for what it sets. A detail
+under the name says what the setting is, where that isn't plain (the frame
+rate, the power grid, what each sensor measures). Where the app can choose
+for the user, an **Auto** switch sits beside the name; while it's on, the
+control below shows what the app chose but is greyed out
+(`opacity.disabledRow`) and takes no taps. A line under a control says what
+the choice in use does, where the name of the choice can't (exposure,
+compression). Notes about a choice that can't be used come last.
+
+A setting with a control below it (camera, frame rate, exposure, power grid,
+compression) is one block without dividers inside, laid out the same way
+whatever it holds, so the name sits at the same height in every block:
+
+1. **The head**, `space.row.paddingVertical` above and below: the name
+   (`typography.rowTitle`) on a line `size.switch.height` high, with
+   **Auto** (`typography.detail`, `color.text.secondary`) and its switch on
+   the right where the setting has one; the detail under it at the full
+   width (`typography.detail`, `color.text.tertiary`). "Auto" and the switch
+   are one tap target, at least `size.touchTarget` high, and a screen reader
+   calls it "Automatic camera", "Automatic frame rate", "Automatic power
+   grid".
+2. **The control**, `space.segmented.above` below the head.
+3. **The lines** under the control, `space.segmented.below` apart
+   (`typography.detail`, `color.text.tertiary`, or `color.status.warning` for
+   a warning).
+
+The block ends `space.segmented.end` above the next divider. The sensors are
+plain switch rows: the name and its detail, the switch on the right, the
+whole row its tap target.
+
+#### Compression
+
+How the images are stored, as a segmented control built like the frame
+rate's with two segments: **JPEG** (the default) and **Lossless**. The line
+under it says what the one in use does: "Much smaller files, with a slight
+loss of detail." or "Exact pixels, in much larger files." It names no
+numbers.
+
+JPEG, of quality 90, takes about a sixth of the storage, and at that quality
+it moves the features odometry tracks by a few hundredths of a pixel, far
+less than their own noise. Lossless keeps the pixels exactly as the camera
+delivered them, for when that matters more than storage. The storage row's
+minutes left follow the choice: each has its own estimate, learned from the
+recordings made with it.
 
 The defaults: the camera and the frame rate chosen automatically (see below),
 at the sensor's aspect ratio with about 720 rows, focus fixed at infinity (on
@@ -336,11 +373,10 @@ unnoticed.
 #### Camera
 
 Every camera of the phone can be chosen, front ones included: the defaults
-are good, and anything else is there for whoever wants it. The setting works
-like the frame rate's, two controls in one block:
+are good, and anything else is there for whoever wants it. The setting is a
+block like the frame rate's (see "How a setting reads"):
 
-1. **Automatic camera**, a switch row, on by default. Its detail: "The widest
-   back camera".
+1. **Camera**, with its **Auto** switch, on by default. No detail.
 2. **The camera list** below it: the frame rate's segmented control on its
    side, one camera per row (`size.segmented.row`), the same track, thumb,
    outline and spacing (`space.segmented.*`). Each row has the camera's name
@@ -350,9 +386,7 @@ like the frame rate's, two controls in one block:
    rate shows before it's picked. The track's ends are round like the
    thumb's. The thumb slides to a newly picked camera with
    `motion.segmented.thumb`.
-3. **A note below**, only when there's something to say
-   (`typography.detail`, `color.text.tertiary`, or `color.status.warning` for
-   a warning).
+3. **A note below**, only when there's something to say.
 
 **One camera, or none:** nothing to choose, so no switch and no list. A plain
 row says what there is: "Camera" with the detail "Front camera · the only
@@ -360,14 +394,14 @@ one" (a laptop's webcam), or "None on this device". The setting stays so
 that it can be found. A manual choice that isn't on this device still gets
 the list, to show it.
 
-**Without camera access** (denied), the switch stays, since it's a setting
+**Without camera access** (denied), the Auto switch stays, since it's a setting
 like any other, but a note takes the list's place: "The cameras show here
 once the app may use the camera." A browser names its cameras only once it
 may use them, and with no feed there is nothing to compare; the fix is on
 the status page and the feed.
 
-While Automatic is on, the list shows the camera in use but is greyed out and
-takes no taps. Turning Automatic off keeps that camera, now as a manual
+While Auto is on, the camera is chosen automatically: the list shows the camera
+in use but is greyed out and takes no taps. Turning Auto off keeps that camera, now as a manual
 choice; turning it back on picks automatically again, as for the frame rate.
 
 **Automatic picks the widest back camera that can record**: the ultra-wide
@@ -423,7 +457,7 @@ Automatic would pick records instead:
   outside the settings page: "Telephoto 3× not available – recording with
   the ultra-wide".
 - When the camera can record again, it is used again, with nothing to
-  repair. Tapping another camera, or turning Automatic on, replaces the
+  repair. Tapping another camera, or turning Auto on, replaces the
   choice.
 
 A choice is remembered by the platform's id for the camera, which is stable on
@@ -473,22 +507,21 @@ The rates are **10, 15, 30 and 60 fps**. Nothing in between and no typed
 value: other rates are better made afterwards by dropping frames from a
 recording (12 and 20 from 60).
 
-The setting is two controls in one block, without a divider between them:
+The setting is a block (see "How a setting reads"):
 
-1. **Automatic frame rate**, a switch row like IMU and GPS, on by default. Its
-   detail: "The fastest the camera and exposure allow".
-2. **A segmented control** `space.segmented.above` below it, the width of the
-   rows, with one segment per rate (`size.segmented.height`,
+1. **Frame rate**, with its **Auto** switch, on by default. Its detail:
+   "Images recorded per second."
+2. **A segmented control** below it, the width of the rows, with one segment
+   per rate (`size.segmented.height`,
    `typography.segment`, tabular figures). The track is glass
    (`color.segmented.track`); the rate in use is a solid thumb
    (`color.segmented.thumb`, `size.segmented.inset` inside the track) with
    dark figures (`color.segmented.thumbText`), like a switch that is on. The
    thumb slides to a newly picked rate with `motion.segmented.thumb`.
-   The block ends `space.segmented.end` above the next divider.
+3. **A note below**, only when there's something to say (see below).
 
-While Automatic is on, the segmented control shows the rate the app picked but
-is greyed out (`opacity.disabledRow`) and takes no taps. Turning Automatic off
-brings it to full strength (`motion.switch.color`), starting on the rate that
+While Auto is on, the segmented control shows the rate the app picked but
+is greyed out and takes no taps. Turning Auto off brings it to full strength (`motion.switch.color`), starting on the rate that
 was in use, so nothing changes until a rate is tapped. Turning it back on
 picks automatically again.
 
@@ -523,7 +556,7 @@ possible rate (the fallback order below):
   exposure time, "60 fps needs an exposure of 10 ms. Recording at 30 fps."
 - When the choice is possible again, the note goes and the choice is
   used, with nothing to repair. Tapping any possible rate, or turning
-  Automatic on, replaces the choice.
+  Auto on, replaces the choice.
 - It's also a warning (see Problems): pinned on the status page, the status
   dot amber, and a card when it comes up outside the settings page (from a
   backup, a rate that failed its check). Picked on the settings page, it gets
@@ -563,7 +596,7 @@ Per platform:
 - **Android:** with manual sensor control and an exposure time set (see
   Exposure), every rate whose frame duration lies between the recording
   stream's minimum frame duration (and the preview's) and the sensor's
-  maximum. With the camera's own auto-exposure (Automatic exposure, At start,
+  maximum. With the camera's own auto-exposure (Adaptive, Locked,
   or no manual control), only the fixed ranges the camera lists for it, plus
   rates made from them by keeping every n-th frame (10 and 15 from 30).
 - **iOS:** the capture format's supported frame rate ranges.
@@ -586,17 +619,25 @@ auto-exposure, or the app with an exposure time set here. The preview always
 runs as the recording will (without the fixing at its start), so what the main
 screen shows is what gets recorded.
 
-The setting is two controls in one block, like the frame rate's:
+The setting is a block (see "How a setting reads") without an Auto switch:
+two of its choices are the phone's own auto-exposure, side by side with the
+others rather than above them.
 
-1. **Automatic exposure**, a switch row, off by default. Its detail: "The
-   phone adjusts it, also while recording".
-2. **A segmented control** below it, built like the frame rate's, with three
-   segments: **At start**, then one and two periods of the lights' flicker on
-   the power grid in use (see Power grid), named in ms: **10 ms** and
-   **20 ms** on a 50 Hz grid, **8.3 ms** and **16.7 ms** on a 60 Hz grid. One
-   period by default. While Automatic exposure is on, it is greyed out
-   (`opacity.disabledRow`), takes no taps and keeps the choice, which comes
-   back when the switch is turned off.
+1. **Exposure**, no detail.
+2. **A segmented control** below it, built like the frame rate's, with four
+   segments: **Adaptive**, **Locked**, then one and two periods of the
+   lights' flicker on the power grid in use (see Power grid), named in ms:
+   **10 ms** and **20 ms** on a 50 Hz grid, **8.3 ms** and **16.7 ms** on a
+   60 Hz grid. One period by default.
+3. **A line** saying what the choice in use does:
+
+   | Choice   | Line                                                                 |
+   | -------- | -------------------------------------------------------------------- |
+   | Adaptive | Adjusts exposure automatically during recording.                     |
+   | Locked   | Selects a fixed exposure automatically at the start of a recording.  |
+   | A time   | Fixed exposure time of 10 ms. (the time of the segment, 8.3 ms etc.) |
+
+4. **A note below** it, only when there's something to say (see below).
 
 The setting stores the number of periods, not the time: with another grid,
 the same segment means the other grid's time. The times are exact periods
@@ -604,8 +645,8 @@ the same segment means the other grid's time. The times are exact periods
 
 | Choice                     | During a recording                                                                                       |
 | -------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Automatic exposure         | The phone's auto-exposure keeps adjusting: for recordings through changing light.                        |
-| At start                   | The phone's auto-exposure picks it when recording starts; then it's fixed.                               |
+| Adaptive                   | The phone's auto-exposure keeps adjusting: for recordings through changing light.                        |
+| Locked                     | The phone's auto-exposure picks it when recording starts; then it's fixed.                               |
 | 10 · 20 ms (8.3 · 16.7 ms) | That exposure time; the ISO is picked when recording starts to match the light, then everything's fixed. |
 
 Fixed exposure keeps a scene equally bright from frame to frame, which
@@ -623,7 +664,7 @@ light in every row of the rolling shutter, so no bands show, at any frame
 rate. The phone's auto-exposure avoids banding itself, by choosing such times
 (its anti-banding).
 
-**Who decides, and the frame rate.** With Automatic exposure and At start,
+**Who decides, and the frame rate.** With Adaptive and Locked,
 the phone's auto-exposure runs the camera, and it can only run at the frame
 rates it lists for itself (plus every n-th frame of one, as for cameras
 without manual control; see Frame rate). With a time, the app sets exposure
@@ -657,18 +698,18 @@ restarts the camera, like a new rate. During a recording, it waits for the
 next one.
 
 **Without manual exposure** (see Capabilities), only the phone's
-auto-exposure is possible: Automatic exposure and At start. The times are
+auto-exposure is possible: Adaptive and Locked. The times are
 dimmed like a frame rate the camera can't do. A time chosen before (a backup
-from another phone, another camera) keeps its outline, the thumb sits on At
-start, and a note under the control says so, as the frame rate's: "10 ms
-needs manual exposure, which this camera doesn't have. Fixing it at the
-start instead." Unlike the frame rate, it's not a warning elsewhere: the
+from another phone, another camera) keeps its outline, the thumb sits on
+Locked, and a note under the line says so, as the frame rate's: "10 ms
+needs manual exposure, which this camera doesn't have. Using Locked
+instead." Unlike the frame rate, it's not a warning elsewhere: the
 recording works, just less sharp.
 
 Per platform:
 
-- **Android:** Automatic exposure and At start run the camera's
-  auto-exposure (with its anti-flicker); At start locks it when recording
+- **Android:** Adaptive and Locked run the camera's
+  auto-exposure (with its anti-flicker); Locked locks it when recording
   starts. A time turns auto-exposure off and sets exposure time, frame
   duration and ISO. The app picks the ISO: it steers the middle of
   the image to a middle grey, changing the ISO only once the frames show the
@@ -679,27 +720,27 @@ A fixed recording starts with the first frame taken fixed: frames still on
 their way from before are left out. Should none come within 3 s (a camera
 that doesn't apply the fixing), the recording stops and is deleted, since it
 has no images, and an error card says what to do: "Recording stopped:
-couldn't fix the exposure. Nothing saved. Try Automatic exposure." A camera
-whose auto-exposure can't be locked (rare) adjusts throughout with At start,
+couldn't fix the exposure. Nothing saved. Try Adaptive exposure." A camera
+whose auto-exposure can't be locked (rare) adjusts throughout with Locked,
 and the recording says so.
 
-`recording.yaml` records the choice (`exposure: automatic`, `at_start`, or the
-time in ms to a tenth, such as `10` or `8.3`); every frame's exposure time and
+`recording.yaml` records the choice (`exposure: automatic` for Adaptive,
+`at_start` for Locked, or the time in ms to a tenth, such as `10` or `8.3`); every frame's exposure time and
 ISO are recorded anyway.
 
 #### Power grid
 
-The grid the exposure times are whole flicker periods of. The setting is two
-controls in one block, like the frame rate's:
+The grid the exposure times are whole flicker periods of. The setting is a
+block (see "How a setting reads"):
 
-1. **Automatic power grid**, a switch row, on by default. Its detail:
-   "Matches the local lights".
+1. **Power grid**, with its **Auto** switch, on by default. Its detail:
+   "Lights flicker with the local electricity grid. Exposure times match it
+   to avoid brightness bands."
 2. **A segmented control** below it, built like the frame rate's, with two
-   segments: **50 Hz** and **60 Hz**. While Automatic is on, it is greyed out
-   (`opacity.disabledRow`), takes no taps and shows the grid guessed. Turning
-   Automatic off brings it to full strength on the grid that was in use, so
-   nothing changes until the other is tapped. Turning it back on goes by the
-   guess again.
+   segments: **50 Hz** and **60 Hz**. While Auto is on, it is greyed out,
+   takes no taps and shows the grid guessed. Turning Auto off brings it to
+   full strength on the grid that was in use, so nothing changes until the
+   other is tapped. Turning it back on goes by the guess again.
 
 A new grid changes the exposure times (see Exposure) at once, without
 restarting the camera; the choice of periods stays.
@@ -711,7 +752,7 @@ Central America and much of the Caribbean; Brazil, Colombia, Venezuela, Peru,
 Ecuador, Guyana and Suriname; South Korea, Taiwan, the Philippines, Saudi
 Arabia and Japan (whose east is in fact on 50 Hz; one guess for the whole
 country); Liberia and the US territories in the Pacific. The guess is made
-again each time the app starts, so Automatic follows the user abroad.
+again each time the app starts, so Auto follows the user abroad.
 
 The control shows the grid guessed, so a wrong guess can be seen and set
 right; the country it came from is never shown.
@@ -975,32 +1016,32 @@ where it isn't. It never names another browser that would do better.
 
 All text, as the mock uses it (`src/core/content.ts`).
 
-| Where                              | Text                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status drop label                  | Status: all fine / Status: recording degraded / Status: cannot record                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Camera message, denied             | **Camera access needed** · Allow camera access to record. · _Grant access_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Camera message, in use             | **Camera in use** · Another app is using the camera. · _Retry_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Pinned: camera denied              | **Camera access needed** · Needed to record. · _Grant access_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Pinned: camera in use              | **Camera in use** · Another app is using it. · _Retry_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Pinned / card: unsupported         | **Camera not supported** · It can't record at any of the frame rates. — card: "Camera not supported – can't record"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Camera message / pinned: no camera | **No camera** · This device has none the app can use.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Pinned / card: camera choice       | **Telephoto 3× not available** · Recording with the ultra-wide. · _Change_ — card: "Telephoto 3× not available – recording with the ultra-wide"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Pinned / card: motion              | **Motion sensors not allowed** · Recording camera only. · _Allow_ — card: "Motion sensors not allowed – recording camera only"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Pinned / card: location            | **Location not allowed** · Recording without GPS. · _Allow_ — card: "Location not allowed – recording without GPS"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Pinned / card: location off        | **Location is off** · Recording without GPS. · _Turn on_ — card: "Location is off – recording without GPS"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Pinned / card: frame rate          | **N fps not available** · This camera records at N fps. · _Change_ — card: "N fps not available – recording at N fps"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Pinned / card: storage low         | **Storage almost full** · About N min of recording left. — card: "N min of storage left"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Pinned / card: kept (web)          | **Recordings may be cleared** · The browser may delete them before they're downloaded. · _Allow_ / _Install_ — card: "The browser may clear recordings – keep them"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Pinned / card: storage full        | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Error cards                        | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved. / Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Status rows                        | Healthy · No access · In use · Unsupported · None of the frame rates · Missing · None on this device · None · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · Not recorded · No position · No fix yet · ≈ N min left · N GB free                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Capabilities                       | Manual exposure · Focus locked · Stabilisation off · Distortion correction off · Edge enhancement off · White balance locked · Frame timing · Rolling-shutter readout · Raw sensors · Sample timing · Kept until downloaded; values as in Capabilities                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Web cards                          | Browser version: recordings are lower quality than with the Android app. · _Got it_ / Recording saved – download it to keep it · _Download_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Safari                             | **Safari isn't supported yet** · This version of the app runs in Chrome, Edge and Firefox. · _Copy link_ / **This browser isn't supported yet** · This version of the app doesn't run on iPhone and iPad yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Settings, camera                   | Automatic camera · The widest back camera / Ultra-wide · Main · Telephoto · Front · Front ultra-wide · Front main · Back camera · Front camera / 108° · up to 60 fps / 27° · narrow view / None of the frame rates / Not on this device / The telephoto 3× isn't on this device. Recording with the ultra-wide. / The main camera can't record at any of the frame rates. Recording with the ultra-wide. / A narrow view gives tracking little to hold on to. / Camera · Front camera · the only one / None on this device / The cameras show here once the app may use the camera.                                                                                                                                                                              |
-| Settings                           | Lossless images · Exact pixels, about 6 times the storage / IMU · Rotation and acceleration / GPS · Position / Magnetometer · Magnetic field / Barometer · Air pressure / Automatic frame rate · The fastest the camera and exposure allow / 10 · 15 · 30 · 60 / N fps isn't available on this camera. Recording at N fps. / N fps needs an exposure time set. Recording at N fps. / N fps needs an exposure of N ms. (Recording at N fps.) / Automatic exposure · The phone adjusts it, also while recording / At start · 10 ms · 20 ms (8.3 ms · 16.7 ms on 60 Hz) / N ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead. / N ms needs N fps or less. / Automatic power grid · Matches the local lights / 50 Hz · 60 Hz |
-| Recordings                         | N recordings · N GB / Show folder / Share / Folder / Delete / Download / Not downloaded / No recordings yet. / Recording deleted · _Undo_ / On charge / On N laptops / Sending to charge · N %                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Laptops                            | Pair with charge? · _Pair_ / Waiting for charge… / Connect charge to this phone's hotspot / Paired with charge / Network access off – needed to pair with charge · _Allow_ / _Open settings_ / **Network access off** · Laptops can't fetch recordings. · _Allow_ / Laptops / Connected / Sending / Last seen 14:32 / Last seen 10 Nov / Not connected yet / Remove / No laptop yet · Point the camera at the code on the hub's page. / Notification: Sending to charge · N %                                                                                                                                                                                                                                                                                    |
+| Where                              | Text                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status drop label                  | Status: all fine / Status: recording degraded / Status: cannot record                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Camera message, denied             | **Camera access needed** · Allow camera access to record. · _Grant access_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Camera message, in use             | **Camera in use** · Another app is using the camera. · _Retry_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Pinned: camera denied              | **Camera access needed** · Needed to record. · _Grant access_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Pinned: camera in use              | **Camera in use** · Another app is using it. · _Retry_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Pinned / card: unsupported         | **Camera not supported** · It can't record at any of the frame rates. — card: "Camera not supported – can't record"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Camera message / pinned: no camera | **No camera** · This device has none the app can use.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Pinned / card: camera choice       | **Telephoto 3× not available** · Recording with the ultra-wide. · _Change_ — card: "Telephoto 3× not available – recording with the ultra-wide"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Pinned / card: motion              | **Motion sensors not allowed** · Recording camera only. · _Allow_ — card: "Motion sensors not allowed – recording camera only"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Pinned / card: location            | **Location not allowed** · Recording without GPS. · _Allow_ — card: "Location not allowed – recording without GPS"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Pinned / card: location off        | **Location is off** · Recording without GPS. · _Turn on_ — card: "Location is off – recording without GPS"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Pinned / card: frame rate          | **N fps not available** · This camera records at N fps. · _Change_ — card: "N fps not available – recording at N fps"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Pinned / card: storage low         | **Storage almost full** · About N min of recording left. — card: "N min of storage left"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Pinned / card: kept (web)          | **Recordings may be cleared** · The browser may delete them before they're downloaded. · _Allow_ / _Install_ — card: "The browser may clear recordings – keep them"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Pinned / card: storage full        | **Storage full** · Free up space to record. — card: "Storage full – free up space to record"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Error cards                        | Recording stopped: storage full. N s saved. / Recording stopped: camera lost. N s saved. / Recording stopped: app closed. N s saved. / Recording stopped: can't write to storage. N s saved. / Recording stopped: couldn't fix the exposure. Nothing saved. Try Adaptive exposure.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Status rows                        | Healthy · No access · In use · Unsupported · None of the frame rates · Missing · None on this device · None · Can't sync · Location off · Searching · Full · Off · Turned off in settings · Can't record without it · Camera only · Not recorded · No position · No fix yet · ≈ N min left · N GB free                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Capabilities                       | Manual exposure · Focus locked · Stabilisation off · Distortion correction off · Edge enhancement off · White balance locked · Frame timing · Rolling-shutter readout · Raw sensors · Sample timing · Kept until downloaded; values as in Capabilities                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Web cards                          | Browser version: recordings are lower quality than with the Android app. · _Got it_ / Recording saved – download it to keep it · _Download_                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Safari                             | **Safari isn't supported yet** · This version of the app runs in Chrome, Edge and Firefox. · _Copy link_ / **This browser isn't supported yet** · This version of the app doesn't run on iPhone and iPad yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Settings, camera                   | Camera · Auto / Ultra-wide · Main · Telephoto · Front · Front ultra-wide · Front main · Back camera · Front camera / 108° · up to 60 fps / 27° · narrow view / None of the frame rates / Not on this device / The telephoto 3× isn't on this device. Recording with the ultra-wide. / The main camera can't record at any of the frame rates. Recording with the ultra-wide. / A narrow view gives tracking little to hold on to. / Camera · Front camera · the only one / None on this device / The cameras show here once the app may use the camera.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Settings                           | Auto (read as Automatic camera, Automatic frame rate, Automatic power grid) / Frame rate · Images recorded per second. / 10 · 15 · 30 · 60 / N fps isn't available on this camera. Recording at N fps. / N fps needs an exposure time set. Recording at N fps. / N fps needs an exposure of N ms. (Recording at N fps.) / Exposure / Adaptive · Locked · 10 ms · 20 ms (8.3 ms · 16.7 ms on 60 Hz) / Adjusts exposure automatically during recording. / Selects a fixed exposure automatically at the start of a recording. / Fixed exposure time of N ms. / N ms needs manual exposure, which this camera doesn't have. Using Locked instead. / N ms needs N fps or less. / Power grid · Lights flicker with the local electricity grid. Exposure times match it to avoid brightness bands. / 50 Hz · 60 Hz / Compression / JPEG · Lossless / Much smaller files, with a slight loss of detail. / Exact pixels, in much larger files. / IMU · Rotation and acceleration / GPS · Position / Magnetometer · Magnetic field / Barometer · Air pressure |
+| Recordings                         | N recordings · N GB / Show folder / Share / Folder / Delete / Download / Not downloaded / No recordings yet. / Recording deleted · _Undo_ / On charge / On N laptops / Sending to charge · N %                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Laptops                            | Pair with charge? · _Pair_ / Waiting for charge… / Connect charge to this phone's hotspot / Paired with charge / Network access off – needed to pair with charge · _Allow_ / _Open settings_ / **Network access off** · Laptops can't fetch recordings. · _Allow_ / Laptops / Connected / Sending / Last seen 14:32 / Last seen 10 Nov / Not connected yet / Remove / No laptop yet · Point the camera at the code on the hub's page. / Notification: Sending to charge · N %                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 Sizes use decimal units (MB, GB), as phones show storage. Times are local and
 24-hour.
@@ -1012,7 +1053,8 @@ Sizes use decimal units (MB, GB), as phones show storage. Times are local and
 - A page is a modal dialog labelled by its title. Opening it moves focus to
   the title; closing it returns focus to the drop that opened it. While a page
   is open, only the page and its close button can be reached.
-- Switches are switches (role and checked state), labelled by their row.
+- Switches are switches (role and checked state), labelled by their row; an
+  Auto switch by what it decides ("Automatic frame rate").
 - The cameras are a radio group labelled "Camera", each camera a radio named
   with its detail ("Ultra-wide, 108° · up to 60 fps"), checked on the camera
   in use. While Automatic is on the group is disabled. A camera that can't
@@ -1021,9 +1063,11 @@ Sizes use decimal units (MB, GB), as phones show storage. Times are local and
   ("60 frames per second"), checked on the rate in use. While Automatic is on
   the group is disabled. An unavailable rate is disabled; the chosen one says
   "chosen, not available on this camera".
-- The exposure choices are a radio group labelled "Exposure" ("Set by the
-  phone at the start", "10 milliseconds", "8.3 milliseconds"), and the grids
-  one labelled "Power grid" ("50 hertz"), each like the frame rates.
+- The exposure choices are a radio group labelled "Exposure" ("Adaptive, set
+  by the phone throughout", "Locked, set by the phone at the start", "10
+  milliseconds", "8.3 milliseconds"), the grids one labelled "Power grid"
+  ("50 hertz") and the compression one labelled "Compression" ("JPEG",
+  "Lossless"), each like the frame rates.
 - A recording row offers Delete as an accessibility action, so it can be
   deleted without the swipe.
 - Cards are announced politely as status messages.

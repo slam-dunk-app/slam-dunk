@@ -482,8 +482,18 @@
     },
     { "name": "settings", "description": "Settings page.", "state": { "page": "settings" } },
     {
+      "name": "settings-exposure-locked",
+      "description": "Exposure Locked: the phone sets it at the start.",
+      "state": { "page": "settings", "exposure": "start" }
+    },
+    {
+      "name": "settings-exposure-adaptive",
+      "description": "Exposure Adaptive: the phone keeps adjusting it.",
+      "state": { "page": "settings", "exposure": "adaptive" }
+    },
+    {
       "name": "settings-manual",
-      "description": "Settings page with Automatic off and 15 fps chosen.",
+      "description": "Settings page with the frame rate's Auto off and 15 fps chosen.",
       "state": { "page": "settings", "frameRate": 15 }
     },
     {
@@ -493,7 +503,7 @@
     },
     {
       "name": "settings-auto-fallback",
-      "description": "Automatic on a camera that can only do 30 (and 10 by keeping every third frame): it picks 30.",
+      "description": "Auto frame rate on a camera that can only do 30 (and 10 by keeping every third frame): it picks 30.",
       "state": { "page": "settings", "frameRates": [10, 30] }
     },
     {
@@ -503,7 +513,7 @@
     },
     {
       "name": "settings-grid-set",
-      "description": "Automatic power grid off and 60 Hz set on a 50 Hz guess.",
+      "description": "Power grid Auto off and 60 Hz set on a 50 Hz guess.",
       "state": { "page": "settings", "grid": 60 }
     },
     {
@@ -513,17 +523,17 @@
     },
     {
       "name": "settings-two-periods",
-      "description": "20 ms with a manual 30 fps: 60 fps is dimmed, with a note; Automatic would pick 30 too.",
-      "state": { "page": "settings", "frameRate": 30, "exposure": { "auto": false, "choice": 2 } }
+      "description": "20 ms with a manual 30 fps: 60 fps is dimmed, with a note; Auto would pick 30 too.",
+      "state": { "page": "settings", "frameRate": 30, "exposure": 2 }
     },
     {
       "name": "settings-rate-exposure-conflict",
       "description": "A backup with 60 fps and 20 ms: the exposure is used, 60 fps is kept outlined, and it records at 30 fps.",
-      "state": { "page": "settings", "frameRate": 60, "exposure": { "auto": false, "choice": 2 } }
+      "state": { "page": "settings", "frameRate": 60, "exposure": 2 }
     },
     {
       "name": "settings-camera-manual",
-      "description": "Automatic camera off and the main camera chosen.",
+      "description": "Camera Auto off and the main camera chosen.",
       "state": {
         "page": "settings",
         "cameraChoice": {
@@ -534,7 +544,7 @@
     },
     {
       "name": "settings-camera-front",
-      "description": "The front camera chosen: Automatic frame rate picks its fastest, 30 fps.",
+      "description": "The front camera chosen: Auto frame rate picks its fastest, 30 fps.",
       "state": {
         "page": "settings",
         "cameraChoice": {
@@ -568,7 +578,7 @@
     },
     {
       "name": "settings-camera-denied",
-      "description": "No camera access: the Automatic switch stays, and a note takes the list's place.",
+      "description": "No camera access: the Auto switch stays, and a note takes the list's place.",
       "state": { "page": "settings", "camera": "denied" }
     },
     {
@@ -696,7 +706,7 @@
     },
     {
       "name": "frame-rate",
-      "description": "Automatic off, two rates picked, the camera loses 60, then Automatic on again.",
+      "description": "Frame rate Auto off, two rates picked, the camera loses 60, then Auto on again.",
       "state": { "page": "settings" },
       "actions": [
         { "at": 600, "event": "tap", "target": "toggle:autoFrameRate" },
@@ -709,7 +719,7 @@
     },
     {
       "name": "grid",
-      "description": "Automatic power grid off, 60 Hz and then 50 Hz picked (the exposure times follow), then Automatic on again.",
+      "description": "Power grid Auto off, 60 Hz and then 50 Hz picked (the exposure times follow), then Auto on again.",
       "state": { "page": "settings" },
       "actions": [
         { "at": 600, "event": "tap", "target": "toggle:autoGrid" },
@@ -732,7 +742,7 @@
     },
     {
       "name": "camera",
-      "description": "Automatic camera off, the main and then the front camera picked (the frame rate follows), then Automatic on again.",
+      "description": "Camera Auto off, the main and then the front camera picked (the frame rate follows), then Auto on again.",
       "state": { "page": "settings" },
       "actions": [
         {

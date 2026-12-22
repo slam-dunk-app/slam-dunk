@@ -141,7 +141,7 @@ describe("recording", () => {
     expect(s.card).toMatchObject({
       level: "error",
       sticky: true,
-      text: "Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure.",
+      text: "Recording stopped: couldn't fix the exposure. Nothing saved. Try Adaptive exposure.",
     });
   });
 
@@ -364,50 +364,39 @@ describe("storage full", () => {
 });
 
 describe("exposure", () => {
-  const toggleAuto = { type: "toggleSetting", setting: "autoExposure" } as const;
-  const pick = (choice: "start" | 1 | 2) => ({ type: "pickExposure", choice }) as const;
+  const pick = (choice: "adaptive" | "start" | 1 | 2) =>
+    ({ type: "pickExposure", choice }) as const;
 
   it("is one flicker period by default and takes taps on the choices", () => {
     let s = state();
-    expect(s.settings.exposure).toEqual({ auto: false, choice: 1 });
+    expect(s.settings.exposure).toBe(1);
     expect(heldExposure(s)).toBe(10);
     s = run(s, [[0, pick(2)]]);
-    expect(s.settings.exposure).toEqual({ auto: false, choice: 2 });
+    expect(s.settings.exposure).toBe(2);
     expect(heldExposure(s)).toBe(20);
     s = run(s, [[0, pick("start")]]);
-    expect(s.settings.exposure).toEqual({ auto: false, choice: "start" });
+    expect(s.settings.exposure).toBe("start");
     expect(heldExposure(s)).toBeNull();
   });
 
-  it("keeps the choice while automatic, and ignores taps meanwhile", () => {
-    let s = run(state(), [
-      [0, pick(2)],
-      [0, toggleAuto],
-      [0, pick(1)],
-    ]);
-    expect(s.settings.exposure).toEqual({ auto: true, choice: 2 });
-    s = run(s, [[0, toggleAuto]]);
-    expect(s.settings.exposure).toEqual({ auto: false, choice: 2 });
+  it("takes Adaptive like any other choice", () => {
+    const s = run(state(), [[0, pick("adaptive")]]);
+    expect(s.settings.exposure).toBe("adaptive");
+    expect(heldExposure(s)).toBeNull();
   });
 
   it("takes no times without manual exposure", () => {
-    const s = run(
-      state({ profile: "laptop", web: {}, exposure: { auto: false, choice: "start" } }),
-      [[0, pick(1)]],
-    );
-    expect(s.settings.exposure.choice).toBe("start");
+    const s = run(state({ profile: "laptop", web: {}, exposure: "start" }), [[0, pick(1)]]);
+    expect(s.settings.exposure).toBe("start");
   });
 
   it("limits the frame rates to the phone's while the phone exposes", () => {
     const pixel = { frameRates: [10, 15, 30, 60] as const, autoFrameRates: [10, 15, 30] as const };
     let s = state(pixel);
     expect(frameRate(s)).toBe(60);
-    s = run(s, [[0, toggleAuto]]);
+    s = run(s, [[0, pick("adaptive")]]);
     expect(frameRate(s)).toBe(30);
-    s = run(s, [
-      [0, toggleAuto],
-      [0, pick("start")],
-    ]);
+    s = run(s, [[0, pick("start")]]);
     expect(frameRate(s)).toBe(30);
     s = run(s, [[0, pick(1)]]);
     expect(frameRate(s)).toBe(60);
@@ -440,8 +429,8 @@ describe("power grid", () => {
   });
 
   it("changes the exposure time, not the choice", () => {
-    const s = run(state({ grid: 50, exposure: { auto: false, choice: 2 } }), [[0, pick(60)]]);
-    expect(s.settings.exposure.choice).toBe(2);
+    const s = run(state({ grid: 50, exposure: 2 }), [[0, pick(60)]]);
+    expect(s.settings.exposure).toBe(2);
     expect(heldExposure(s)).toBeCloseTo(1000 / 60, 12);
   });
 });
@@ -452,31 +441,29 @@ describe("frame rate and exposure time", () => {
 
   it("automatic picks the fastest rate the time fits", () => {
     expect(frameRate(state())).toBe(60);
-    expect(frameRate(state({ exposure: { auto: false, choice: 2 } }))).toBe(30);
-    expect(frameRate(state({ mainsHz: 60, exposure: { auto: false, choice: 2 } }))).toBe(30);
+    expect(frameRate(state({ exposure: 2 }))).toBe(30);
+    expect(frameRate(state({ mainsHz: 60, exposure: 2 }))).toBe(30);
     // With automatic, any time can be picked; the rate follows.
     const s = run(state(), [[0, pickTime(2)]]);
-    expect(s.settings.exposure.choice).toBe(2);
+    expect(s.settings.exposure).toBe(2);
     expect(frameRate(s)).toBe(30);
   });
 
   it("at a manual 60 fps, two periods can't be picked", () => {
     const s = run(state({ frameRate: 60 }), [[0, pickTime(2)]]);
-    expect(s.settings.exposure.choice).toBe(1);
+    expect(s.settings.exposure).toBe(1);
     expect(exposureFits(s, 2)).toBe(false);
     expect(exposureFits(s, 1)).toBe(true);
   });
 
   it("at two periods, a manual 60 fps can't be picked", () => {
-    const s = run(state({ frameRate: 30, exposure: { auto: false, choice: 2 } }), [
-      [0, pickRate(60)],
-    ]);
+    const s = run(state({ frameRate: 30, exposure: 2 }), [[0, pickRate(60)]]);
     expect(s.settings.frameRate).toBe(30);
     expect(possibleRates(s)).toEqual([10, 15, 30]);
   });
 
   it("puts the time first where both are set and conflict, keeping the rate chosen", () => {
-    const s = state({ frameRate: 60, exposure: { auto: false, choice: 2 } });
+    const s = state({ frameRate: 60, exposure: 2 });
     expect(s.settings.frameRate).toBe(60);
     expect(frameRate(s)).toBe(30);
     expect(heldExposure(s)).toBe(20);
@@ -484,7 +471,7 @@ describe("frame rate and exposure time", () => {
   });
 
   it("puts no limit on the rate while the phone exposes", () => {
-    const s = state({ frameRate: 60, exposure: { auto: true, choice: 2 } });
+    const s = state({ frameRate: 60, exposure: "adaptive" });
     expect(frameRate(s)).toBe(60);
   });
 });

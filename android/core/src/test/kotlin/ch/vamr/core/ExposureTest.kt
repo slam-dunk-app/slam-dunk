@@ -34,10 +34,10 @@ class ExposureTest {
 
     @Test
     fun `the app holds a time only with a time chosen and manual exposure`() {
-        assertEquals(20.0, heldExposureMs(ExposureSetting(false, two), manual = true, mainsHz = 50))
-        assertNull(heldExposureMs(ExposureSetting(true, two), manual = true, mainsHz = 50))
-        assertNull(heldExposureMs(ExposureSetting(false, ExposureChoice.AtStart), manual = true, mainsHz = 50))
-        assertNull(heldExposureMs(ExposureSetting(false, two), manual = false, mainsHz = 50))
+        assertEquals(20.0, heldExposureMs(two, manual = true, mainsHz = 50))
+        assertNull(heldExposureMs(ExposureChoice.Adaptive, manual = true, mainsHz = 50))
+        assertNull(heldExposureMs(ExposureChoice.AtStart, manual = true, mainsHz = 50))
+        assertNull(heldExposureMs(two, manual = false, mainsHz = 50))
     }
 
     @Test
@@ -54,24 +54,25 @@ class ExposureTest {
 
     @Test
     fun `without manual exposure, fixes it at the start, keeping the time chosen`() {
-        val setting = ExposureSetting(auto = false, choice = one)
+        val setting = one
         assertEquals(ExposureChoice.AtStart, choiceInUse(setting, manual = false))
         assertEquals(one, unavailableExposure(setting, manual = false))
         assertEquals(one, choiceInUse(setting, manual = true))
         assertNull(unavailableExposure(setting, manual = true))
-        assertNull(unavailableExposure(ExposureSetting(false, ExposureChoice.AtStart), manual = false))
+        assertNull(unavailableExposure(ExposureChoice.AtStart, manual = false))
     }
 
     @Test
-    fun `the phone exposes for Automatic exposure and At start, the app for a time`() {
-        assertTrue(phoneExposes(ExposureSetting(true, one), manual = true))
-        assertTrue(phoneExposes(ExposureSetting(false, ExposureChoice.AtStart), manual = true))
-        assertFalse(phoneExposes(ExposureSetting(false, one), manual = true))
-        assertTrue(phoneExposes(ExposureSetting(false, one), manual = false))
+    fun `the phone exposes for Adaptive and Locked, the app for a time`() {
+        assertTrue(phoneExposes(ExposureChoice.Adaptive, manual = true))
+        assertTrue(phoneExposes(ExposureChoice.AtStart, manual = true))
+        assertFalse(phoneExposes(one, manual = true))
+        assertTrue(phoneExposes(one, manual = false))
     }
 
     @Test
     fun `parses tap targets`() {
+        assertEquals(ExposureChoice.Adaptive, ExposureChoice.parse("adaptive"))
         assertEquals(ExposureChoice.AtStart, ExposureChoice.parse("start"))
         assertEquals(one, ExposureChoice.parse("1"))
         assertEquals(two, ExposureChoice.parse("2"))
@@ -85,5 +86,20 @@ class ExposureTest {
             listOf("start", "5", "10", "20", "1", "2").map { ExposureChoice.migrate(it) },
         )
         assertNull(ExposureChoice.migrate("15"))
+    }
+
+    @Test
+    fun `settings stored with the Automatic exposure switch migrate - on becomes Adaptive`() {
+        // Before the switch was folded into the choice: the switch on keeps no time.
+        assertEquals(ExposureChoice.Adaptive, ExposureChoice.load("2", legacyAuto = true))
+        assertEquals(two, ExposureChoice.load("2", legacyAuto = false))
+        assertEquals(ExposureChoice.AtStart, ExposureChoice.load("start", legacyAuto = false))
+        assertEquals(one, ExposureChoice.load("10", legacyAuto = false))
+        assertEquals(ExposureChoice.Adaptive, ExposureChoice.load(null, legacyAuto = true))
+        // Since: the choice alone.
+        assertEquals(ExposureChoice.Adaptive, ExposureChoice.load("adaptive", legacyAuto = null))
+        assertEquals(two, ExposureChoice.load("2", legacyAuto = null))
+        assertEquals(one, ExposureChoice.load(null, legacyAuto = null))
+        assertEquals(one, ExposureChoice.load("15", legacyAuto = null))
     }
 }

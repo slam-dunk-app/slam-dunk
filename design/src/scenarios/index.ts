@@ -7,6 +7,7 @@
 
 import {
   DEFAULT_EXPOSURE,
+  EXPOSURE_CHOICES,
   heldExposureMs,
   phoneExposes,
   ratesFitting,
@@ -136,6 +137,7 @@ export type TapTarget =
   | `camera:${string}`
   | `fps:${FrameRate}`
   | `exposure:${ExposureChoice}`
+  | `compression:${"jpeg" | "lossless"}`
   | `grid:${MainsHz}`
   | `select:${number}`
   | "pair"
@@ -404,8 +406,8 @@ export function validateScenarios(s: Scenarios): Scenarios {
         fail(path, `no power grid ${JSON.stringify(g)}`);
       }
     }
-    const c: unknown = spec.exposure?.choice;
-    if (c !== undefined && c !== "start" && c !== 1 && c !== 2) {
+    const c: unknown = spec.exposure;
+    if (c !== undefined && !EXPOSURE_CHOICES.some((e) => e === c)) {
       fail(path, `no exposure choice ${JSON.stringify(c)}`);
     }
   };
@@ -438,4 +440,4 @@ export function validateScenarios(s: Scenarios): Scenarios {
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|autoExposure|autoGrid|losslessImages|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|15|30|60)|exposure:(start|1|2)|grid:(50|60)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|autoGrid|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|15|30|60)|exposure:(adaptive|start|1|2)|compression:(jpeg|lossless)|grid:(50|60)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;
