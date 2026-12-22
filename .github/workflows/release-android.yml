@@ -45,21 +45,21 @@ jobs:
 
       - name: Write the keystore
         env:
-          VAMR_KEYSTORE_BASE64: ${{ secrets.VAMR_KEYSTORE_BASE64 }}
-          VAMR_KEYSTORE_PASSWORD: ${{ secrets.VAMR_KEYSTORE_PASSWORD }}
+          SLAM_DUNK_KEYSTORE_BASE64: ${{ secrets.VAMR_KEYSTORE_BASE64 }}
+          SLAM_DUNK_KEYSTORE_PASSWORD: ${{ secrets.VAMR_KEYSTORE_PASSWORD }}
         run: |
-          if [ -z "$VAMR_KEYSTORE_BASE64" ] || [ -z "$VAMR_KEYSTORE_PASSWORD" ]; then
+          if [ -z "$SLAM_DUNK_KEYSTORE_BASE64" ] || [ -z "$SLAM_DUNK_KEYSTORE_PASSWORD" ]; then
             echo "::error::The signing secrets aren't set (see android/README.md, \"Releases\")"
             exit 1
           fi
-          echo "$VAMR_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.p12"
+          echo "$SLAM_DUNK_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.p12"
 
       - name: Build
         working-directory: android
         env:
-          VAMR_KEYSTORE_FILE: ${{ runner.temp }}/release.p12
-          VAMR_KEYSTORE_PASSWORD: ${{ secrets.VAMR_KEYSTORE_PASSWORD }}
-        run: ./gradlew :app:assembleRelease -Pvamr.versionName=${{ steps.version.outputs.name }}
+          SLAM_DUNK_KEYSTORE_FILE: ${{ runner.temp }}/release.p12
+          SLAM_DUNK_KEYSTORE_PASSWORD: ${{ secrets.VAMR_KEYSTORE_PASSWORD }}
+        run: ./gradlew :app:assembleRelease -Pslamdunk.versionName=${{ steps.version.outputs.name }}
 
       # Signed with the project's key, so it installs as an update of earlier releases.
       - name: Check the signature

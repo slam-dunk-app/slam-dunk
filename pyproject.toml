@@ -1,10 +1,10 @@
 # uv workspace for the Python packages in this repo.
 #
 # Members:
-#   vamr_dataset/   the dataset format: writer and checker
+#   slam_dunk_dataset/   the dataset format: writer and checker
 
 [tool.uv.workspace]
-members = ["vamr_dataset"]
+members = ["slam_dunk_dataset"]
 
 [dependency-groups]
 dev = ["pytest>=8"]

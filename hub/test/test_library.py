@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from vamr_hub.library import Library
+from slam_dunk_hub.library import Library
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = (REPO_ROOT / "docs" / "examples" / "recording-android.yaml").read_text(encoding="utf-8")

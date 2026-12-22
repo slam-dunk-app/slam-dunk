@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Summarize and compare recorded VAMR backend runs.
+"""Summarize and compare recorded SLAM Dunk backend runs.
 
 Pure math/TUM helpers can be imported and tested without ROS 2. Reading MCAP
 bags lazily imports ``rosbag2_py`` and ``rclpy.serialization`` (available inside
-the VAMR backend Docker image).
+the SLAM Dunk backend Docker image).
 """
 
 from __future__ import annotations
@@ -336,7 +336,11 @@ def _read_run_bag(bag_dir: Path) -> dict[str, Any]:
         StorageOptions(uri=str(bag_dir), storage_id="mcap"),
         ConverterOptions(input_serialization_format="cdr", output_serialization_format="cdr"),
     )
-    topic_types = {m.name: m.type for m in reader.get_all_topics_and_types()}
+    # Runs from before the project was called SLAM Dunk name our messages vamr_msgs.
+    topic_types = {
+        m.name: m.type.replace("vamr_msgs/", "slam_dunk_msgs/", 1)
+        for m in reader.get_all_topics_and_types()
+    }
     msg_classes: dict[str, Any] = {}
     for topic in ("/slam/pose", "/slam/features", "/slam/landmarks"):
         if topic in topic_types:
@@ -575,7 +579,7 @@ def compare_directory(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Summarize and compare VAMR backend runs.")
+    parser = argparse.ArgumentParser(description="Summarize and compare SLAM Dunk backend runs.")
     parser.add_argument("compare_dir", type=Path, help="Directory with one subdir per backend run")
     parser.add_argument("--dataset", type=Path, default=None, help="Optional source dataset dir")
     parser.add_argument(

@@ -1,4 +1,4 @@
-// The hub's API (hub/vamr_hub/server.py). Paths are relative, so the app
+// The hub's API (hub/slam_dunk_hub/server.py). Paths are relative, so the app
 // works wherever the hub serves it.
 
 export interface RunInfo {
@@ -41,7 +41,7 @@ export interface PhoneInfo {
   last_seen: number | null;
 }
 
-/** What the hub knows about phones: see Phones in hub/vamr_hub/phones.py. */
+/** What the hub knows about phones: see Phones in hub/slam_dunk_hub/phones.py. */
 export interface PhonesInfo {
   hub: { id: string; name: string };
   /** The pairing code the QR code shows. */

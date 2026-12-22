@@ -38,15 +38,15 @@ jobs:
         id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
-          # The app's build reads design/; its tests run the Python dataset checker. vamr_msgs/
+          # The app's build reads design/; its tests run the Python dataset checker. slam_dunk_msgs/
           # holds the ROS message definitions the dataset code copies. Changes to the workflows
           # run everything.
           filters: |
             android:
               - android/**
               - design/**
-              - vamr_dataset/**
-              - vamr_msgs/**
+              - slam_dunk_dataset/**
+              - slam_dunk_msgs/**
               - pyproject.toml
               - uv.lock
               - .github/**
@@ -54,8 +54,8 @@ jobs:
               - design/**
               - .github/**
             python:
-              - vamr_dataset/**
-              - vamr_msgs/**
+              - slam_dunk_dataset/**
+              - slam_dunk_msgs/**
               - pyproject.toml
               - uv.lock
               - .github/**
@@ -64,8 +64,8 @@ jobs:
               - ros2_ws/**
               - hub/**
               - scripts/**
-              - vamr_msgs/**
-              - vamr_dataset/src/vamr_dataset/recording.schema.json
+              - slam_dunk_msgs/**
+              - slam_dunk_dataset/src/slam_dunk_dataset/recording.schema.json
               - .dockerignore
               - .github/**
 
@@ -138,7 +138,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-      - run: uv run --locked pytest vamr_dataset/tests
+      - run: uv run --locked pytest slam_dunk_dataset/tests
 
   backend:
     needs: changes
@@ -183,11 +183,11 @@ jobs:
           file: docker/Dockerfile
           platforms: linux/amd64
           load: true
-          tags: vamr-ros2-backend:ci
+          tags: slam-dunk-backend:ci
           cache-from: ${{ steps.cache.outputs.cache_from }}
       - name: Run backend and hub unit tests
         env:
-          VAMR_IMAGE: vamr-ros2-backend:ci
+          SLAM_DUNK_IMAGE: slam-dunk-backend:ci
         run: ./scripts/run_tests.sh
 
   ci:

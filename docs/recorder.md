@@ -241,7 +241,7 @@ Debug builds take intent extras that make any phone behave like one lacking
 something:
 
 ```sh
-adb shell am start -n ch.vamr.slamdunk/.MainActivity \
+adb shell am start -n io.github.slam_dunk_app.slamdunk/.MainActivity \
   --ez manual_exposure false --ez boot_clock false
 ```
 

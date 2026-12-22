@@ -29,7 +29,7 @@ Measured on a Pixel 9a (Android 17) and a ThinkPad T470: 63-70 MB/s, so a
 The hub's page shows a QR code. It holds a link:
 
 ```
-https://slam-dunk-app.github.io/pair#v=1&hub=<hub id>&name=<laptop name>&key=<pairing key>
+https://slam-dunk-app.github.io/pair#v=2&hub=<hub id>&name=<laptop name>&key=<pairing key>
 ```
 
 Scanned with the phone's camera app, the link opens SLAM Dunk where it's
@@ -37,9 +37,9 @@ installed: the site vouches for the app (Android App Links,
 `/.well-known/assetlinks.json` with the app's package and signing
 certificates). Where it isn't, the browser opens the page, which offers the
 download and, in case the link didn't reach an installed app, "Open in SLAM
-Dunk" (`vamr://pair?<the same fields>`). The fields are after the `#`, which a
+Dunk" (`slamdunk://pair?<the same fields>`). The fields are after the `#`, which a
 browser never sends, so the key doesn't leave the phone. The app's own scanner
-reads the same code, and also takes `vamr://pair?…`.
+reads the same code, and also takes `slamdunk://pair?…`.
 
 - `hub`: the hub's id, 16 hex digits, fixed for a library.
 - `name`: the laptop's name, to show on the phone.
@@ -85,10 +85,10 @@ goes over the network:
 
 | Header | |
 |---|---|
-| `X-VAMR-Hub` | the hub's id |
-| `X-VAMR-Time` | Unix time in seconds |
-| `X-VAMR-Nonce` | 32 random hex digits |
-| `X-VAMR-Auth` | `hex(HMAC-SHA256(key, method + "\n" + target + "\n" + hub + "\n" + time + "\n" + nonce + "\n" + hex(SHA-256(body))))` |
+| `X-SlamDunk-Hub` | the hub's id |
+| `X-SlamDunk-Time` | Unix time in seconds |
+| `X-SlamDunk-Nonce` | 32 random hex digits |
+| `X-SlamDunk-Auth` | `hex(HMAC-SHA256(key, method + "\n" + target + "\n" + hub + "\n" + time + "\n" + nonce + "\n" + hex(SHA-256(body))))` |
 
 `target` is the request target exactly as sent (path and query, percent-encoded).
 `body` is the request body, empty if there is none.
@@ -97,7 +97,7 @@ unknown (or **410**, signed, when the phone removed it, see Pairing), the signat
 was seen before (keep nonces for 10 minutes).
 
 Every answer to a signed request carries
-`X-VAMR-Proof: hex(HMAC-SHA256(key, "phone\n" + nonce + "\n" + status + "\n" + digest))`,
+`X-SlamDunk-Proof: hex(HMAC-SHA256(key, "phone\n" + nonce + "\n" + status + "\n" + digest))`,
 where `status` is the HTTP status code and `digest` is `hex(SHA-256(body))`
 of the answer, or `file` for the files themselves. So the hub knows the answer
 comes from the paired phone and wasn't changed on the way. A file is covered
@@ -110,7 +110,7 @@ Errors are JSON `{"error": "<a sentence for the user>"}`.
 
 | Request | Answer |
 |---|---|
-| `GET /v1/hello` (not signed) | `{"app": "SLAM Dunk", "protocol": 1, "phone": {"id": "<stable, random>", "name": "Pixel 9a"}}` |
+| `GET /v1/hello` (not signed) | `{"app": "SLAM Dunk", "protocol": 2, "phone": {"id": "<stable, random>", "name": "Pixel 9a"}}` |
 | `POST /v1/connect` `{"hub_name": ...}` | `{"phone": {...}}`. The phone notes the laptop as connected and updates its name. The hub sends it every 2 s while connected. |
 | `DELETE /v1/pairing` | The phone forgets this laptop. |
 | `GET /v1/wait?s=<seconds>` | Answers `{"changed": true}` as soon as something changes on the phone (a recording starts or stops, a laptop is removed), or `{"changed": false}` after at most `s` seconds (up to 5). The hub waits here between rounds, so it hears of changes at once. |
@@ -122,8 +122,10 @@ Errors are JSON `{"error": "<a sentence for the user>"}`.
 
 ## What the hub does
 
-Every 2 s, for each gateway: `GET /v1/hello`. If the recording app answers,
-the hub signs `POST /v1/connect` with the phone's key, or with the key on show
+Every 2 s, for each gateway: `GET /v1/hello`. If the recording app answers
+with another `protocol`, the hub shows that the app and the hub need updating
+to the same version (protocol 1 named the headers `X-VAMR-*`). Otherwise the
+hub signs `POST /v1/connect` with the phone's key, or with the key on show
 if that fails (a new phone, or one that scanned again). Then it lists the
 recordings and fetches those it hasn't fetched yet, one at a time:
 

@@ -1,6 +1,6 @@
 # A recording from an Android phone that provides most optional values,
 # with a camera calibration and IMU noise from earlier calibrations.
-format: vamr-dataset
+format: slam-dunk-dataset
 format_version: 5
 
 device:

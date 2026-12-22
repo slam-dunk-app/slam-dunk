@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from vamr_hub.phones import PROTOCOL, decode_key, proof, sign
+from slam_dunk_hub.phones import PROTOCOL, decode_key, proof, sign
 
 
 class FakePhone:
@@ -102,7 +102,7 @@ class FakePhone:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 if key is not None:
-                    self.send_header("X-VAMR-Proof", proof(key, self.headers["X-VAMR-Nonce"], status, body))
+                    self.send_header("X-SlamDunk-Proof", proof(key, self.headers["X-SlamDunk-Nonce"], status, body))
                 if phone.tamper:
                     body = phone.tamper(body)
                 self.send_header("Content-Length", str(len(body)))
@@ -111,9 +111,9 @@ class FakePhone:
 
             def _auth(self, method: str) -> tuple[str, bytes] | None:
                 h = self.headers
-                hub = h.get("X-VAMR-Hub") or ""
+                hub = h.get("X-SlamDunk-Hub") or ""
                 entry = phone.hubs.get(hub)
-                ts, nonce, mac = h.get("X-VAMR-Time") or "0", h.get("X-VAMR-Nonce") or "", h.get("X-VAMR-Auth") or ""
+                ts, nonce, mac = h.get("X-SlamDunk-Time") or "0", h.get("X-SlamDunk-Nonce") or "", h.get("X-SlamDunk-Auth") or ""
                 removed = phone.removed.get(hub)
                 if entry is None and removed is None:
                     self._json({"error": "This laptop isn't paired with the phone."}, 401)
@@ -204,7 +204,7 @@ class FakePhone:
                 self.send_header("Content-Length", str(size - start))
                 if start:
                     self.send_header("Content-Range", f"bytes {start}-{size - 1}/{size}")
-                self.send_header("X-VAMR-Proof", proof(key, self.headers["X-VAMR-Nonce"], 206 if start else 200, None))
+                self.send_header("X-SlamDunk-Proof", proof(key, self.headers["X-SlamDunk-Nonce"], 206 if start else 200, None))
                 self.end_headers()
                 left = size - start if phone.cut_after is None else min(phone.cut_after, size - start)
                 with open(f, "rb") as fh:

@@ -55,10 +55,9 @@ switching between a release and a local build means uninstalling first. The
 recordings stay in `Documents/SLAM Dunk/`, but the reinstalled app no
 longer lists them (see [Known limits](#known-limits)).
 
-Releases up to v0.2.0 were called VAMR Recorder (`ch.vamr.recorder`, recordings
-in `Documents/VAMR Recorder/`). SLAM Dunk is a different app id, so Android
-installs it next to the old app instead of updating it; uninstall VAMR Recorder
-once you no longer need its recordings.
+Releases up to v0.4.0 used other app ids (`ch.vamr.recorder`, then
+`ch.vamr.slamdunk`), so Android installs SLAM Dunk next to them instead of
+updating them. Uninstall the old app once you no longer need its recordings.
 
 The workflow reads the key from two repository secrets:
 
@@ -67,9 +66,9 @@ The workflow reads the key from two repository secrets:
 | `VAMR_KEYSTORE_BASE64` | the PKCS12 keystore, base64-encoded (`base64 -w0 release.p12`) |
 | `VAMR_KEYSTORE_PASSWORD` | its password, also the password of its key `vamr-recorder` |
 
-To build a signed release locally, set `VAMR_KEYSTORE_FILE` and
-`VAMR_KEYSTORE_PASSWORD` and run `./gradlew assembleRelease
--Pvamr.versionName=1.2.3`. Without them the release build is unsigned. If the
+To build a signed release locally, set `SLAM_DUNK_KEYSTORE_FILE` and
+`SLAM_DUNK_KEYSTORE_PASSWORD` and run `./gradlew assembleRelease
+-Pslamdunk.versionName=1.2.3`. Without them the release build is unsigned. If the
 key is lost, a new one works, but every phone has to uninstall once.
 
 ## Modules
@@ -78,7 +77,7 @@ key is lost, a new one works, but every phone has to uninstall once.
 |---|---|---|
 | [`core`](core) | The state machine, content (all text), layout, springs, stage, scenarios. Pure Kotlin, no Android. | `src/core`, `src/scenarios` |
 | [`dataset`](dataset) | Writes datasets without ROS: MCAP (zstd chunks, summary), CDR messages, images lossless or as JPEG (the encoder comes from the app), rosbag2's `metadata.yaml`, `recording.yaml`; sorts samples into time order; repairs unfinished files; zips for sharing. Pure Kotlin. | — |
-| [`app`](app) | Camera, IMU, GPS, magnetometer and barometer ([`capture`](app/src/main/kotlin/ch/vamr/slamdunk/capture)), the recorder and storage ([`recording`](app/src/main/kotlin/ch/vamr/slamdunk/recording)), pairing with laptops and serving them recordings ([`transfer`](app/src/main/kotlin/ch/vamr/slamdunk/transfer)), the glass renderer and the Compose UI ([`ui`](app/src/main/kotlin/ch/vamr/slamdunk/ui)), and the [`Controller`](app/src/main/kotlin/ch/vamr/slamdunk/Controller.kt) that connects them. | `src/render` |
+| [`app`](app) | Camera, IMU, GPS, magnetometer and barometer ([`capture`](app/src/main/kotlin/io/github/slam_dunk_app/slamdunk/capture)), the recorder and storage ([`recording`](app/src/main/kotlin/io/github/slam_dunk_app/slamdunk/recording)), pairing with laptops and serving them recordings ([`transfer`](app/src/main/kotlin/io/github/slam_dunk_app/slamdunk/transfer)), the glass renderer and the Compose UI ([`ui`](app/src/main/kotlin/io/github/slam_dunk_app/slamdunk/ui)), and the [`Controller`](app/src/main/kotlin/io/github/slam_dunk_app/slamdunk/Controller.kt) that connects them. | `src/render` |
 | [`build-logic`](build-logic) | The Gradle plugin that reads `design/`. | `src/tokens/dtcg.ts` |
 
 The glass is drawn with OpenGL ES 3 by the design's own WebGL 2 shaders; the
@@ -110,7 +109,7 @@ Debug builds play the design's scenarios over the design's photo instead of
 recording:
 
 ```sh
-adb shell am start -n ch.vamr.slamdunk/.MainActivity --es scenario status
+adb shell am start -n io.github.slam_dunk_app.slamdunk/.MainActivity --es scenario status
 adb exec-out screencap -p > status.png
 ```
 

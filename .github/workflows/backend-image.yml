@@ -12,8 +12,8 @@ on:
       - docker/**
       - ros2_ws/**
       - hub/**
-      - vamr_msgs/**
-      - vamr_dataset/src/vamr_dataset/recording.schema.json
+      - slam_dunk_msgs/**
+      - slam_dunk_dataset/src/slam_dunk_dataset/recording.schema.json
       - .dockerignore
       - .github/workflows/backend-image.yml
   pull_request:
@@ -23,8 +23,8 @@ on:
       - docker/**
       - ros2_ws/**
       - hub/**
-      - vamr_msgs/**
-      - vamr_dataset/src/vamr_dataset/recording.schema.json
+      - slam_dunk_msgs/**
+      - slam_dunk_dataset/src/slam_dunk_dataset/recording.schema.json
       - .dockerignore
       - .github/workflows/backend-image.yml
   workflow_dispatch:
@@ -163,7 +163,7 @@ jobs:
               echo ""
               echo "Test on any machine:"
               echo "\`\`\`sh"
-              echo "VAMR_IMAGE=${tag_names[0]} ./scripts/hub.sh"
+              echo "SLAM_DUNK_IMAGE=${tag_names[0]} ./scripts/hub.sh"
               echo "\`\`\`"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

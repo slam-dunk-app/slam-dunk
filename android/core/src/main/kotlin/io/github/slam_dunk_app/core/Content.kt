@@ -1,0 +1,594 @@
+package io.github.slam_dunk_app.core
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import kotlin.math.floor
+
+/**
+ * What the pages and messages say, derived from the state: the port of design/src/core/content.ts.
+ * All user-facing text lives here and matches design/behaviour.md, "Text".
+ */
+enum class IconName { ALERT, BAROMETER, CAMERA, CAMERA_OFF, CHECK, CLOSE, DELETE, DOWNLOAD, FOLDER, GLOBE, GPS, HELP, IMU, MAGNETOMETER, RECORDINGS, SETTINGS, SHARE, STATUS, STORAGE }
+
+/** Sensor id, or null for storage. */
+data class Issue(
+    val id: Sensor?,
+    val level: Level,
+    val title: String,
+    val detail: String,
+    /** The one fix, if there is one. */
+    val action: String?,
+    /** Text of the card that announces it on the main screen. Null if it never gets a card. */
+    val card: String?,
+    /** The fix opens this page instead of asking the system for something. */
+    val opens: PageId? = null,
+)
+
+enum class RowState { HEALTHY, WARNING, ERROR, OFF, INFO }
+
+data class Row(
+    val id: Sensor?,
+    val icon: IconName,
+    val name: String,
+    val state: RowState,
+    val word: String,
+    val detail: String,
+)
+
+/** [action] is the one fix; null where there is none (no camera at all). */
+data class FeedMessage(val title: String, val body: String, val action: String?)
+
+enum class Overall { OK, WARNING, ERROR }
+
+fun issues(s: AppState): List<Issue> {
+    val list = ArrayList<Issue>()
+    val p = s.permissions
+    val on = s.settings
+    val m = s.measurements
+    val used = s.camera()
+    when (p.camera) {
+        CameraAccess.DENIED -> list += Issue(Sensor.CAMERA, Level.ERROR, "Camera access needed", "Needed to record.", "Grant access", null)
+        CameraAccess.BUSY -> list += Issue(Sensor.CAMERA, Level.ERROR, "Camera in use", "Another app is using it.", "Retry", null)
+        CameraAccess.GRANTED -> if (used == null) {
+            list += Issue(Sensor.CAMERA, Level.ERROR, "No camera", "This device has none the app can use.", null, null)
+        } else if (!usable(used)) {
+            list += Issue(
+                Sensor.CAMERA, Level.ERROR, "Camera not supported", "It can't record at any of the frame rates.",
+                null, "Camera not supported – can't record",
+            )
+        }
+    }
+    val missing = unavailableCamera(on.camera, m.cameras)
+    if (missing != null && used != null && usable(used)) {
+        val instead = phrase(cameraName(s).orEmpty())
+        list += Issue(
+            Sensor.CAMERA, Level.WARNING, "${missing.name} not available", "Recording with $instead.",
+            "Change", "${missing.name} not available – recording with $instead", opens = PageId.SETTINGS,
+        )
+    }
+    val chosen = unavailableChoice(on.frameRate, s.possibleRates())
+    val rate = s.frameRate()
+    if (chosen != null && rate != null) {
+        list += Issue(
+            Sensor.CAMERA, Level.WARNING, "$chosen fps not available", "This camera records at $rate fps.",
+            "Change", "$chosen fps not available – recording at $rate fps", opens = PageId.SETTINGS,
+        )
+    }
+    // Missing motion sensors and an IMU clock that can't be matched are limitations, not problems:
+    // nothing the user can do (behaviour.md, "Problems"). The IMU row says "Camera only".
+    if (on.imu && m.imu.available && p.motion == Access.DENIED) {
+        list += Issue(
+            Sensor.IMU, Level.WARNING, "Motion sensors not allowed", "Recording camera only.", "Allow",
+            "Motion sensors not allowed – recording camera only",
+        )
+    }
+    if (on.gps && p.location == LocationAccess.OFF) {
+        list += Issue(Sensor.GPS, Level.WARNING, "Location is off", "Recording without GPS.", "Turn on", "Location is off – recording without GPS")
+    } else if (on.gps && p.location == LocationAccess.DENIED) {
+        list += Issue(Sensor.GPS, Level.WARNING, "Location not allowed", "Recording without GPS.", "Allow", "Location not allowed – recording without GPS")
+    }
+    if (storageFull(m)) {
+        list += Issue(null, Level.ERROR, "Storage full", "Free up space to record.", null, "Storage full – free up space to record")
+    } else if (m.freeBytes / m.dataRate < LOW_STORAGE_SECONDS) {
+        val left = formatMinutes(m.freeBytes / m.dataRate)
+        list += Issue(null, Level.WARNING, "Storage almost full", "About $left of recording left.", null, "$left of storage left")
+    }
+    return list
+}
+
+/** Storage is full when not even a second of recording fits. */
+fun storageFull(m: Measurements): Boolean = m.freeBytes < m.dataRate
+
+/** Below this much recording time left, storage becomes a warning. */
+const val LOW_STORAGE_SECONDS = 120
+
+/** The status drop's state: fine, will record worse, or can't record. */
+fun overall(s: AppState): Overall {
+    val list = issues(s)
+    return when {
+        list.any { it.level == Level.ERROR } -> Overall.ERROR
+        list.isNotEmpty() -> Overall.WARNING
+        else -> Overall.OK
+    }
+}
+
+fun rows(s: AppState): List<Row> {
+    val p = s.permissions
+    val on = s.settings
+    val m = s.measurements
+    val used = s.camera()
+    val camera = if (p.camera == CameraAccess.GRANTED && used == null) {
+        Row(Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.ERROR, "Missing", "None on this device")
+    } else if (p.camera == CameraAccess.GRANTED && used != null && !usable(used)) {
+        Row(Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.ERROR, "Unsupported", "None of the frame rates")
+    } else if (p.camera == CameraAccess.GRANTED) {
+        // What the camera can't do shows in its capability lines, not here.
+        Row(Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.HEALTHY, "Healthy", "${cameraName(s).orEmpty()} · ${m.camera.height}p · ${m.camera.fps} fps")
+    } else {
+        Row(
+            Sensor.CAMERA, IconName.CAMERA, "Camera", RowState.ERROR,
+            if (p.camera == CameraAccess.BUSY) "In use" else "No access", "Can't record without it",
+        )
+    }
+    val imu = when {
+        !on.imu -> off(Sensor.IMU, IconName.IMU, "IMU")
+        !m.imu.available -> Row(Sensor.IMU, IconName.IMU, "IMU", RowState.INFO, "None", "Camera only")
+        p.motion == Access.DENIED -> Row(Sensor.IMU, IconName.IMU, "IMU", RowState.WARNING, "No access", "Camera only")
+        m.imu.onCameraClock -> Row(Sensor.IMU, IconName.IMU, "IMU", RowState.HEALTHY, "Healthy", "${m.imu.rateHz} Hz · synced with camera")
+        else -> Row(Sensor.IMU, IconName.IMU, "IMU", RowState.INFO, "Can't sync", "Camera only")
+    }
+    val gps = when {
+        !on.gps -> off(Sensor.GPS, IconName.GPS, "GPS")
+        p.location == LocationAccess.OFF -> Row(Sensor.GPS, IconName.GPS, "GPS", RowState.WARNING, "Location off", "No position")
+        p.location == LocationAccess.DENIED -> Row(Sensor.GPS, IconName.GPS, "GPS", RowState.WARNING, "No access", "No position")
+        m.gps.accuracyM == null -> Row(Sensor.GPS, IconName.GPS, "GPS", RowState.INFO, "Searching", "No fix yet")
+        else -> Row(Sensor.GPS, IconName.GPS, "GPS", RowState.HEALTHY, "Healthy", "±${jsRound(m.gps.accuracyM)} m · ${every(m.gps.intervalS)}")
+    }
+    val secondsLeft = m.freeBytes / m.dataRate
+    val storage = Row(
+        null, IconName.STORAGE, "Storage",
+        when {
+            storageFull(m) -> RowState.ERROR
+            secondsLeft < LOW_STORAGE_SECONDS -> RowState.WARNING
+            else -> RowState.INFO
+        },
+        if (storageFull(m)) "Full" else "≈ ${formatMinutes(secondsLeft)} left",
+        "${formatSize(m.freeBytes)} free",
+    )
+    // Only where the device has them, like their switches. Like the IMU, only on the camera's clock.
+    fun extra(id: Sensor, icon: IconName, name: String, stream: Measurements.Stream?, on: Boolean): Row? = when {
+        stream == null -> null
+        !on -> off(id, icon, name)
+        m.imu.onCameraClock -> Row(id, icon, name, RowState.HEALTHY, "Healthy", "${stream.rateHz} Hz · synced with camera")
+        else -> Row(id, icon, name, RowState.INFO, "Can't sync", "Not recorded")
+    }
+    return listOfNotNull(
+        camera, imu, gps,
+        extra(Sensor.MAGNETOMETER, IconName.MAGNETOMETER, "Magnetometer", m.magnetometer, on.magnetometer),
+        extra(Sensor.BAROMETER, IconName.BAROMETER, "Barometer", m.barometer, on.barometer),
+        storage,
+    )
+}
+
+/** Has it, hasn't, or the platform can't say. */
+enum class Has { YES, NO, UNKNOWN }
+
+/** One capability line under a status row (behaviour.md, "Capabilities"). */
+data class Capability(val id: String, val name: String, val has: Has, val value: String)
+
+/**
+ * The capability lines under each status row, by the row's sensor (null: storage). Only for what is
+ * recorded: none under a camera that can't record or an IMU that isn't recorded. Storage has a line
+ * only on the web, so none here.
+ */
+fun capabilities(s: AppState): Map<Sensor?, List<Capability>> {
+    val p = s.permissions
+    val m = s.measurements
+    val c = s.cameraCapabilities()
+    val camera = if (p.camera == CameraAccess.GRANTED && s.cameraUsable()) {
+        listOf(
+            line("exposure", "Manual exposure", c.manualExposure, "Exposure time and ISO", "Auto-exposure only"),
+            when (c.focus) {
+                Measurements.Focus.LOCKED -> Capability(
+                    "focus", "Focus locked", Has.YES,
+                    c.focusM?.let { "At %.1f m".format(java.util.Locale.ROOT, it) } ?: "At infinity",
+                )
+                Measurements.Focus.FIXED -> Capability("focus", "Focus locked", Has.YES, "Fixed-focus lens")
+                Measurements.Focus.AUTOMATIC -> Capability("focus", "Focus locked", Has.NO, "Automatic")
+                Measurements.Focus.UNKNOWN -> Capability("focus", "Focus locked", Has.UNKNOWN, "Can't be controlled")
+            },
+            when (c.stabilisation) {
+                Measurements.Stabilisation.OFF -> Capability("stabilisation", "Stabilisation off", Has.YES, "Off")
+                Measurements.Stabilisation.ON -> Capability("stabilisation", "Stabilisation off", Has.NO, "Always on")
+                Measurements.Stabilisation.UNKNOWN -> Capability("stabilisation", "Stabilisation off", Has.UNKNOWN, "May be on")
+            },
+            when (c.distortionCorrection) {
+                Measurements.DistortionCorrection.OFF ->
+                    Capability("distortion-correction", "Distortion correction off", Has.YES, "Off")
+                Measurements.DistortionCorrection.ON ->
+                    Capability("distortion-correction", "Distortion correction off", Has.NO, "Always on")
+                Measurements.DistortionCorrection.UNKNOWN ->
+                    Capability("distortion-correction", "Distortion correction off", Has.UNKNOWN, "May be on")
+            },
+            when (c.edgeEnhancement) {
+                Measurements.EdgeEnhancement.OFF -> Capability("edge-enhancement", "Edge enhancement off", Has.YES, "Off")
+                Measurements.EdgeEnhancement.ON -> Capability("edge-enhancement", "Edge enhancement off", Has.NO, "Always on")
+                Measurements.EdgeEnhancement.UNKNOWN -> Capability("edge-enhancement", "Edge enhancement off", Has.UNKNOWN, "May be on")
+            },
+            when (c.whiteBalance) {
+                Measurements.WhiteBalance.LOCKED -> Capability("white-balance", "White balance locked", Has.YES, "At start")
+                Measurements.WhiteBalance.AUTOMATIC -> Capability("white-balance", "White balance locked", Has.NO, "Automatic")
+                Measurements.WhiteBalance.UNKNOWN -> Capability("white-balance", "White balance locked", Has.UNKNOWN, "May change")
+            },
+            line("frame-timing", "Frame timing", c.frameTiming == Measurements.Timing.SAMPLE, "Start of exposure", "Arrival time"),
+            line("readout", "Rolling-shutter readout", c.readoutMs != null, "%.1f ms".format(java.util.Locale.ROOT, c.readoutMs ?: 0.0), "Not reported"),
+        )
+    } else {
+        emptyList()
+    }
+    val recordsImu = s.settings.imu && m.imu.available && p.motion == Access.GRANTED && m.imu.onCameraClock
+    val imu = if (recordsImu) {
+        listOf(
+            line("raw", "Raw sensors", m.imu.raw, "Uncalibrated", if (m.imu.rounded) "Bias-corrected, rounded" else "Bias-corrected"),
+            line("sample-timing", "Sample timing", m.imu.sampleTiming == Measurements.Timing.SAMPLE, "Per sample", "Arrival time"),
+        )
+    } else {
+        emptyList()
+    }
+    return mapOf(
+        Sensor.CAMERA to camera, Sensor.IMU to imu, Sensor.GPS to emptyList(),
+        Sensor.MAGNETOMETER to emptyList(), Sensor.BAROMETER to emptyList(), null to emptyList(),
+    )
+}
+
+private fun line(id: String, name: String, has: Boolean, yes: String, no: String) =
+    Capability(id, name, if (has) Has.YES else Has.NO, if (has) yes else no)
+
+private fun off(id: Sensor, icon: IconName, name: String) = Row(id, icon, name, RowState.OFF, "Off", "Turned off in settings")
+
+private fun every(seconds: Int) = if (seconds == 1) "once a second" else "every $seconds s"
+
+/** The message in place of the feed when recording is impossible. */
+fun feedMessage(s: AppState): FeedMessage? = when (s.permissions.camera) {
+    CameraAccess.GRANTED -> if (s.camera() != null) null else FeedMessage("No camera", "This device has none the app can use.", null)
+    CameraAccess.DENIED -> FeedMessage("Camera access needed", "Allow camera access to record.", "Grant access")
+    CameraAccess.BUSY -> FeedMessage("Camera in use", "Another app is using the camera.", "Retry")
+}
+
+/**
+ * A setting's name, with a detail under it where it helps to say what the setting is (what a choice
+ * does goes under its control, see [exposureLine]). [label] is what screen readers call the "Auto"
+ * switch of a setting that has one.
+ */
+data class SettingText(val name: String, val detail: String? = null, val label: String? = null)
+
+/** A line's title and the detail under it: the pin and row of the laptops. */
+data class TitledText(val name: String, val detail: String)
+
+/** A segment of the compression control, and the line under it while it's in use. */
+data class CompressionOption(val lossless: Boolean, val text: String, val line: String)
+
+object Text {
+    val settings = mapOf(
+        Setting.AUTO_CAMERA to SettingText("Camera", label = "Automatic camera"),
+        Setting.IMU to SettingText("IMU", "Rotation and acceleration"),
+        Setting.GPS to SettingText("GPS", "Position"),
+        Setting.MAGNETOMETER to SettingText("Magnetometer", "Magnetic field"),
+        Setting.BAROMETER to SettingText("Barometer", "Air pressure"),
+        Setting.AUTO_FRAME_RATE to SettingText("Frame rate", "Images recorded per second.", "Automatic frame rate"),
+        Setting.AUTO_GRID to SettingText(
+            "Power grid",
+            "Lights flicker with the local electricity grid. Exposure times match it to avoid brightness bands.",
+            "Automatic power grid",
+        ),
+    )
+    val exposure = SettingText("Exposure")
+    val compression = SettingText("Compression")
+    /** The word beside an Automatic switch. */
+    const val AUTO = "Auto"
+    val COMPRESSION = listOf(
+        CompressionOption(false, "JPEG", "Much smaller files, with a slight loss of detail."),
+        CompressionOption(true, "Lossless", "Exact pixels, in much larger files."),
+    )
+    const val FRAME_RATE_GROUP = "Frame rate"
+    const val EXPOSURE_GROUP = "Exposure"
+    const val GRID_GROUP = "Power grid"
+    const val COMPRESSION_GROUP = "Compression"
+    const val EXPOSURE_NOT_FIXED = "Recording stopped: couldn't fix the exposure. Nothing saved. Try Adaptive exposure."
+    const val CAMERA_GROUP = "Camera"
+    /** The camera setting where there's nothing to choose. */
+    const val CAMERA = "Camera"
+    val pageTitle = mapOf(PageId.STATUS to "Status", PageId.SETTINGS to "Settings", PageId.RECORDINGS to "Recordings")
+    const val SHOW_FOLDER = "Show folder"
+    const val SHARE = "Share"
+    const val FOLDER = "Folder"
+    const val DELETE = "Delete"
+    const val RECORDING_DELETED = "Recording deleted"
+    const val UNDO = "Undo"
+    const val NO_RECORDINGS = "No recordings yet."
+    const val DISMISS = "Dismiss"
+    const val CLOSE = "Close"
+    const val START_RECORDING = "Start recording"
+    const val STOP_RECORDING = "Stop recording"
+    const val PAIR = "Pair"
+    const val ALLOW = "Allow"
+    const val OPEN_SETTINGS = "Open settings"
+    const val REMOVE = "Remove"
+    const val LAPTOPS_GROUP = "Laptops"
+    val localNetworkPin = TitledText("Network access off", "Laptops can't fetch recordings.")
+    val noLaptop = TitledText("No laptop yet", "Point the camera at the code on the hub's page.")
+
+    /** The pairing card's text. */
+    fun pairText(laptop: String) = "Pair with $laptop?"
+    fun pairedText(laptop: String) = "Paired with $laptop"
+    fun waitingText(laptop: String) = "Waiting for $laptop…"
+    fun hotspotText(laptop: String) = "Connect $laptop to this phone's hotspot"
+    fun localNetworkText(laptop: String) = "Network access off – needed to pair with $laptop"
+
+    /** The notification while a laptop fetches a recording in the background. */
+    fun sendingNotification(laptop: String, fraction: Double) = "Sending to $laptop · ${jsRound(fraction * 100)} %"
+    val status = mapOf(
+        Overall.OK to "Status: all fine",
+        Overall.WARNING to "Status: recording degraded",
+        Overall.ERROR to "Status: cannot record",
+    )
+}
+
+/** The name of the camera in use: "Ultra-wide", "Front". Null without one. */
+fun cameraName(s: AppState): String? = s.camera()?.let { cameraNames(s.measurements.cameras)[it.id] }
+
+/** A row of the camera list. */
+data class CameraOption(
+    val id: String,
+    val name: String,
+    /** "108° · up to 60 fps", or why it can't be used. */
+    val detail: String,
+    /** It records now. */
+    val inUse: Boolean,
+    /** It can record, so it takes taps (while Automatic is off). */
+    val available: Boolean,
+    /** Chosen by hand, but it can't record: outlined. */
+    val chosenButUnavailable: Boolean,
+)
+
+/**
+ * The camera list: every camera of the device, back before front, wide to narrow; then a chosen
+ * camera that isn't on this device, so the choice stays visible.
+ */
+fun cameraOptions(s: AppState): List<CameraOption> {
+    val all = s.measurements.cameras
+    val names = cameraNames(all)
+    val used = s.camera()
+    val missing = unavailableCamera(s.settings.camera, all)
+    val options = orderCameras(all).map { c ->
+        val view = c.fovDeg?.let { "${jsRound(it)}° · " }.orEmpty()
+        val detail = when {
+            !usable(c) -> "None of the frame rates"
+            kind(c, all) == Kind.TELEPHOTO -> "${view}narrow view"
+            else -> "${view}up to ${c.frameRates.max()} fps"
+        }
+        val name = names[c.id] ?: c.id
+        CameraOption(c.id, name, detail, c.id == used?.id, usable(c), missing?.id == c.id && missing.name == name)
+    }
+    if (missing == null || options.any { it.chosenButUnavailable }) return options
+    return options + CameraOption(missing.id, missing.name, "Not on this device", inUse = false, available = false, chosenButUnavailable = true)
+}
+
+enum class NoteLevel { WARNING, INFO }
+
+data class Note(val text: String, val level: NoteLevel)
+
+/** The note under the camera list, else null: why the choice isn't used, or a caveat. */
+fun cameraNote(s: AppState): Note? {
+    val all = s.measurements.cameras
+    val used = s.camera()
+    val missing = unavailableCamera(s.settings.camera, all)
+    if (missing != null && used != null && usable(used)) {
+        val why = if (chosenCamera(missing, all) != null) "can't record at any of the frame rates" else "isn't on this device"
+        val name = phrase(missing.name).replaceFirst(Regex("^the"), "The")
+        return Note("$name $why. Recording with ${phrase(cameraName(s).orEmpty())}.", NoteLevel.WARNING)
+    }
+    if (used != null && kind(used, all) == Kind.TELEPHOTO) {
+        return Note("A narrow view gives tracking little to hold on to.", NoteLevel.INFO)
+    }
+    return null
+}
+
+/**
+ * How the settings offer the cameras: the list; one row where there's nothing to choose (one
+ * camera, or none); or, without camera access, a note in place of the list, since a browser
+ * names its cameras only once it may use them.
+ */
+sealed interface CameraChoiceView {
+    data object List : CameraChoiceView
+
+    data class Only(val detail: String) : CameraChoiceView
+
+    data class NoAccess(val note: String) : CameraChoiceView
+}
+
+fun cameraChoice(s: AppState): CameraChoiceView {
+    if (s.permissions.camera == CameraAccess.DENIED) {
+        return CameraChoiceView.NoAccess("The cameras show here once the app may use the camera.")
+    }
+    val options = cameraOptions(s)
+    if (options.size > 1) return CameraChoiceView.List
+    val only = options.firstOrNull() ?: return CameraChoiceView.Only("None on this device")
+    return CameraChoiceView.Only("${only.name} · the only one")
+}
+
+/** What a screen reader says for a camera of the camera list. */
+fun cameraLabel(o: CameraOption): String =
+    "${o.name}, ${o.detail}${if (o.chosenButUnavailable) ", chosen, not available" else ""}"
+
+/** "10 ms", "8.3 ms": an exposure time as the controls and notes show it. */
+private fun ms(c: ExposureChoice.Periods, mainsHz: Int) = "${formatMs(exposureMs(c, mainsHz))} ms"
+
+/** The longest time of the exposure control that fits a frame at [fps], as text; null if none. */
+private fun longestFitting(fps: Int, mainsHz: Int): String? =
+    EXPOSURE_PERIODS.map(ExposureChoice::Periods).lastOrNull { fitsFrame(exposureMs(it, mainsHz), fps) }?.let { ms(it, mainsHz) }
+
+/**
+ * The note under the frame rate control, else null: why a manual choice isn't used (a warning),
+ * or which rate the exposure time rules out (info).
+ */
+fun frameRateNote(s: AppState): Note? {
+    val possible = s.possibleRates()
+    val chosen = unavailableChoice(s.settings.frameRate, possible)
+    val used = s.frameRate()
+    val mains = s.grid()
+    if (chosen != null && used != null) {
+        val instead = "Recording at $used fps."
+        // The camera can do it, but not with the exposure time.
+        val exposure = longestFitting(chosen, mains)
+        if (chosen in s.cameraRates() && exposure != null) {
+            return Note("$chosen fps needs an exposure of $exposure. $instead", NoteLevel.WARNING)
+        }
+        // Possible with an exposure time, but not while the phone's auto-exposure runs the camera.
+        if (s.camera()?.frameRates?.contains(chosen) == true) {
+            return Note("$chosen fps needs an exposure time set. $instead", NoteLevel.WARNING)
+        }
+        return Note("$chosen fps isn't available on this camera. $instead", NoteLevel.WARNING)
+    }
+    val ruledOut = s.cameraRates().firstOrNull { it !in possible } ?: return null
+    val exposure = longestFitting(ruledOut, mains) ?: return null
+    return Note("$ruledOut fps needs an exposure of $exposure.", NoteLevel.INFO)
+}
+
+/** What a screen reader says for a rate of the frame rate control. */
+fun frameRateLabel(fps: Int, chosenButUnavailable: Boolean): String =
+    "$fps frames per second${if (chosenButUnavailable) ", chosen, not available on this camera" else ""}"
+
+/**
+ * The note under the exposure control, else null: a time chosen that the camera can't do (a
+ * warning), or a time the manual frame rate rules out (info).
+ */
+fun exposureNote(s: AppState): Note? {
+    val mains = s.grid()
+    val chosen = unavailableExposure(s.settings.exposure, s.cameraCapabilities().manualExposure)
+    if (chosen != null) {
+        return Note("${ms(chosen, mains)} needs manual exposure, which this camera doesn't have. Using Locked instead.", NoteLevel.WARNING)
+    }
+    if (!s.cameraCapabilities().manualExposure) return null
+    val ruledOut = EXPOSURE_PERIODS.map(ExposureChoice::Periods).firstOrNull { !s.exposureFits(it) } ?: return null
+    val time = exposureMs(ruledOut, mains)
+    val fastest = FRAME_RATES.lastOrNull { fitsFrame(time, it) } ?: return null
+    return Note("${ms(ruledOut, mains)} needs $fastest fps or less.", NoteLevel.INFO)
+}
+
+/** The text of a segment of the exposure control: "Adaptive", "Locked", "10 ms", "8.3 ms". */
+fun exposureSegment(c: ExposureChoice, mainsHz: Int): String = when (c) {
+    ExposureChoice.Adaptive -> "Adaptive"
+    ExposureChoice.AtStart -> "Locked"
+    is ExposureChoice.Periods -> ms(c, mainsHz)
+}
+
+/** The line under the exposure control: what the choice in use does. */
+fun exposureLine(c: ExposureChoice, mainsHz: Int): String = when (c) {
+    ExposureChoice.Adaptive -> "Adjusts exposure automatically during recording."
+    ExposureChoice.AtStart -> "Selects a fixed exposure automatically at the start of a recording."
+    is ExposureChoice.Periods -> "Fixed exposure time of ${ms(c, mainsHz)}."
+}
+
+/** What a screen reader says for a segment of the exposure control. */
+fun exposureLabel(c: ExposureChoice, mainsHz: Int, chosenButUnavailable: Boolean): String {
+    val name = when (c) {
+        ExposureChoice.Adaptive -> "Adaptive, set by the phone throughout"
+        ExposureChoice.AtStart -> "Locked, set by the phone at the start"
+        is ExposureChoice.Periods -> "${formatMs(exposureMs(c, mainsHz))} milliseconds"
+    }
+    return "$name${if (chosenButUnavailable) ", chosen, not available on this camera" else ""}"
+}
+
+/** The text of a segment of the power grid control: "50 Hz". */
+fun gridSegment(mainsHz: Int): String = "$mainsHz Hz"
+
+/** What a screen reader says for a segment of the power grid control. */
+fun gridLabel(mainsHz: Int): String = "$mainsHz hertz"
+
+fun recordingsSummary(list: List<Recording>): String {
+    if (list.isEmpty()) return ""
+    val total = list.sumOf { it.sizeBytes }
+    return "${list.size} recording${if (list.size == 1) "" else "s"} · ${formatSize(total)}"
+}
+
+/** JavaScript's Math.round: halves round up. */
+private fun jsRound(x: Double): Long = floor(x + 0.5).toLong()
+
+private fun pad(n: Long) = n.toString().padStart(2, '0')
+
+/** "01:24": the timer while recording. */
+fun formatTimer(ms: Double): String {
+    val s = maxOf(0L, floor(ms / 1000).toLong())
+    return "${pad(s / 60)}:${pad(s % 60)}"
+}
+
+/** "1:42", or "1:02:03" from an hour on: the length of a recording. */
+fun formatDuration(ms: Long): String {
+    val s = maxOf(0L, jsRound(ms / 1000.0))
+    val h = s / 3600
+    val m = (s % 3600) / 60
+    return if (h > 0) "$h:${pad(m)}:${pad(s % 60)}" else "$m:${pad(s % 60)}"
+}
+
+/** "850 MB", "2.8 GB" (decimal units, as phones show storage). */
+fun formatSize(bytes: Long): String {
+    val gb = bytes / 1e9
+    return if (gb < 1) "${jsRound(bytes / 1e6)} MB" else "%.1f GB".format(java.util.Locale.ROOT, gb)
+}
+
+/** "14 min", "2 h 5 min". */
+fun formatMinutes(seconds: Double): String {
+    val minutes = maxOf(0L, jsRound(seconds / 60))
+    if (minutes < 60) return "$minutes min"
+    val rest = minutes % 60
+    return "${minutes / 60} h${if (rest > 0) " $rest min" else ""}"
+}
+
+private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+/** "Today, 14:32", "Yesterday, 18:51", "10 Nov, 09:17", "10 Nov 2025, 09:17" (local time). */
+fun formatWhen(whenMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    val d = ZonedDateTime.ofInstant(Instant.ofEpochMilli(whenMs), zone)
+    val now = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zone)
+    val time = "${pad(d.hour.toLong())}:${pad(d.minute.toLong())}"
+    val days = now.toEpochDay() - d.toLocalDate().toEpochDay()
+    if (days == 0L) return "Today, $time"
+    if (days == 1L) return "Yesterday, $time"
+    val year = if (d.year == now.year) "" else " ${d.year}"
+    return "${d.dayOfMonth} ${MONTHS[d.monthValue - 1]}$year, $time"
+}
+
+/** A paired laptop's row in settings: "Connected", "Last seen 14:32", … */
+fun laptopDetail(s: AppState, l: Laptop, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    if (s.sending?.laptopId == l.id) return "Sending"
+    if (l.connected) return "Connected"
+    val seen = l.lastSeen ?: return "Not connected yet"
+    val d = ZonedDateTime.ofInstant(Instant.ofEpochMilli(seen), zone)
+    val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zone) == d.toLocalDate()
+    return if (today) {
+        "Last seen ${pad(d.hour.toLong())}:${pad(d.minute.toLong())}"
+    } else {
+        "Last seen ${d.dayOfMonth} ${MONTHS[d.monthValue - 1]}"
+    }
+}
+
+/**
+ * Where a recording is, at the end of its detail: "Sending to charge · 45 %" while a laptop
+ * fetches it, "On charge" or "On 2 laptops" once fetched; null otherwise.
+ */
+fun recordingPlace(s: AppState, r: Recording): String? {
+    fun name(id: String) = s.laptops.firstOrNull { it.id == id }?.name
+    val sending = s.sending
+    if (sending?.recordingId == r.id) {
+        name(sending.laptopId)?.let { return "Sending to $it · ${jsRound(sending.fraction * 100)} %" }
+    }
+    val on = r.onLaptops.mapNotNull(::name)
+    return when (on.size) {
+        0 -> null
+        1 -> "On ${on[0]}"
+        else -> "On ${on.size} laptops"
+    }
+}

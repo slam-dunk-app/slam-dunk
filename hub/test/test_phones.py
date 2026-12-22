@@ -9,8 +9,8 @@ import pytest
 from fake_phone import FakePhone
 from test_library import _recording
 
-from vamr_hub.library import Library
-from vamr_hub.phones import POLL_S, Client, PhoneError, Phones, decode_key
+from slam_dunk_hub.library import Library
+from slam_dunk_hub.phones import POLL_S, Client, PhoneError, Phones, decode_key
 
 
 @pytest.fixture
@@ -71,7 +71,7 @@ def test_a_wrong_key_is_refused_both_ways(lib: Library, phone: FakePhone) -> Non
 
 
 def test_new_recordings_are_fetched_checked_and_marked(lib: Library, phone: FakePhone, monkeypatch) -> None:
-    monkeypatch.setattr("vamr_hub.library._describe", lambda path: {"duration_s": 2.5})
+    monkeypatch.setattr("slam_dunk_hub.library._describe", lambda path: {"duration_s": 2.5})
     hub = _hub(lib, phone)
     phone.scan(hub.pairing_code())
     hub._step()
@@ -91,7 +91,7 @@ def test_new_recordings_are_fetched_checked_and_marked(lib: Library, phone: Fake
 
 
 def test_older_recordings_wait_to_be_asked_for(lib: Library, phone: FakePhone, monkeypatch) -> None:
-    monkeypatch.setattr("vamr_hub.library._describe", lambda path: {})
+    monkeypatch.setattr("slam_dunk_hub.library._describe", lambda path: {})
     phone.add_recording("old", _recording(), created=time.time() - 3600)
     hub = _hub(lib, phone)
     phone.scan(hub.pairing_code())
@@ -111,7 +111,7 @@ def test_older_recordings_wait_to_be_asked_for(lib: Library, phone: FakePhone, m
 
 
 def test_a_cut_off_transfer_resumes(lib: Library, phone: FakePhone, monkeypatch) -> None:
-    monkeypatch.setattr("vamr_hub.library._describe", lambda path: {})
+    monkeypatch.setattr("slam_dunk_hub.library._describe", lambda path: {})
     hub = _hub(lib, phone)
     phone.scan(hub.pairing_code())
     hub._step()
@@ -252,7 +252,7 @@ def test_older_recordings_stay_on_show_between_rounds(lib: Library, phone: FakeP
 
 
 def test_a_lost_acknowledgement_is_sent_again(lib: Library, phone: FakePhone, monkeypatch) -> None:
-    monkeypatch.setattr("vamr_hub.library._describe", lambda path: {})
+    monkeypatch.setattr("slam_dunk_hub.library._describe", lambda path: {})
     hub = _hub(lib, phone)
     phone.scan(hub.pairing_code())
     hub._step()
@@ -289,7 +289,7 @@ def test_without_changes_the_hub_waits_a_round(lib: Library, phone: FakePhone) -
 
 
 def test_pairing_again_doesnt_offer_what_the_library_has(lib: Library, phone: FakePhone, monkeypatch) -> None:
-    monkeypatch.setattr("vamr_hub.library._describe", lambda path: {})
+    monkeypatch.setattr("slam_dunk_hub.library._describe", lambda path: {})
     hub = _hub(lib, phone)
     phone.scan(hub.pairing_code())
     hub._step()
@@ -304,7 +304,7 @@ def test_pairing_again_doesnt_offer_what_the_library_has(lib: Library, phone: Fa
 
 
 def test_a_failed_transfer_is_offered_again_after_pairing_again(lib: Library, phone: FakePhone, monkeypatch) -> None:
-    monkeypatch.setattr("vamr_hub.library._describe", lambda path: {})
+    monkeypatch.setattr("slam_dunk_hub.library._describe", lambda path: {})
     hub = _hub(lib, phone)
     phone.scan(hub.pairing_code())
     hub._step()

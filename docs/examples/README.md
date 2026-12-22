@@ -5,4 +5,4 @@
 - [`recording-minimal.yaml`](recording-minimal.yaml): the required fields
   only.
 
-Both are checked against the schema by the `vamr_dataset` tests.
+Both are checked against the schema by the `slam_dunk_dataset` tests.

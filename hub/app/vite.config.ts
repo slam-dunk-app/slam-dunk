@@ -5,7 +5,7 @@ import { defineConfig } from "vite";
 export default defineConfig({
   base: "./",
   server: {
-    proxy: { "/api": `http://127.0.0.1:${process.env.VAMR_HUB_PORT ?? 8080}` },
+    proxy: { "/api": `http://127.0.0.1:${process.env.SLAM_DUNK_HUB_PORT ?? 8080}` },
   },
   // three.js alone is about 700 kB; the app is served locally.
   build: { chunkSizeWarningLimit: 1500 },
