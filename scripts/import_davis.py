@@ -1,4 +1,4 @@
-"""Convert a UZH RPG DAVIS text dataset (.zip or directory) into a VAMR dataset."""
+"""Convert a UZH RPG DAVIS text dataset (.zip or directory) into a SLAM Dunk dataset."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Iterator
 
 import av
 import numpy as np
-from vamr_dataset import DatasetWriter
+from slam_dunk_dataset import DatasetWriter
 
 TIMESTAMP_OFFSET_NS = 1_000_000_000  # Avoid t=0 timestamps if sequence starts at 0.0 s
 
@@ -30,7 +30,7 @@ def _load_png_gray(png_bytes: bytes) -> np.ndarray:
 
 
 def convert_davis_zip(zip_path: Path, out_dir: Path, overwrite: bool = False) -> None:
-    """Convert a DAVIS text-format .zip archive into a VAMR dataset directory."""
+    """Convert a DAVIS text-format .zip archive into a SLAM Dunk dataset directory."""
     with zipfile.ZipFile(zip_path, "r") as zf:
         names = set(zf.namelist())
         prefix = ""
@@ -126,7 +126,7 @@ def convert_davis_zip(zip_path: Path, out_dir: Path, overwrite: bool = False) ->
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("zip_path", type=Path, help="Path to DAVIS .zip archive")
-    parser.add_argument("out_dir", type=Path, help="Destination VAMR dataset directory")
+    parser.add_argument("out_dir", type=Path, help="Destination SLAM Dunk dataset directory")
     parser.add_argument("--overwrite", action="store_true", help="Overwrite existing dataset")
     args = parser.parse_args()
     convert_davis_zip(args.zip_path, args.out_dir, overwrite=args.overwrite)

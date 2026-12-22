@@ -9,7 +9,7 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "vamr-dataset",
+    "slam-dunk-dataset",
 ]
 
 [manifest.dependency-groups]
@@ -1310,9 +1310,9 @@ wheels = [
 ]
 
 [[package]]
-name = "vamr-dataset"
+name = "slam-dunk-dataset"
 version = "0.3.0"
-source = { editable = "vamr_dataset" }
+source = { editable = "slam_dunk_dataset" }
 dependencies = [
     { name = "jsonschema" },
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },

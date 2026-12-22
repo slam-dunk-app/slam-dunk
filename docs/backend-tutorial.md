@@ -25,7 +25,7 @@ mkdir -p datasets/raw
 curl -L https://download.ifi.uzh.ch/rpg/web/datasets/davis/shapes_translation.zip \
   -o datasets/raw/shapes_translation.zip
 
-PYTHONPATH=vamr_dataset/src uv run --with av python \
+PYTHONPATH=slam_dunk_dataset/src uv run --with av python \
   scripts/import_davis.py \
   datasets/raw/shapes_translation.zip \
   datasets/shapes_translation \
@@ -110,7 +110,7 @@ initialized, or OpenVINS couldn't keep up (then try a lower playback rate).
 ## How OpenVINS is configured
 
 The wrapper writes OpenVINS's config from `/recording/info` and the image size
-(`ros2_ws/src/vamr_openvins/vamr_openvins/config_gen.py`). Everything not
+(`ros2_ws/src/slam_dunk_openvins/slam_dunk_openvins/config_gen.py`). Everything not
 derived from the recording is OpenVINS's default, except for the settings
 below; the generated `estimator_config.yaml` repeats the reasons as comments.
 

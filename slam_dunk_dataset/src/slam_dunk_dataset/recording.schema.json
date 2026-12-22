@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "slam-dunk-dataset/recording.schema.json",
+  "title": "recording.yaml of a slam-dunk-dataset, format version 5",
+  "description": "See docs/dataset-format.md for the meaning of each field.",
+  "type": "object",
+  "required": ["format", "format_version"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"enum": ["slam-dunk-dataset", "vamr-dataset"]},
+    "format_version": {"const": 5},
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": {"type": "string"},
+        "platform": {"type": "string"},
+        "recorder": {"type": "string"}
+      }
+    },
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "facing": {"enum": ["back", "front"]},
+        "timestamp_refers_to": {
+          "enum": ["start_of_exposure", "middle_of_exposure", "unknown"]
+        },
+        "rolling_shutter_readout_s": {"type": "number", "minimum": 0},
+        "jpeg_quality": {"type": "integer", "minimum": 1, "maximum": 100},
+        "device": {"$ref": "#/$defs/camera_parameters"},
+        "calibration": {"$ref": "#/$defs/camera_parameters"}
+      }
+    },
+    "imu": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rate_hz": {"type": "number", "exclusiveMinimum": 0},
+        "bias_corrected": {"type": "boolean"},
+        "calibration": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "accel_noise_density": {"type": "number", "exclusiveMinimum": 0},
+            "accel_random_walk": {"type": "number", "exclusiveMinimum": 0},
+            "gyro_noise_density": {"type": "number", "exclusiveMinimum": 0},
+            "gyro_random_walk": {"type": "number", "exclusiveMinimum": 0}
+          }
+        }
+      }
+    },
+    "magnetometer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rate_hz": {"type": "number", "exclusiveMinimum": 0},
+        "bias_corrected": {"type": "boolean"}
+      }
+    },
+    "barometer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rate_hz": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "extra": {"type": "object"}
+  },
+  "$defs": {
+    "camera_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "intrinsics": {
+          "description": "[fx, fy, cx, cy] in pixels of the stored images",
+          "type": "array",
+          "items": {"type": "number"},
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "distortion": {
+          "type": "object",
+          "required": ["model", "values"],
+          "additionalProperties": false,
+          "properties": {
+            "model": {"enum": ["radtan", "equidistant"]},
+            "values": {"type": "array", "items": {"type": "number"}}
+          },
+          "oneOf": [
+            {
+              "properties": {
+                "model": {"const": "radtan"},
+                "values": {"minItems": 4, "maxItems": 5}
+              }
+            },
+            {
+              "properties": {
+                "model": {"const": "equidistant"},
+                "values": {"minItems": 4, "maxItems": 4}
+              }
+            }
+          ]
+        },
+        "T_imu_camera": {
+          "description": "4x4 transform, list of rows: p_imu = T_imu_camera * p_camera",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {"type": "number"},
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "time_offset_s": {
+          "description": "t_imu = t_camera + time_offset_s",
+          "type": "number"
+        }
+      }
+    }
+  }
+}

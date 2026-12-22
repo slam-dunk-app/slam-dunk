@@ -6,10 +6,10 @@ Every recording we process, whichever phone app made it, is in this format.
 Calibration, the SLAM backends and evaluation only read this format, so a new
 recorder only has to write it (or have an importer that converts to it).
 
-The reference implementation is [`vamr_dataset`](../vamr_dataset): it writes
+The reference implementation is [`slam_dunk_dataset`](../slam_dunk_dataset): it writes
 datasets and checks them (`check-dataset <dataset>`). The schema of
 `recording.yaml` is
-[`recording.schema.json`](../vamr_dataset/src/vamr_dataset/recording.schema.json);
+[`recording.schema.json`](../slam_dunk_dataset/src/slam_dunk_dataset/recording.schema.json);
 examples are in [`examples/`](examples).
 
 ## Overview
@@ -57,7 +57,7 @@ change during a recording is a topic in the bag; anything fixed is in
 Only `format` and `format_version` are required.
 
 ```yaml
-format: vamr-dataset
+format: slam-dunk-dataset
 format_version: 5
 
 device:                         # who recorded it; for diagnosis only
@@ -166,7 +166,7 @@ the pipeline relies on it.
 | `/camera/image_raw` | `sensor_msgs/msg/Image` | **Required:** exactly one of these two. |
 | `/camera/image_raw/compressed` | `sensor_msgs/msg/CompressedImage` | |
 | `/imu/data_raw` | `sensor_msgs/msg/Imu` | Optional. |
-| `/camera/frame_metadata` | `vamr_msgs/msg/FrameMetadata` | Optional. |
+| `/camera/frame_metadata` | `slam_dunk_msgs/msg/FrameMetadata` | Optional. |
 | `/gps/fix` | `sensor_msgs/msg/NavSatFix` | Optional. |
 | `/imu/mag` | `sensor_msgs/msg/MagneticField` | Optional. |
 | `/imu/mag_bias` | `sensor_msgs/msg/MagneticField` | Optional, only with `/imu/mag`. |
@@ -225,7 +225,7 @@ says the quality it was encoded with.
 
 One message per image, with the same `header.stamp` as the image it
 describes; that's how the two are matched. Defined in
-[`vamr_msgs/msg/FrameMetadata.msg`](../vamr_msgs/msg/FrameMetadata.msg):
+[`slam_dunk_msgs/msg/FrameMetadata.msg`](../slam_dunk_msgs/msg/FrameMetadata.msg):
 
 ```
 std_msgs/Header header             # frame_id: camera
@@ -290,7 +290,7 @@ extras, and nothing in the pipeline relies on them.
 - Storage plugin MCAP. Chunk compression with zstd is recommended: it roughly
   halves the size of lossless images, and every reader decompresses it
   transparently. (JPEG images hardly compress further, but the other topics
-  still do.) `vamr_dataset` writes zstd-compressed MCAP.
+  still do.) `slam_dunk_dataset` writes zstd-compressed MCAP.
 - rosbag2 metadata version 8 or later.
 - Messages should be written in timestamp order across all topics, with the
   bag's receive time equal to `header.stamp`.
@@ -301,15 +301,20 @@ extras, and nothing in the pipeline relies on them.
   `ros-humble-rosbag2-storage-mcap`. Foxglove and Lichtblick open `bag.mcap`
   directly.
 - ROS tools that publish or print `/camera/frame_metadata` need the
-  `vamr_msgs` package built. Backends don't use that topic; play only the
+  `slam_dunk_msgs` package built. Backends don't use that topic; play only the
   topics they need (`ros2 bag play --topics ...`).
 - Most ROS nodes subscribe to `sensor_msgs/Image`. Our dataset player
   decodes JPEG images and publishes them on `/camera/image_raw`, so backends
   get the same messages either way (see the
   [backend interface](backend-interface.md)). With `ros2 bag play`,
   `image_transport`'s `republish` node does the same.
-- `convert-images` (in `vamr_dataset`) stores a dataset's images the other
+- `convert-images` (in `slam_dunk_dataset`) stores a dataset's images the other
   way, e.g. to make a lossless recording smaller.
+- Recordings from before the project was called SLAM Dunk have
+  `format: vamr-dataset`, and their frame metadata is of type
+  `vamr_msgs/msg/FrameMetadata`. Apart from these two names they are the same,
+  and our tools read them as they are. `convert-images` writes them with the
+  current names.
 
 ## Changes from version 4
 

@@ -38,11 +38,11 @@ the top right shows the phone's connection; click it for the details.
 
 | Variable | Default | |
 |---|---|---|
-| `VAMR_HUB_PORT` | `8080` | port on `localhost` |
-| `VAMR_HUB_LIBRARY` | `./library` | where recordings and runs are kept |
-| `VAMR_HUB_NAME` | the computer's name | the name phones show for this laptop |
-| `VAMR_HUB_RATE` | `1.0` | playback speed for the backend; lower it if the computer can't keep up (the run then fails with a message saying so) |
-| `VAMR_IMAGE` | `ghcr.io/slam-dunk-app/slam-dunk:latest` | backend Docker image to pull or build |
+| `SLAM_DUNK_HUB_PORT` | `8080` | port on `localhost` |
+| `SLAM_DUNK_HUB_LIBRARY` | `./library` | where recordings and runs are kept |
+| `SLAM_DUNK_HUB_NAME` | the computer's name | the name phones show for this laptop |
+| `SLAM_DUNK_HUB_RATE` | `1.0` | playback speed for the backend; lower it if the computer can't keep up (the run then fails with a message saying so) |
+| `SLAM_DUNK_IMAGE` | `ghcr.io/slam-dunk-app/slam-dunk:latest` | backend Docker image to pull or build |
 
 ## The viewer
 
@@ -78,13 +78,13 @@ For anything else, open the run's `output/bag/` in
 
 ```
 phone ──recordings──► hub (Python, in the backend's image) ◄──upload── browser
-                     ├─ ros2 launch vamr_openvins demo.launch.py record:=… exit_at_end:=true
+                     ├─ ros2 launch slam_dunk_openvins demo.launch.py record:=… exit_at_end:=true
                      │     dataset player ─► OpenVINS wrapper ─► recorder
                      └─ viewer_file.py: recording + output ─► viewer/*.mcap
 browser ◄─viewer.mcap── hub
 ```
 
-- `vamr_hub/` is the server, standard library only: `server.py` (HTTP and
+- `slam_dunk_hub/` is the server, standard library only: `server.py` (HTTP and
   the JSON API), `library.py` (recordings and runs on disk, uploads, the
   processing queue), `phones.py` (pairing, fetching from phones),
   `viewer_file.py` (the viewer's file).

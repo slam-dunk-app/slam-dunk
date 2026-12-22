@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from mcap.reader import make_reader
-from vamr_dataset.check import check_dataset
+from slam_dunk_dataset.check import check_dataset
 
 out = {}
 path = Path(sys.argv[1])
@@ -41,11 +41,16 @@ with open(path / "bag" / "bag.mcap", "rb") as f:
     out["metadata"] = [m.name for m in reader.iter_metadata()]
 
 from rosbags.rosbag2 import Reader
-from vamr_dataset.writer import TYPESTORE
+from slam_dunk_dataset.writer import TYPESTORE
 
-from vamr_dataset.jpeg import decode_jpeg
+from slam_dunk_dataset.jpeg import decode_jpeg
 
 with Reader(path / "bag") as bag:
+    # Each type's hash as written into metadata.yaml, and as rosbags computes it.
+    out["type_hashes"] = {
+        c.msgtype: {"written": c.digest, "expected": TYPESTORE.hash_rihs01(c.msgtype)}
+        for c in bag.connections
+    }
     conns = [c for c in bag.connections if c.topic in ("/camera/image_raw", "/camera/image_raw/compressed")]
     for conn, t, raw in bag.messages(connections=conns):
         img = TYPESTORE.deserialize_cdr(raw, conn.msgtype)

@@ -9,11 +9,11 @@ dependencies {
 gradlePlugin {
     plugins {
         create("designTokens") {
-            id = "vamr.design.tokens"
+            id = "slamdunk.design.tokens"
             implementationClass = "DesignTokensPlugin"
         }
         create("designAndroid") {
-            id = "vamr.design.android"
+            id = "slamdunk.design.android"
             implementationClass = "DesignAndroidPlugin"
         }
     }

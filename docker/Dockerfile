@@ -154,9 +154,9 @@ RUN MEM_GB=$(awk '/MemTotal/ {print int($2/1024/1024)}' /proc/meminfo) && \
     test -s /opt/orbslam3/Vocabulary/ORBvoc.txt && \
     rm -rf /opt/orbslam3_src
 
-# Build VAMR ROS 2 packages in parallel with openvins-builder and orbslam3-builder.
-# Do NOT use --symlink-install: only /opt/vamr_ws/install is copied to runtime.
-FROM ros-build-tools AS vamr-builder
+# Build SLAM Dunk ROS 2 packages in parallel with openvins-builder and orbslam3-builder.
+# Do NOT use --symlink-install: only /opt/slam_dunk_ws/install is copied to runtime.
+FROM ros-build-tools AS slam-dunk-builder
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
@@ -188,28 +188,28 @@ RUN mkdir -p /opt/orbslam3/include/Thirdparty/DBoW2 /opt/orbslam3/include/Thirdp
       cp /opt/orbslam3/include/Thirdparty/g2o/config.h /opt/orbslam3/include/config.h; \
     fi
 
-WORKDIR /opt/vamr_ws/src
-COPY vamr_msgs ./vamr_msgs
+WORKDIR /opt/slam_dunk_ws/src
+COPY slam_dunk_msgs ./slam_dunk_msgs
 
-WORKDIR /opt/vamr_ws
+WORKDIR /opt/slam_dunk_ws
 RUN . /opt/ros/humble/setup.sh && \
     colcon build \
-      --packages-select vamr_msgs \
+      --packages-select slam_dunk_msgs \
       --cmake-args -G Ninja -DCMAKE_BUILD_TYPE=Release
 
-WORKDIR /opt/vamr_ws/src
-COPY ros2_ws/src/vamr_player ./vamr_player
-COPY ros2_ws/src/vamr_openvins ./vamr_openvins
-COPY ros2_ws/src/vamr_orbslam3 ./vamr_orbslam3
-COPY vamr_dataset/src/vamr_dataset/recording.schema.json ./vamr_player/vamr_player/recording.schema.json
+WORKDIR /opt/slam_dunk_ws/src
+COPY ros2_ws/src/slam_dunk_player ./slam_dunk_player
+COPY ros2_ws/src/slam_dunk_openvins ./slam_dunk_openvins
+COPY ros2_ws/src/slam_dunk_orbslam3 ./slam_dunk_orbslam3
+COPY slam_dunk_dataset/src/slam_dunk_dataset/recording.schema.json ./slam_dunk_player/slam_dunk_player/recording.schema.json
 
-WORKDIR /opt/vamr_ws
+WORKDIR /opt/slam_dunk_ws
 RUN . /opt/ros/humble/setup.sh && \
-    . /opt/vamr_ws/install/setup.sh && \
+    . /opt/slam_dunk_ws/install/setup.sh && \
     colcon build \
-      --packages-select vamr_player vamr_openvins vamr_orbslam3 \
+      --packages-select slam_dunk_player slam_dunk_openvins slam_dunk_orbslam3 \
       --cmake-args -DCMAKE_BUILD_TYPE=Release && \
-    rm -rf /opt/vamr_ws/build /opt/vamr_ws/log /opt/vamr_ws/src
+    rm -rf /opt/slam_dunk_ws/build /opt/slam_dunk_ws/log /opt/slam_dunk_ws/src
 
 # Slim runtime image: only runtime libraries, ROS 2 nodes, hub, and built UI.
 FROM ros:humble-ros-base AS runtime
@@ -241,13 +241,13 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 COPY --from=openvins-builder /opt/ov_ws/install /opt/ov_ws/install
 COPY --from=orbslam3-builder /opt/orbslam3/lib /opt/orbslam3/lib
 COPY --from=orbslam3-builder /opt/orbslam3/Vocabulary /opt/orbslam3/Vocabulary
-COPY --from=vamr-builder /opt/vamr_ws/install /opt/vamr_ws/install
+COPY --from=slam-dunk-builder /opt/slam_dunk_ws/install /opt/slam_dunk_ws/install
 
 RUN echo "/opt/orbslam3/lib" > /etc/ld.so.conf.d/orbslam3.conf && ldconfig
 
 # The hub (scripts/hub.sh): its server and the built web app
-COPY hub/vamr_hub /opt/vamr/hub/vamr_hub
-COPY --from=app /src/hub/app/dist /opt/vamr/hub/app
+COPY hub/slam_dunk_hub /opt/slam_dunk/hub/slam_dunk_hub
+COPY --from=app /src/hub/app/dist /opt/slam_dunk/hub/app
 
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
@@ -255,21 +255,21 @@ RUN chmod +x /entrypoint.sh
 # Verify native libraries, ROS 2 Python packages, schema file, and hub imports.
 RUN . /opt/ros/humble/setup.sh && \
     . /opt/ov_ws/install/setup.sh && \
-    . /opt/vamr_ws/install/setup.sh && \
+    . /opt/slam_dunk_ws/install/setup.sh && \
     test -s /opt/orbslam3/Vocabulary/ORBvoc.txt && \
     for target in \
       /opt/ov_ws/install/ov_msckf/lib/ov_msckf/run_subscribe_msckf \
       /opt/ov_ws/install/*/lib/*.so \
       /opt/orbslam3/lib/*.so \
-      /opt/vamr_ws/install/vamr_orbslam3/lib/vamr_orbslam3/orbslam3_node; do \
+      /opt/slam_dunk_ws/install/slam_dunk_orbslam3/lib/slam_dunk_orbslam3/orbslam3_node; do \
       if ldd "${target}" | grep -q "not found"; then \
         echo "Missing shared library for ${target}:" >&2; \
         ldd "${target}" | grep "not found" >&2; \
         exit 1; \
       fi; \
     done && \
-    python3 -c "import cv2, jsonschema, numpy, pytest, rclpy, rosbag2_py, tf2_ros, yaml, vamr_msgs.msg, vamr_openvins, vamr_orbslam3, vamr_orbslam3.config_gen, vamr_player; from vamr_player.validation import _find_schema_path; assert _find_schema_path().is_file()" && \
-    PYTHONPATH="/opt/vamr/hub:${PYTHONPATH}" python3 -c "import vamr_hub.library, vamr_hub.server, vamr_hub.viewer_file"
+    python3 -c "import cv2, jsonschema, numpy, pytest, rclpy, rosbag2_py, tf2_ros, yaml, slam_dunk_msgs.msg, slam_dunk_openvins, slam_dunk_orbslam3, slam_dunk_orbslam3.config_gen, slam_dunk_player; from slam_dunk_player.validation import _find_schema_path; assert _find_schema_path().is_file()" && \
+    PYTHONPATH="/opt/slam_dunk/hub:${PYTHONPATH}" python3 -c "import slam_dunk_hub.library, slam_dunk_hub.server, slam_dunk_hub.viewer_file"
 
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["bash"]

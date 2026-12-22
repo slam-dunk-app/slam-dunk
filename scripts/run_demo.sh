@@ -7,7 +7,7 @@ source "${REPO_ROOT}/scripts/_backend_image.sh"
 
 usage() {
   cat <<USAGE
-Usage: $0 <path-to-vamr-dataset> [playback-rate] [--backend <name>] [--record [<output-dir>]] [--run-name <name>] [--no-bridge] [--build | --pull]
+Usage: $0 <path-to-slam-dunk-dataset> [playback-rate] [--backend <name>] [--record [<output-dir>]] [--run-name <name>] [--no-bridge] [--build | --pull]
 
 Replays the dataset through a SLAM backend and serves the result to Lichtblick
 or Foxglove on ws://localhost:8765. Pulls the pre-built backend image on first
@@ -28,7 +28,7 @@ run unless --build is passed.
 
 Environment:
   ROS_DOMAIN_ID   set to run several stacks on one host without crosstalk
-  VAMR_IMAGE      Docker image to use (default ${VAMR_IMAGE})
+  SLAM_DUNK_IMAGE      Docker image to use (default ${SLAM_DUNK_IMAGE})
 
 Example:
   $0 ./datasets/2026-11-13_14-32-05 --backend orbslam3 --record
@@ -66,23 +66,23 @@ done
 
 case "${BACKEND}" in
   openvins)
-    export VAMR_BACKEND_PKG="vamr_openvins"
-    export VAMR_BACKEND_LAUNCH="demo.launch.py"
+    export SLAM_DUNK_BACKEND_PKG="slam_dunk_openvins"
+    export SLAM_DUNK_BACKEND_LAUNCH="demo.launch.py"
     ;;
   orbslam3)
-    export VAMR_BACKEND_PKG="vamr_orbslam3"
-    export VAMR_BACKEND_LAUNCH="demo.launch.py"
+    export SLAM_DUNK_BACKEND_PKG="slam_dunk_orbslam3"
+    export SLAM_DUNK_BACKEND_LAUNCH="demo.launch.py"
     ;;
   orbslam3-mono)
-    export VAMR_BACKEND_PKG="vamr_orbslam3"
-    export VAMR_BACKEND_LAUNCH="demo_mono.launch.py"
+    export SLAM_DUNK_BACKEND_PKG="slam_dunk_orbslam3"
+    export SLAM_DUNK_BACKEND_LAUNCH="demo_mono.launch.py"
     ;;
   *)
     echo "Error: unknown backend '${BACKEND}' (expected: openvins, orbslam3, orbslam3-mono)."
     exit 1
     ;;
 esac
-export VAMR_BRIDGE="${BRIDGE}"
+export SLAM_DUNK_BRIDGE="${BRIDGE}"
 
 if [ -z "${DATASET_ARG}" ]; then
   usage
@@ -115,15 +115,15 @@ fi
 DATASET_PARENT="$(dirname "${DATASET_HOST_PATH}")"
 DATASET_NAME="$(basename "${DATASET_HOST_PATH}")"
 
-export VAMR_DATASET_DIR="${DATASET_PARENT}"
+export SLAM_DUNK_DATASET_DIR="${DATASET_PARENT}"
 export DATASET_PATH="/datasets/${DATASET_NAME}"
 export PLAYBACK_RATE
 # Run the container as the calling user, so that recorded runs belong to them.
 # Rootless Docker already maps the container's root to the calling user.
 if docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q rootless; then
-  export VAMR_UID=0 VAMR_GID=0
+  export SLAM_DUNK_UID=0 SLAM_DUNK_GID=0
 else
-  export VAMR_UID="$(id -u)" VAMR_GID="$(id -g)"
+  export SLAM_DUNK_UID="$(id -u)" SLAM_DUNK_GID="$(id -g)"
 fi
 export RECORD_PATH=""
 export EXIT_AT_END=false
@@ -134,17 +134,17 @@ if [ "${RECORD}" = true ]; then
   else
     RUN_NAME="${DATASET_NAME}_${BACKEND}_$(date +%Y-%m-%d_%H-%M-%S)"
   fi
-  export VAMR_OUTPUT_DIR="$(cd "${OUTPUT_DIR}" && pwd)"
+  export SLAM_DUNK_OUTPUT_DIR="$(cd "${OUTPUT_DIR}" && pwd)"
   export RECORD_PATH="/output/${RUN_NAME}"
   export EXIT_AT_END=true
 fi
 
 echo "============================================================"
-echo " VAMR Backend Demo (${BACKEND})"
+echo " SLAM Dunk Backend Demo (${BACKEND})"
 echo " Dataset : ${DATASET_HOST_PATH}"
 echo " Rate    : ${PLAYBACK_RATE}x"
 if [ "${RECORD}" = true ]; then
-  echo " Output  : ${VAMR_OUTPUT_DIR}/${RUN_NAME}"
+  echo " Output  : ${SLAM_DUNK_OUTPUT_DIR}/${RUN_NAME}"
 fi
 if [ "${BRIDGE}" = true ]; then
   echo " Viewer  : Open https://app.lichtblick.dev (or Foxglove)"
@@ -153,12 +153,12 @@ fi
 echo "============================================================"
 
 ensure_backend_image "${IMAGE_MODE}"
-docker compose -f "${REPO_ROOT}/docker/docker-compose.yml" up --no-build --abort-on-container-exit --exit-code-from vamr_backend
+docker compose -f "${REPO_ROOT}/docker/docker-compose.yml" up --no-build --abort-on-container-exit --exit-code-from slam_dunk_backend
 
 if [ "${RECORD}" = true ]; then
   # The backend writes result.json when it has processed the whole recording
   # (ros2 launch's exit code doesn't say whether it did).
-  RESULT="${VAMR_OUTPUT_DIR}/${RUN_NAME}/result.json"
+  RESULT="${SLAM_DUNK_OUTPUT_DIR}/${RUN_NAME}/result.json"
   if [ ! -f "${RESULT}" ]; then
     echo "The run didn't finish (no ${RESULT}); see the log above."
     exit 1

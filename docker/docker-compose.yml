@@ -1,18 +1,18 @@
 services:
-  vamr_backend:
+  slam_dunk_backend:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: ${VAMR_IMAGE:-ghcr.io/slam-dunk-app/slam-dunk:latest}
+    image: ${SLAM_DUNK_IMAGE:-ghcr.io/slam-dunk-app/slam-dunk:latest}
     pull_policy: missing
-    container_name: vamr_backend
+    container_name: slam_dunk_backend
     # Run as the calling user, so that recorded runs belong to them.
-    user: "${VAMR_UID:-0}:${VAMR_GID:-0}"
+    user: "${SLAM_DUNK_UID:-0}:${SLAM_DUNK_GID:-0}"
     ports:
       - "8765:8765"
     volumes:
-      - "${VAMR_DATASET_DIR:-../datasets}:/datasets:ro"
-      - "${VAMR_OUTPUT_DIR:-../runs}:/output"
+      - "${SLAM_DUNK_DATASET_DIR:-../datasets}:/datasets:ro"
+      - "${SLAM_DUNK_OUTPUT_DIR:-../runs}:/output"
     environment:
       # ROS 2 nodes on one host discover each other; give parallel stacks distinct ids.
       - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
@@ -20,12 +20,12 @@ services:
     command:
       - ros2
       - launch
-      - ${VAMR_BACKEND_PKG:-vamr_openvins}
-      - ${VAMR_BACKEND_LAUNCH:-demo.launch.py}
+      - ${SLAM_DUNK_BACKEND_PKG:-slam_dunk_openvins}
+      - ${SLAM_DUNK_BACKEND_LAUNCH:-demo.launch.py}
       - dataset_dir:=${DATASET_PATH:-/datasets/sample}
       - rate:=${PLAYBACK_RATE:-1.0}
       - loop:=${LOOP_DATASET:-false}
-      - bridge:=${VAMR_BRIDGE:-true}
+      - bridge:=${SLAM_DUNK_BRIDGE:-true}
       - record:=${RECORD_PATH:-}
       - exit_at_end:=${EXIT_AT_END:-false}
 
@@ -33,27 +33,27 @@ services:
   # the backend and view the runs. Same image; only started when asked for.
   hub:
     profiles: ["hub"]
-    image: ${VAMR_IMAGE:-ghcr.io/slam-dunk-app/slam-dunk:latest}
+    image: ${SLAM_DUNK_IMAGE:-ghcr.io/slam-dunk-app/slam-dunk:latest}
     pull_policy: missing
-    container_name: vamr_hub
-    user: "${VAMR_UID:-0}:${VAMR_GID:-0}"
+    container_name: slam_dunk_hub
+    user: "${SLAM_DUNK_UID:-0}:${SLAM_DUNK_GID:-0}"
     init: true
     stop_grace_period: 20s
     ports:
       # Only reachable from this computer. Phones don't connect here: the hub
-      # connects to them (hub/vamr_hub/phones.py).
-      - "127.0.0.1:${VAMR_HUB_PORT:-8080}:8080"
+      # connects to them (hub/slam_dunk_hub/phones.py).
+      - "127.0.0.1:${SLAM_DUNK_HUB_PORT:-8080}:8080"
     volumes:
-      - "${VAMR_HUB_LIBRARY:-../library}:/library"
+      - "${SLAM_DUNK_HUB_LIBRARY:-../library}:/library"
     environment:
       # The hub's backend runs talk only inside this container.
       - ROS_LOCALHOST_ONLY=1
       - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
       - HOME=/tmp
-      - VAMR_HUB_HOST=0.0.0.0
-      - VAMR_HUB_LIBRARY=/library
-      - VAMR_HUB_APP=/opt/vamr/hub/app
-      - VAMR_HUB_RATE=${VAMR_HUB_RATE:-1.0}
-      - VAMR_HUB_NAME=${VAMR_HUB_NAME:-}
-    working_dir: /opt/vamr/hub
-    command: ["python3", "-m", "vamr_hub"]
+      - SLAM_DUNK_HUB_HOST=0.0.0.0
+      - SLAM_DUNK_HUB_LIBRARY=/library
+      - SLAM_DUNK_HUB_APP=/opt/slam_dunk/hub/app
+      - SLAM_DUNK_HUB_RATE=${SLAM_DUNK_HUB_RATE:-1.0}
+      - SLAM_DUNK_HUB_NAME=${SLAM_DUNK_HUB_NAME:-}
+    working_dir: /opt/slam_dunk/hub
+    command: ["python3", "-m", "slam_dunk_hub"]

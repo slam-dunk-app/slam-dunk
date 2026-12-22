@@ -7,7 +7,7 @@ source "${REPO_ROOT}/scripts/_backend_image.sh"
 
 usage() {
   cat <<USAGE
-Usage: $0 <path-to-vamr-dataset> [--backends openvins,orbslam3] [--rate 1.0] [--output <dir>] [--ground-truth <tum-file>] [--build | --pull]
+Usage: $0 <path-to-slam-dunk-dataset> [--backends openvins,orbslam3] [--rate 1.0] [--output <dir>] [--ground-truth <tum-file>] [--build | --pull]
 
 Runs multiple SLAM backends sequentially on the same dataset, saves each run
 and its log into <output>/<backend>/, exports TUM trajectories, and prints a
@@ -22,7 +22,7 @@ comparison summary table (also saved as <output>/summary.json).
   --pull          pull the latest pre-built backend image before running
 
 Environment:
-  VAMR_IMAGE      Docker image to use (default ${VAMR_IMAGE})
+  SLAM_DUNK_IMAGE      Docker image to use (default ${SLAM_DUNK_IMAGE})
 
 Example:
   $0 ./datasets/shapes_translation --backends openvins,orbslam3,orbslam3-mono --rate 0.5
@@ -74,7 +74,7 @@ fi
 DATASET_HOST_PATH="$(cd "${DATASET_ARG}" && pwd)"
 DATASET_NAME="$(basename "${DATASET_HOST_PATH}")"
 if [ ! -f "${DATASET_HOST_PATH}/recording.yaml" ] || [ ! -d "${DATASET_HOST_PATH}/bag" ]; then
-  echo "Error: '${DATASET_HOST_PATH}' is not a VAMR dataset (missing recording.yaml or bag/)."
+  echo "Error: '${DATASET_HOST_PATH}' is not a SLAM Dunk dataset (missing recording.yaml or bag/)."
   exit 1
 fi
 
@@ -120,15 +120,15 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 if docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q rootless; then
-  VAMR_UID=0
-  VAMR_GID=0
+  SLAM_DUNK_UID=0
+  SLAM_DUNK_GID=0
 else
-  VAMR_UID="$(id -u)"
-  VAMR_GID="$(id -g)"
+  SLAM_DUNK_UID="$(id -u)"
+  SLAM_DUNK_GID="$(id -g)"
 fi
 
 echo "============================================================"
-echo " VAMR Multi-Backend Comparison"
+echo " SLAM Dunk Multi-Backend Comparison"
 echo " Dataset  : ${DATASET_HOST_PATH}"
 echo " Backends : ${BACKENDS_CSV}"
 echo " Rate     : ${PLAYBACK_RATE}x"
@@ -144,9 +144,9 @@ SUCCEEDED=0
 DOMAIN_ID="${ROS_DOMAIN_ID:-10}"
 for backend in "${BACKENDS[@]}"; do
   case "${backend}" in
-    openvins)      pkg="vamr_openvins"; launch="demo.launch.py" ;;
-    orbslam3)      pkg="vamr_orbslam3"; launch="demo.launch.py" ;;
-    orbslam3-mono) pkg="vamr_orbslam3"; launch="demo_mono.launch.py" ;;
+    openvins)      pkg="slam_dunk_openvins"; launch="demo.launch.py" ;;
+    orbslam3)      pkg="slam_dunk_orbslam3"; launch="demo.launch.py" ;;
+    orbslam3-mono) pkg="slam_dunk_orbslam3"; launch="demo_mono.launch.py" ;;
   esac
 
   RUN_DIR="${OUTPUT_HOST_PATH}/${backend}"
@@ -157,13 +157,13 @@ for backend in "${BACKENDS[@]}"; do
 
   set +e
   docker run --rm \
-    --user "${VAMR_UID}:${VAMR_GID}" \
+    --user "${SLAM_DUNK_UID}:${SLAM_DUNK_GID}" \
     -e "HOME=/tmp" \
     -e "ROS_LOCALHOST_ONLY=1" \
     -e "ROS_DOMAIN_ID=${DOMAIN_ID}" \
     -v "${DATASET_HOST_PATH}:/dataset:ro" \
     -v "${OUTPUT_HOST_PATH}:/output" \
-    "${VAMR_IMAGE}" \
+    "${SLAM_DUNK_IMAGE}" \
     ros2 launch "${pkg}" "${launch}" \
       dataset_dir:=/dataset \
       rate:="${PLAYBACK_RATE}" \
@@ -195,14 +195,14 @@ if [ -n "${GT_HOST_PATH}" ]; then
 fi
 
 docker run --rm \
-  --user "${VAMR_UID}:${VAMR_GID}" \
+  --user "${SLAM_DUNK_UID}:${SLAM_DUNK_GID}" \
   -e "HOME=/tmp" \
   -e "PYTHONDONTWRITEBYTECODE=1" \
   -v "${OUTPUT_HOST_PATH}:/output" \
   -v "${DATASET_HOST_PATH}:/dataset:ro" \
   -v "${REPO_ROOT}/scripts/compare_runs.py:/tmp/compare_runs.py:ro" \
   ${DOCKER_GT_ARGS[@]+"${DOCKER_GT_ARGS[@]}"} \
-  "${VAMR_IMAGE}" \
+  "${SLAM_DUNK_IMAGE}" \
   python3 /tmp/compare_runs.py "${COMPARE_ARGS[@]}"
 
 echo "Saved comparison summary to ${OUTPUT_HOST_PATH}/summary.json"
