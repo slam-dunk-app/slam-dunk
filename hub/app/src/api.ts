@@ -1,16 +1,32 @@
 // The hub's API (hub/slam_dunk_hub/server.py). Paths are relative, so the app
 // works wherever the hub serves it.
 
+/** A SLAM backend the hub can run: see hub/slam_dunk_hub/backends.py. */
+export interface BackendInfo {
+  id: string;
+  name: string;
+  description: string;
+  /** Whether it needs the recording's IMU data, uses it if there, or runs on the camera alone. */
+  imu: "required" | "optional" | "unused";
+}
+
 export interface RunInfo {
   id: string;
   recording_id: string;
   created: number;
+  /** The backend's id, and its name when it ran. */
+  backend: string;
+  backend_name: string;
+  /** Whether it used the IMU: then world z is up and positions are in metres. */
+  inertial: boolean;
   status: "queued" | "processing" | "done" | "failed";
-  phase: "playing" | "finishing" | "preparing" | null;
+  phase: "playing" | "finishing" | null;
   progress: number | null;
   message: string | null;
   /** Whether the backend's log exists (once processing has started). */
   has_log: boolean;
+  /** How many files its output bag has, once done (rosbag2 may split a bag). */
+  outputs: number;
   stats: {
     images?: number;
     poses?: number;
@@ -86,18 +102,22 @@ const run = (id: string) => `runs/${encodeURIComponent(id)}`;
 const phone = (id: string) => `phones/${encodeURIComponent(id)}`;
 
 export const api = {
+  backends: () => call<BackendInfo[]>("GET", "backends"),
   recordings: () => call<RecordingInfo[]>("GET", "recordings"),
   recording: (id: string) => call<RecordingInfo>("GET", rec(id)),
   create: (name: string) => call<RecordingInfo>("POST", "recordings", { name }),
   finish: (id: string) => call<RecordingInfo>("POST", `${rec(id)}/finish`),
-  process: (id: string) => call<RunInfo>("POST", `${rec(id)}/runs`),
+  process: (id: string, backend: string) => call<RunInfo>("POST", `${rec(id)}/runs`, { backend }),
   removeRecording: (id: string) => call<unknown>("DELETE", rec(id)),
   /** Deletes even as the page goes away. */
   removeRecordingNow: (id: string) => void fetch(`api/${rec(id)}`, { method: "DELETE", keepalive: true }),
   thumbnailUrl: (id: string) => `api/${rec(id)}/thumbnail.jpg`,
   run: (id: string) => call<RunInfo>("GET", run(id)),
   removeRun: (id: string) => call<unknown>("DELETE", run(id)),
-  viewerUrl: (id: string) => `api/${run(id)}/viewer.mcap`,
+  /** The recording's images for the viewer. */
+  viewerUrl: (id: string) => `api/${rec(id)}/viewer.mcap`,
+  /** What the backend published in the run: file `part` of its output bag. */
+  outputUrl: (id: string, part: number) => `api/${run(id)}/output/${part}.mcap`,
   logUrl: (id: string) => `api/${run(id)}/log`,
 
   phones: () => call<PhonesInfo>("GET", "phones"),
