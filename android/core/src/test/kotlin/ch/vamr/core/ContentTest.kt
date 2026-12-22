@@ -327,7 +327,7 @@ class ContentTest {
     fun `a time without manual exposure gets a note`() {
         assertNull(exposureNote(state()))
         assertEquals(
-            Note("10 ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead.", NoteLevel.WARNING),
+            Note("10 ms needs manual exposure, which this camera doesn't have. Using Locked instead.", NoteLevel.WARNING),
             exposureNote(state(Scenarios.StateSpec(profile = "laptop"))),
         )
     }
@@ -338,7 +338,7 @@ class ContentTest {
             frameRate = FrameRateSetting.Manual(15),
             frameRates = listOf(10, 15, 30),
             autoFrameRates = listOf(10, 30),
-            exposure = ExposureSetting(true, ExposureChoice.Periods(1)),
+            exposure = ExposureChoice.Adaptive,
         )
         assertEquals(Note("15 fps needs an exposure time set. Recording at 10 fps.", NoteLevel.WARNING), frameRateNote(state(spec)))
     }
@@ -346,10 +346,27 @@ class ContentTest {
     @Test
     fun `the exposure times are named for the grid in use`() {
         val choices = ExposureChoice.ALL
-        assertEquals(listOf("At start", "10 ms", "20 ms"), choices.map { exposureSegment(it, 50) })
-        assertEquals(listOf("At start", "8.3 ms", "16.7 ms"), choices.map { exposureSegment(it, 60) })
+        assertEquals(listOf("Adaptive", "Locked", "10 ms", "20 ms"), choices.map { exposureSegment(it, 50) })
+        assertEquals(listOf("Adaptive", "Locked", "8.3 ms", "16.7 ms"), choices.map { exposureSegment(it, 60) })
         assertEquals("8.3 milliseconds", exposureLabel(ExposureChoice.Periods(1), 60, false))
         assertEquals(listOf("50 Hz", "60 Hz"), GRIDS.map(::gridSegment))
+    }
+
+    @Test
+    fun `the line under the exposure control says what the choice does`() {
+        assertEquals("Adjusts exposure automatically during recording.", exposureLine(ExposureChoice.Adaptive, 50))
+        assertEquals("Selects a fixed exposure automatically at the start of a recording.", exposureLine(ExposureChoice.AtStart, 50))
+        assertEquals("Fixed exposure time of 10 ms.", exposureLine(ExposureChoice.Periods(1), 50))
+        assertEquals("Fixed exposure time of 16.7 ms.", exposureLine(ExposureChoice.Periods(2), 60))
+    }
+
+    @Test
+    fun `the settings are named for what they set, with Automatic only for screen readers`() {
+        assertEquals(
+            listOf("Camera" to "Automatic camera", "Frame rate" to "Automatic frame rate", "Power grid" to "Automatic power grid"),
+            listOf(Setting.AUTO_CAMERA, Setting.AUTO_FRAME_RATE, Setting.AUTO_GRID).map { Text.settings.getValue(it).let { t -> t.name to t.label } },
+        )
+        assertEquals(listOf("JPEG", "Lossless"), Text.COMPRESSION.map { it.text })
     }
 
     @Test
@@ -362,7 +379,7 @@ class ContentTest {
 
     @Test
     fun `two periods rule out 60 fps, with a note under the frame rate`() {
-        val spec = Scenarios.StateSpec(frameRate = FrameRateSetting.Manual(30), exposure = ExposureSetting(false, ExposureChoice.Periods(2)))
+        val spec = Scenarios.StateSpec(frameRate = FrameRateSetting.Manual(30), exposure = ExposureChoice.Periods(2))
         assertEquals(Note("60 fps needs an exposure of 10 ms.", NoteLevel.INFO), frameRateNote(state(spec)))
         assertEquals(Note("60 fps needs an exposure of 8.3 ms.", NoteLevel.INFO), frameRateNote(state(spec.copy(mainsHz = 60))))
         assertNull(exposureNote(state(spec)))
@@ -370,7 +387,7 @@ class ContentTest {
 
     @Test
     fun `a conflict from a backup keeps the rate chosen and says what it records at`() {
-        val spec = Scenarios.StateSpec(frameRate = FrameRateSetting.Manual(60), exposure = ExposureSetting(false, ExposureChoice.Periods(2)))
+        val spec = Scenarios.StateSpec(frameRate = FrameRateSetting.Manual(60), exposure = ExposureChoice.Periods(2))
         assertEquals(Note("60 fps needs an exposure of 10 ms. Recording at 30 fps.", NoteLevel.WARNING), frameRateNote(state(spec)))
     }
 }

@@ -257,24 +257,46 @@ fun feedMessage(s: AppState): FeedMessage? = when (s.permissions.camera) {
     CameraAccess.BUSY -> FeedMessage("Camera in use", "Another app is using the camera.", "Retry")
 }
 
-data class SettingText(val name: String, val detail: String)
+/**
+ * A setting's name, with a detail under it where it helps to say what the setting is (what a choice
+ * does goes under its control, see [exposureLine]). [label] is what screen readers call the "Auto"
+ * switch of a setting that has one.
+ */
+data class SettingText(val name: String, val detail: String? = null, val label: String? = null)
+
+/** A line's title and the detail under it: the pin and row of the laptops. */
+data class TitledText(val name: String, val detail: String)
+
+/** A segment of the compression control, and the line under it while it's in use. */
+data class CompressionOption(val lossless: Boolean, val text: String, val line: String)
 
 object Text {
     val settings = mapOf(
-        Setting.AUTO_CAMERA to SettingText("Automatic camera", "The widest back camera"),
+        Setting.AUTO_CAMERA to SettingText("Camera", label = "Automatic camera"),
         Setting.IMU to SettingText("IMU", "Rotation and acceleration"),
         Setting.GPS to SettingText("GPS", "Position"),
         Setting.MAGNETOMETER to SettingText("Magnetometer", "Magnetic field"),
         Setting.BAROMETER to SettingText("Barometer", "Air pressure"),
-        Setting.AUTO_FRAME_RATE to SettingText("Automatic frame rate", "The fastest the camera and exposure allow"),
-        Setting.AUTO_EXPOSURE to SettingText("Automatic exposure", "The phone adjusts it, also while recording"),
-        Setting.AUTO_GRID to SettingText("Automatic power grid", "Matches the local lights"),
-        Setting.LOSSLESS_IMAGES to SettingText("Lossless images", "Exact pixels, about 6 times the storage"),
+        Setting.AUTO_FRAME_RATE to SettingText("Frame rate", "Images recorded per second.", "Automatic frame rate"),
+        Setting.AUTO_GRID to SettingText(
+            "Power grid",
+            "Lights flicker with the local electricity grid. Exposure times match it to avoid brightness bands.",
+            "Automatic power grid",
+        ),
+    )
+    val exposure = SettingText("Exposure")
+    val compression = SettingText("Compression")
+    /** The word beside an Automatic switch. */
+    const val AUTO = "Auto"
+    val COMPRESSION = listOf(
+        CompressionOption(false, "JPEG", "Much smaller files, with a slight loss of detail."),
+        CompressionOption(true, "Lossless", "Exact pixels, in much larger files."),
     )
     const val FRAME_RATE_GROUP = "Frame rate"
     const val EXPOSURE_GROUP = "Exposure"
     const val GRID_GROUP = "Power grid"
-    const val EXPOSURE_NOT_FIXED = "Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure."
+    const val COMPRESSION_GROUP = "Compression"
+    const val EXPOSURE_NOT_FIXED = "Recording stopped: couldn't fix the exposure. Nothing saved. Try Adaptive exposure."
     const val CAMERA_GROUP = "Camera"
     /** The camera setting where there's nothing to choose. */
     const val CAMERA = "Camera"
@@ -295,8 +317,8 @@ object Text {
     const val OPEN_SETTINGS = "Open settings"
     const val REMOVE = "Remove"
     const val LAPTOPS_GROUP = "Laptops"
-    val localNetworkPin = SettingText("Network access off", "Laptops can't fetch recordings.")
-    val noLaptop = SettingText("No laptop yet", "Point the camera at the code on the hub's page.")
+    val localNetworkPin = TitledText("Network access off", "Laptops can't fetch recordings.")
+    val noLaptop = TitledText("No laptop yet", "Point the camera at the code on the hub's page.")
 
     /** The pairing card's text. */
     fun pairText(laptop: String) = "Pair with $laptop?"
@@ -447,7 +469,7 @@ fun exposureNote(s: AppState): Note? {
     val mains = s.grid()
     val chosen = unavailableExposure(s.settings.exposure, s.cameraCapabilities().manualExposure)
     if (chosen != null) {
-        return Note("${ms(chosen, mains)} needs manual exposure, which this camera doesn't have. Fixing it at the start instead.", NoteLevel.WARNING)
+        return Note("${ms(chosen, mains)} needs manual exposure, which this camera doesn't have. Using Locked instead.", NoteLevel.WARNING)
     }
     if (!s.cameraCapabilities().manualExposure) return null
     val ruledOut = EXPOSURE_PERIODS.map(ExposureChoice::Periods).firstOrNull { !s.exposureFits(it) } ?: return null
@@ -456,16 +478,25 @@ fun exposureNote(s: AppState): Note? {
     return Note("${ms(ruledOut, mains)} needs $fastest fps or less.", NoteLevel.INFO)
 }
 
-/** The text of a segment of the exposure control: "At start", "10 ms", "8.3 ms". */
+/** The text of a segment of the exposure control: "Adaptive", "Locked", "10 ms", "8.3 ms". */
 fun exposureSegment(c: ExposureChoice, mainsHz: Int): String = when (c) {
-    ExposureChoice.AtStart -> "At start"
+    ExposureChoice.Adaptive -> "Adaptive"
+    ExposureChoice.AtStart -> "Locked"
     is ExposureChoice.Periods -> ms(c, mainsHz)
+}
+
+/** The line under the exposure control: what the choice in use does. */
+fun exposureLine(c: ExposureChoice, mainsHz: Int): String = when (c) {
+    ExposureChoice.Adaptive -> "Adjusts exposure automatically during recording."
+    ExposureChoice.AtStart -> "Selects a fixed exposure automatically at the start of a recording."
+    is ExposureChoice.Periods -> "Fixed exposure time of ${ms(c, mainsHz)}."
 }
 
 /** What a screen reader says for a segment of the exposure control. */
 fun exposureLabel(c: ExposureChoice, mainsHz: Int, chosenButUnavailable: Boolean): String {
     val name = when (c) {
-        ExposureChoice.AtStart -> "Set by the phone at the start"
+        ExposureChoice.Adaptive -> "Adaptive, set by the phone throughout"
+        ExposureChoice.AtStart -> "Locked, set by the phone at the start"
         is ExposureChoice.Periods -> "${formatMs(exposureMs(c, mainsHz))} milliseconds"
     }
     return "$name${if (chosenButUnavailable) ", chosen, not available on this camera" else ""}"

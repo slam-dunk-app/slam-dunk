@@ -42,7 +42,6 @@ import ch.vamr.core.heldExposureMs
 import ch.vamr.core.migrateFrameRate
 import ch.vamr.core.ratesFitting
 import ch.vamr.core.ExposureChoice
-import ch.vamr.core.ExposureSetting
 import ch.vamr.core.FrameRateSetting
 import ch.vamr.core.choiceInUse
 import ch.vamr.core.key
@@ -301,7 +300,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     CameraSetting.Auto -> remove(KEY_CAMERA_ID).remove(KEY_CAMERA_NAME)
                     is CameraSetting.Chosen -> putString(KEY_CAMERA_ID, c.id).putString(KEY_CAMERA_NAME, c.name)
                 }
-                putBoolean(KEY_EXPOSURE_AUTO, after.settings.exposure.auto).putString(KEY_EXPOSURE_CHOICE, after.settings.exposure.choice.key)
+                // The choice alone; the switch of earlier versions is folded into it (loadExposure).
+                remove(KEY_EXPOSURE_AUTO).putString(KEY_EXPOSURE_CHOICE, after.settings.exposure.key)
                 putString(KEY_GRID, (after.settings.grid as? GridSetting.Set)?.mainsHz?.toString() ?: "auto")
                 putBoolean(KEY_LOSSLESS_IMAGES, after.settings.losslessImages)
             }
@@ -522,10 +522,13 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         prefs.getString(KEY_FRAME_RATE, null)?.toIntOrNull()?.let(::migrateFrameRate)
             ?.let { FrameRateSetting.Manual(it) } ?: FrameRateSetting.Auto
 
-    /** The exposure, also as stored by earlier versions in ms (5 and 10 ms become one period, 20 ms two). */
-    private fun loadExposure(): ExposureSetting = ExposureSetting(
-        auto = prefs.getBoolean(KEY_EXPOSURE_AUTO, false),
-        choice = prefs.getString(KEY_EXPOSURE_CHOICE, null)?.let(ExposureChoice::migrate) ?: ExposureChoice.Periods(1),
+    /**
+     * The exposure, also as stored by earlier versions: with an Automatic exposure switch (on
+     * becomes Adaptive), or in ms (5 and 10 ms become one period, 20 ms two).
+     */
+    private fun loadExposure(): ExposureChoice = ExposureChoice.load(
+        prefs.getString(KEY_EXPOSURE_CHOICE, null),
+        if (prefs.contains(KEY_EXPOSURE_AUTO)) prefs.getBoolean(KEY_EXPOSURE_AUTO, false) else null,
     )
 
     private fun loadGrid(): GridSetting =
@@ -535,10 +538,11 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
      * As recording.yaml names it (behaviour.md, "Exposure"): automatic, at_start, or the time in
      * ms, to a tenth (10, 8.3).
      */
-    private fun exposureName(e: ExposureSetting, manual: Boolean, fixed: Boolean, mainsHz: Int): Any = when {
-        // At start on a camera whose auto-exposure can't be locked adjusts throughout.
-        e.auto || !fixed -> "automatic"
+    private fun exposureName(e: ExposureChoice, manual: Boolean, fixed: Boolean, mainsHz: Int): Any = when {
+        // Locked on a camera whose auto-exposure can't be locked adjusts throughout.
+        e == ExposureChoice.Adaptive || !fixed -> "automatic"
         else -> when (val c = choiceInUse(e, manual)) {
+            ExposureChoice.Adaptive -> "automatic"
             ExposureChoice.AtStart -> "at_start"
             is ExposureChoice.Periods -> formatMs(exposureMs(c, mainsHz)).let { it.toIntOrNull() ?: it.toDouble() }
         }
@@ -604,7 +608,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         val c = choices.firstOrNull { it.id == cameraId } ?: return
         recordingChoice = c
         val s = state.value
-        // Fixed from the first frame (behaviour.md, "Exposure"), unless automatic or it can't be.
+        // Fixed from the first frame (behaviour.md, "Exposure"), unless Adaptive or it can't be.
         skippedUnfixed.set(0)
         fixedFrameSeen = false
         discardRecording.set(false)
@@ -612,7 +616,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         // From the setting and the camera recorded, not the camera open now: it may be restarting
         // (openCamera fixes the new one).
         val phone = phoneExposes(s.settings.exposure, c.manualFrameDuration)
-        fixedRecording = !s.settings.exposure.auto && c.canFix(phone)
+        fixedRecording = s.settings.exposure != ExposureChoice.Adaptive && c.canFix(phone)
         if (fixedRecording) camera?.lockExposure(true)
         camera?.lockWhiteBalance(true)
         // The other sensors only on the camera's clock: known to be boot time, or converted to it.
@@ -1000,7 +1004,10 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         /** A manual camera choice: its id and name; neither for automatic. */
         private const val KEY_CAMERA_ID = "cameraId"
         private const val KEY_CAMERA_NAME = "cameraName"
-        /** Automatic exposure on, and the choice below it ("start" or the flicker periods). */
+        /**
+         * The Automatic exposure switch of earlier versions: read once to migrate (on becomes
+         * Adaptive), then removed. The choice: "adaptive", "start" or the flicker periods.
+         */
         private const val KEY_EXPOSURE_AUTO = "exposureAuto"
 
         /** How long a fixed recording waits for its first fixed frame before it stops. */

@@ -293,6 +293,11 @@ export class App {
         if (choice !== null) this.dispatch({ type: "pickExposure", choice });
         break;
       }
+      case "compression":
+        if (arg === "jpeg" || arg === "lossless") {
+          this.dispatch({ type: "pickImages", lossless: arg === "lossless" });
+        }
+        break;
       case "grid": {
         const mains = Number(arg);
         if (isMainsHz(mains)) this.dispatch({ type: "pickGrid", mains });

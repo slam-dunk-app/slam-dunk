@@ -37,7 +37,7 @@ class Scenarios(text: String) {
         val selected: Int? = null,
         val noRecordings: Boolean = false,
         val frameRate: FrameRateSetting = FrameRateSetting.Auto,
-        val exposure: ExposureSetting = ExposureSetting(),
+        val exposure: ExposureChoice = ExposureChoice.DEFAULT,
         /** Automatic (the grid guessed, [mainsHz]) or a grid set. */
         val grid: GridSetting = GridSetting.Auto,
         /** The device's cameras: a set of `fixtures.cameraSets`; null for the profile's, else the fixture's. */
@@ -255,13 +255,9 @@ class Scenarios(text: String) {
             frameRate = s["frameRate"]?.jsonPrimitive?.let {
                 if (it.content == "auto") FrameRateSetting.Auto else FrameRateSetting.Manual(it.int)
             } ?: FrameRateSetting.Auto,
-            exposure = s["exposure"]?.jsonObject?.let {
-                val choice = it["choice"]?.jsonPrimitive?.content ?: "1"
-                ExposureSetting(
-                    it["auto"]?.jsonPrimitive?.boolean ?: false,
-                    ExposureChoice.parse(choice) ?: error("scenarios.json: no exposure $choice"),
-                )
-            } ?: ExposureSetting(),
+            exposure = s["exposure"]?.jsonPrimitive?.content?.let {
+                ExposureChoice.parse(it) ?: error("scenarios.json: no exposure $it")
+            } ?: ExposureChoice.DEFAULT,
             cameraSet = s["cameraSet"]?.jsonPrimitive?.content?.also { cameraSet(it, o.str("name")) },
             cameraChoice = s["cameraChoice"]?.jsonObject?.let { CameraSetting.Chosen(it.str("id"), it.str("name")) } ?: CameraSetting.Auto,
             frameRates = s["frameRates"]?.let { s.rates("frameRates") },

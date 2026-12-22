@@ -38,10 +38,10 @@ describe("times", () => {
   });
 
   it("are held by the app only with a time and manual exposure", () => {
-    expect(heldExposureMs({ auto: false, choice: 2 }, true, 50)).toBe(20);
-    expect(heldExposureMs({ auto: true, choice: 2 }, true, 50)).toBeNull();
-    expect(heldExposureMs({ auto: false, choice: "start" }, true, 50)).toBeNull();
-    expect(heldExposureMs({ auto: false, choice: 2 }, false, 50)).toBeNull();
+    expect(heldExposureMs(2, true, 50)).toBe(20);
+    expect(heldExposureMs("adaptive", true, 50)).toBeNull();
+    expect(heldExposureMs("start", true, 50)).toBeNull();
+    expect(heldExposureMs(2, false, 50)).toBeNull();
   });
 
   it("of two periods don't fit a frame at 60 fps, on either grid", () => {
@@ -65,25 +65,26 @@ describe("the grid", () => {
 
 describe("without manual exposure", () => {
   it("fixes it at the start, keeping the time chosen", () => {
-    const setting = { auto: false, choice: 1 } as const;
+    const setting = 1;
     expect(choiceInUse(setting, false)).toBe("start");
     expect(unavailableExposure(setting, false)).toBe(1);
     expect(choiceInUse(setting, true)).toBe(1);
     expect(unavailableExposure(setting, true)).toBeNull();
-    expect(unavailableExposure({ auto: false, choice: "start" }, false)).toBeNull();
+    expect(unavailableExposure("start", false)).toBeNull();
   });
 });
 
 describe("who exposes", () => {
-  it("is the phone for Automatic exposure and At start, the app for a time", () => {
-    expect(phoneExposes({ auto: true, choice: 1 }, true)).toBe(true);
-    expect(phoneExposes({ auto: false, choice: "start" }, true)).toBe(true);
-    expect(phoneExposes({ auto: false, choice: 1 }, true)).toBe(false);
-    expect(phoneExposes({ auto: false, choice: 1 }, false)).toBe(true);
+  it("is the phone for Adaptive and Locked, the app for a time", () => {
+    expect(phoneExposes("adaptive", true)).toBe(true);
+    expect(phoneExposes("start", true)).toBe(true);
+    expect(phoneExposes(1, true)).toBe(false);
+    expect(phoneExposes(1, false)).toBe(true);
   });
 });
 
 it("parses tap targets", () => {
+  expect(parseExposureChoice("adaptive")).toBe("adaptive");
   expect(parseExposureChoice("start")).toBe("start");
   expect(parseExposureChoice("1")).toBe(1);
   expect(parseExposureChoice("2")).toBe(2);

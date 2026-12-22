@@ -132,7 +132,7 @@ class StateTest {
         assertEquals(before.recordings, s.recordings)
         assertEquals(before.measurements.freeBytes, s.measurements.freeBytes)
         assertEquals(Level.ERROR, s.card?.level)
-        assertEquals("Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure.", s.card?.text)
+        assertEquals("Recording stopped: couldn't fix the exposure. Nothing saved. Try Adaptive exposure.", s.card?.text)
     }
 
     @Test
@@ -365,7 +365,6 @@ class StateTest {
 
     // Exposure
 
-    private val toggleAutoExposure = Event.ToggleSetting(Setting.AUTO_EXPOSURE)
     private fun pickExposure(c: ExposureChoice) = Event.PickExposure(c)
     private val one = ExposureChoice.Periods(1)
     private val two = ExposureChoice.Periods(2)
@@ -373,38 +372,47 @@ class StateTest {
     @Test
     fun `exposure is one flicker period by default and takes taps on the choices`() {
         var s = state()
-        assertEquals(ExposureSetting(false, one), s.settings.exposure)
+        assertEquals(one, s.settings.exposure)
         assertEquals(10.0, s.heldExposure())
         s = run(s, 0 to pickExposure(two))
-        assertEquals(ExposureSetting(false, two), s.settings.exposure)
+        assertEquals(two, s.settings.exposure)
         assertEquals(20.0, s.heldExposure())
         s = run(s, 0 to pickExposure(ExposureChoice.AtStart))
-        assertEquals(ExposureSetting(false, ExposureChoice.AtStart), s.settings.exposure)
+        assertEquals(ExposureChoice.AtStart, s.settings.exposure)
         assertNull(s.heldExposure())
     }
 
     @Test
-    fun `exposure keeps the choice while automatic, and ignores taps meanwhile`() {
-        var s = run(state(), 0 to pickExposure(two), 0 to toggleAutoExposure, 0 to pickExposure(one))
-        assertEquals(ExposureSetting(true, two), s.settings.exposure)
-        s = run(s, 0 to toggleAutoExposure)
-        assertEquals(ExposureSetting(false, two), s.settings.exposure)
+    fun `exposure takes Adaptive like any other choice`() {
+        val s = run(state(), 0 to pickExposure(ExposureChoice.Adaptive))
+        assertEquals(ExposureChoice.Adaptive, s.settings.exposure)
+        assertNull(s.heldExposure())
+    }
+
+    @Test
+    fun `compression is JPEG by default and takes taps`() {
+        var s = state()
+        assertFalse(s.settings.losslessImages)
+        s = run(s, 0 to Event.PickCompression(true))
+        assertTrue(s.settings.losslessImages)
+        s = run(s, 0 to Event.PickCompression(false))
+        assertFalse(s.settings.losslessImages)
     }
 
     @Test
     fun `exposure takes no times without manual exposure`() {
-        val spec = Scenarios.StateSpec(profile = "laptop", exposure = ExposureSetting(false, ExposureChoice.AtStart))
+        val spec = Scenarios.StateSpec(profile = "laptop", exposure = ExposureChoice.AtStart)
         val s = run(state(spec), 0 to pickExposure(one))
-        assertEquals(ExposureChoice.AtStart, s.settings.exposure.choice)
+        assertEquals(ExposureChoice.AtStart, s.settings.exposure)
     }
 
     @Test
     fun `the phone's frame rates apply while the phone exposes`() {
         var s = state(Scenarios.StateSpec(frameRates = listOf(10, 15, 30, 60), autoFrameRates = listOf(10, 15, 30)))
         assertEquals(60, s.frameRate())
-        s = run(s, 0 to toggleAutoExposure)
+        s = run(s, 0 to pickExposure(ExposureChoice.Adaptive))
         assertEquals(30, s.frameRate())
-        s = run(s, 0 to toggleAutoExposure, 0 to pickExposure(ExposureChoice.AtStart))
+        s = run(s, 0 to pickExposure(ExposureChoice.AtStart))
         assertEquals(30, s.frameRate())
         s = run(s, 0 to pickExposure(one))
         assertEquals(60, s.frameRate())
@@ -436,16 +444,16 @@ class StateTest {
 
     @Test
     fun `the grid changes the exposure time, not the choice`() {
-        val spec = Scenarios.StateSpec(grid = GridSetting.Set(50), exposure = ExposureSetting(false, two))
+        val spec = Scenarios.StateSpec(grid = GridSetting.Set(50), exposure = two)
         val s = run(state(spec), 0 to Event.PickGrid(60))
-        assertEquals(two, s.settings.exposure.choice)
+        assertEquals(two, s.settings.exposure)
         assertEquals(1000.0 / 60, s.heldExposure()!!, 1e-12)
     }
 
     // Frame rate and exposure time
 
-    private fun both(rate: FrameRateSetting, choice: ExposureChoice, auto: Boolean = false, mainsHz: Int? = null) =
-        Scenarios.StateSpec(frameRate = rate, exposure = ExposureSetting(auto, choice), mainsHz = mainsHz)
+    private fun both(rate: FrameRateSetting, choice: ExposureChoice, mainsHz: Int? = null) =
+        Scenarios.StateSpec(frameRate = rate, exposure = choice, mainsHz = mainsHz)
 
     @Test
     fun `automatic picks the fastest rate the time fits`() {
@@ -454,14 +462,14 @@ class StateTest {
         assertEquals(30, state(both(FrameRateSetting.Auto, two, mainsHz = 60)).frameRate())
         // With automatic, any time can be picked; the rate follows.
         val s = run(state(), 0 to pickExposure(two))
-        assertEquals(two, s.settings.exposure.choice)
+        assertEquals(two, s.settings.exposure)
         assertEquals(30, s.frameRate())
     }
 
     @Test
     fun `at a manual 60 fps two periods can't be picked`() {
         val s = run(state(rates(FrameRateSetting.Manual(60))), 0 to pickExposure(two))
-        assertEquals(one, s.settings.exposure.choice)
+        assertEquals(one, s.settings.exposure)
         assertFalse(s.exposureFits(two))
         assertTrue(s.exposureFits(one))
     }
@@ -484,7 +492,7 @@ class StateTest {
 
     @Test
     fun `the time puts no limit on the rate while the phone exposes`() {
-        assertEquals(60, state(both(FrameRateSetting.Manual(60), two, auto = true)).frameRate())
+        assertEquals(60, state(both(FrameRateSetting.Manual(60), ExposureChoice.Adaptive)).frameRate())
     }
 
     // Frame rate

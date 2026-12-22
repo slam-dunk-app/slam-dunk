@@ -509,6 +509,41 @@
     );
 }
 
+/*
+ * The head of a setting with a control: the name on a line as high as a switch, "Auto" and its
+ * switch beside it, the detail under both at full width.
+ */
+.setting-head {
+  padding: var(--space-row-padding-vertical) 0;
+}
+
+.setting-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-page-row-gap);
+  min-height: var(--size-switch-height);
+}
+
+.setting-name b {
+  flex: 1;
+  min-width: 0;
+}
+
+/* "Auto" and its switch: one button, the word left of the switch. */
+.auto-switch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-page-row-gap);
+  flex-shrink: 0;
+  font: var(--font-detail);
+  color: var(--color-text-secondary);
+}
+
+.auto-switch .switch {
+  display: block;
+}
+
 .switch-knob {
   position: absolute;
   left: 0;

@@ -41,6 +41,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
@@ -59,6 +60,7 @@ import ch.vamr.core.FrameRateSetting
 import ch.vamr.core.cameraCapabilities
 import ch.vamr.core.choiceInUse
 import ch.vamr.core.exposureLabel
+import ch.vamr.core.exposureLine
 import ch.vamr.core.exposureNote
 import ch.vamr.core.exposureSegment
 import ch.vamr.core.unavailableExposure
@@ -108,6 +110,8 @@ class PageActions(
     val pickExposure: (ExposureChoice) -> Unit,
     /** Tap on a segment of the power grid control, by mains frequency. */
     val pickGrid: (Int) -> Unit,
+    /** Tap on a segment of the compression control: lossless or JPEG. */
+    val pickCompression: (Boolean) -> Unit,
     /** Tap on a camera of the camera list, by id. */
     val pickCamera: (String) -> Unit,
     /** A fix that leads to another page. */
@@ -135,15 +139,16 @@ fun PageContent(
     /** The frame rate control's thumb (a segment index, moving; NaN if none) and how enabled it looks (0–1). */
     frameRateThumb: () -> Double,
     frameRatesEnabled: () -> Double,
-    /** The exposure control's, likewise. */
+    /** The exposure control's thumb; it is never greyed out. */
     exposureThumb: () -> Double,
-    exposureEnabled: () -> Double,
     /** The power grid control's, likewise. */
     gridThumb: () -> Double,
     gridEnabled: () -> Double,
     /** The camera list's, likewise: its thumb is a row index. */
     cameraThumb: () -> Double,
     camerasEnabled: () -> Double,
+    /** The compression control's thumb; never greyed out either. */
+    compressionThumb: () -> Double,
     thumbnail: @Composable (String?) -> ImageBitmap?,
     actions: PageActions,
     titleFocus: FocusRequester,
@@ -162,7 +167,7 @@ fun PageContent(
         when (id) {
             PageId.STATUS -> StatusPage(s, actions)
             PageId.SETTINGS -> {
-                val thumbs = SegmentedMotion(frameRateThumb, frameRatesEnabled, exposureThumb, exposureEnabled, gridThumb, gridEnabled, cameraThumb, camerasEnabled)
+                val thumbs = SegmentedMotion(frameRateThumb, frameRatesEnabled, exposureThumb, gridThumb, gridEnabled, cameraThumb, camerasEnabled, compressionThumb)
                 SettingsPage(s, switchOn, thumbs, actions)
                 Laptops(s, wallNow, actions)
             }
@@ -336,36 +341,100 @@ private fun Mark(r: StatusRow) {
 private fun SettingsPage(s: AppState, switchOn: (Setting) -> Double, m: SegmentedMotion, actions: PageActions) {
     // The camera first: the frame rates depend on it. Magnetometer and barometer only where the
     // device has them.
-    val shown = Setting.entries.filter {
+    val sensors = listOf(Setting.IMU, Setting.GPS, Setting.MAGNETOMETER, Setting.BAROMETER).filter {
         when (it) {
             Setting.MAGNETOMETER -> s.measurements.magnetometer != null
             Setting.BAROMETER -> s.measurements.barometer != null
             else -> true
         }
     }
-    Rows(shown) { key ->
-        if (key == Setting.AUTO_CAMERA) {
-            CameraSettings(s, switchOn(key), m.cameraThumb(), m.camerasEnabled(), actions)
-        } else if (key == Setting.AUTO_FRAME_RATE) {
-            // The switch, the rates and a note below them: one block, without dividers.
-            Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) {
-                SwitchRow(key, s.settings[key], switchOn(key), actions)
+    val blocks: List<Any> = listOf("camera", "frameRate", "exposure", "grid", "compression") + sensors
+    Rows(blocks) { key ->
+        when (key) {
+            "camera" -> CameraSettings(s, switchOn(Setting.AUTO_CAMERA), m.cameraThumb(), m.camerasEnabled(), actions)
+            "frameRate" -> SettingBlock {
+                AutoHead(Setting.AUTO_FRAME_RATE, s.settings[Setting.AUTO_FRAME_RATE], switchOn(Setting.AUTO_FRAME_RATE), actions)
                 FrameRates(s, m.frameRateThumb(), m.frameRatesEnabled(), actions)
             }
-        } else if (key == Setting.AUTO_EXPOSURE) {
-            Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) {
-                SwitchRow(key, s.settings[key], switchOn(key), actions)
-                Exposures(s, m.exposureThumb(), m.exposureEnabled(), actions)
+            "exposure" -> SettingBlock {
+                SettingHead(Text.exposure.name, null)
+                Exposures(s, m.exposureThumb(), actions)
             }
-        } else if (key == Setting.AUTO_GRID) {
-            Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) {
-                SwitchRow(key, s.settings[key], switchOn(key), actions)
+            "grid" -> SettingBlock {
+                AutoHead(Setting.AUTO_GRID, s.settings[Setting.AUTO_GRID], switchOn(Setting.AUTO_GRID), actions)
                 Grids(s, m.gridThumb(), m.gridEnabled(), actions)
             }
-        } else {
-            SwitchRow(key, s.settings[key], switchOn(key), actions)
+            "compression" -> SettingBlock {
+                SettingHead(Text.compression.name, null)
+                Compression(s, m.compressionThumb(), actions)
+            }
+            is Setting -> SwitchRow(key, s.settings[key], switchOn(key), actions)
         }
     }
+}
+
+/** A setting with a control: its head, the control and the lines below, as one block without dividers. */
+@Composable
+private fun SettingBlock(content: @Composable () -> Unit) {
+    Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) { content() }
+}
+
+/**
+ * The head of a setting with a control: the name on a line as high as a switch, [trailing] (an
+ * "Auto" switch) beside it, and the detail under both at full width. The same space above the name
+ * in every block, whatever follows.
+ */
+@Composable
+private fun SettingHead(name: String, detail: String?, trailing: (@Composable () -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().padding(vertical = Tokens.space.row.paddingVertical.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = Tokens.size.switch.height.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.rowGap.dp),
+        ) {
+            BasicText(name, Modifier.weight(1f), style = Tokens.typography.rowTitle.onFeed())
+            trailing?.invoke()
+        }
+        if (detail != null) {
+            BasicText(detail, style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
+        }
+    }
+}
+
+/**
+ * The head of a setting with an Automatic switch: its name and what it is, then "Auto" and the
+ * switch, which take the tap together and are labelled for screen readers as "Automatic …".
+ */
+@Composable
+private fun AutoHead(key: Setting, checked: Boolean, on: Double, actions: PageActions) {
+    val text = Text.settings.getValue(key)
+    SettingHead(text.name, text.detail) {
+        Row(
+            Modifier
+                .toggleable(value = checked, role = Role.Switch) { actions.toggle(key) }
+                .semantics(mergeDescendants = true) { contentDescription = text.label ?: text.name },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.rowGap.dp),
+        ) {
+            BasicText(
+                Text.AUTO,
+                Modifier.clearAndSetSemantics {},
+                style = Tokens.typography.detail.onFeed(Tokens.color.text.secondary.color),
+                maxLines = 1,
+            )
+            Switch(on)
+        }
+    }
+}
+
+/** A line under a control: what the choice in use does. */
+@Composable
+private fun LineBelow(text: String) {
+    BasicText(
+        text,
+        Modifier.padding(top = Tokens.space.segmented.below.dp),
+        style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color),
+    )
 }
 
 /** What asks for network access: the system's dialog, or the app's settings once only they can. */
@@ -442,7 +511,7 @@ private fun SwitchRow(key: Setting, checked: Boolean, on: Double, actions: PageA
     ) {
         Column(Modifier.weight(1f)) {
             BasicText(text.name, style = Tokens.typography.rowTitle.onFeed())
-            BasicText(text.detail, style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color))
+            text.detail?.let { BasicText(it, style = Tokens.typography.detail.onFeed(Tokens.color.text.tertiary.color)) }
         }
         Switch(on)
     }
@@ -467,7 +536,7 @@ private fun CameraSettings(s: AppState, on: Double, thumb: Double, enabled: Doub
             }
         }
         else -> Column(Modifier.padding(bottom = Tokens.space.segmented.end.dp)) {
-            SwitchRow(Setting.AUTO_CAMERA, s.settings[Setting.AUTO_CAMERA], on, actions)
+            AutoHead(Setting.AUTO_CAMERA, s.settings[Setting.AUTO_CAMERA], on, actions)
             if (choice is CameraChoiceView.NoAccess) {
                 BasicText(
                     choice.note,
@@ -572,23 +641,33 @@ private fun FrameRates(s: AppState, thumb: Double, enabled: Double, actions: Pag
 }
 
 /**
- * The exposure choices below the Automatic exposure switch, like the frame rates: the choice
- * that applies under the thumb, greyed out while automatic is on. Then the note about a time the
- * camera can't do.
+ * The exposure choices, like the frame rates: the choice that applies under the thumb. Then the
+ * line saying what it does, and the note about a time the camera can't do.
  */
 @Composable
-private fun Exposures(s: AppState, thumb: Double, enabled: Double, actions: PageActions) {
+private fun Exposures(s: AppState, thumb: Double, actions: PageActions) {
     val on = s.settings.exposure
     val manual = s.cameraCapabilities().manualExposure
     val used = choiceInUse(on, manual)
     val chosen = unavailableExposure(on, manual)
     val mains = s.grid()
     val segments = ExposureChoice.ALL.map { c ->
-        val can = c == ExposureChoice.AtStart || (manual && s.exposureFits(c))
+        val can = c !is ExposureChoice.Periods || (manual && s.exposureFits(c))
         Segment(exposureSegment(c, mains), exposureLabel(c, mains, c == chosen), can, c == used, c == chosen) { actions.pickExposure(c) }
     }
-    Segmented(Text.EXPOSURE_GROUP, segments, thumb, enabled, takesTaps = !on.auto)
+    Segmented(Text.EXPOSURE_GROUP, segments, thumb, 1.0, takesTaps = true)
+    LineBelow(exposureLine(used, mains))
     NoteBelow(exposureNote(s))
+}
+
+/** The compression control, JPEG or lossless, and the line saying what the one in use does. */
+@Composable
+private fun Compression(s: AppState, thumb: Double, actions: PageActions) {
+    val segments = Text.COMPRESSION.map { o ->
+        Segment(o.text, o.text, true, o.lossless == s.settings.losslessImages, false) { actions.pickCompression(o.lossless) }
+    }
+    Segmented(Text.COMPRESSION_GROUP, segments, thumb, 1.0, takesTaps = true)
+    Text.COMPRESSION.firstOrNull { it.lossless == s.settings.losslessImages }?.let { LineBelow(it.line) }
 }
 
 /**
@@ -607,11 +686,11 @@ class SegmentedMotion(
     val frameRateThumb: () -> Double,
     val frameRatesEnabled: () -> Double,
     val exposureThumb: () -> Double,
-    val exposureEnabled: () -> Double,
     val gridThumb: () -> Double,
     val gridEnabled: () -> Double,
     val cameraThumb: () -> Double,
     val camerasEnabled: () -> Double,
+    val compressionThumb: () -> Double,
 )
 
 /** A segment of a segmented control: its text, what a screen reader says, and its state. */
