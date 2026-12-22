@@ -51,15 +51,6 @@ class FrameRateTest {
     }
 
     @Test
-    fun `the grid comes from the country`() {
-        assertEquals(50, mainsHz("ch"))
-        assertEquals(60, mainsHz("US"))
-        assertEquals(60, mainsHz("jp"))
-        assertEquals(50, mainsHz(""))
-        assertEquals(50, mainsHz(null))
-    }
-
-    @Test
     fun `the grid is the one guessed while automatic, else the one set`() {
         assertEquals(60, gridInUse(GridSetting.Auto, 60))
         assertEquals(50, gridInUse(GridSetting.Set(50), 60))

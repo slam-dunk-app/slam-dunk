@@ -433,6 +433,18 @@ class StateTest {
     }
 
     @Test
+    fun `a recording keeps the grid it started with`() {
+        var s = run(state(Scenarios.StateSpec(mainsHz = 50)), 0 to Event.TapShutter)
+        assertNotNull(s.recording)
+        s = run(s, 100 to Event.MainsChanged(60))
+        assertEquals(50, s.grid())
+        s = run(s, 5000 to Event.TapShutter)
+        assertNull(s.recording)
+        s = run(s, 5100 to Event.MainsChanged(60))
+        assertEquals(60, s.grid())
+    }
+
+    @Test
     fun `turning the automatic grid off keeps the grid in use, and taps count then`() {
         var s = run(state(Scenarios.StateSpec(mainsHz = 60)), 0 to toggleAutoGrid)
         assertEquals(GridSetting.Set(60), s.settings.grid)
