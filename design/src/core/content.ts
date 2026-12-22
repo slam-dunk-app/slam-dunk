@@ -20,6 +20,7 @@ import {
   formatMs,
   unavailableExposure,
   type ExposureChoice,
+  type ExposurePeriods,
 } from "./exposure.ts";
 import type { MainsHz } from "./grid.ts";
 import {
@@ -800,24 +801,35 @@ export function unsupportedMessage(
   }
 }
 
+/**
+ * The settings, by name, with a detail under the name where it helps to say what the setting is
+ * (what a choice does goes under its control, see `exposureLine`). Those with an Automatic switch are named for what they set; the switch is the "Auto" on
+ * the right, and `label` is what screen readers call it.
+ */
 export const SETTINGS = {
-  autoCamera: { name: "Automatic camera", detail: "The widest back camera" },
-  camera: { name: "Camera", detail: "" },
+  autoCamera: { name: "Camera", label: "Automatic camera" },
+  camera: { name: "Camera" },
   imu: { name: "IMU", detail: "Rotation and acceleration" },
   gps: { name: "GPS", detail: "Position" },
   magnetometer: { name: "Magnetometer", detail: "Magnetic field" },
   barometer: { name: "Barometer", detail: "Air pressure" },
-  losslessImages: { name: "Lossless images", detail: "Exact pixels, about 6 times the storage" },
   autoFrameRate: {
-    name: "Automatic frame rate",
-    detail: "The fastest the camera and exposure allow",
+    name: "Frame rate",
+    detail: "Images recorded per second.",
+    label: "Automatic frame rate",
   },
-  autoExposure: {
-    name: "Automatic exposure",
-    detail: "The phone adjusts it, also while recording",
+  autoGrid: {
+    name: "Power grid",
+    detail:
+      "Lights flicker with the local electricity grid. Exposure times match it to avoid brightness bands.",
+    label: "Automatic power grid",
   },
-  autoGrid: { name: "Automatic power grid", detail: "Matches the local lights" },
+  exposure: { name: "Exposure" },
+  compression: { name: "Compression" },
 } as const;
+
+/** The word beside an Automatic switch. */
+export const AUTO = "Auto";
 
 /** The name of the camera in use: "Ultra-wide", "Front". Null without one. */
 export function cameraName(s: AppState): string | null {
@@ -931,8 +943,7 @@ export interface Note {
 }
 
 /** "10 ms", "8.3 ms": an exposure time as the controls and notes show it. */
-const ms = (c: Exclude<ExposureChoice, "start">, mains: MainsHz): string =>
-  `${formatMs(exposureMs(c, mains))} ms`;
+const ms = (c: ExposurePeriods, mains: MainsHz): string => `${formatMs(exposureMs(c, mains))} ms`;
 
 /** The longest time of the exposure control that fits a frame at `fps`, as text; null if none. */
 function longestFitting(fps: number, mains: MainsHz): string | null {
@@ -989,7 +1000,7 @@ export function exposureNote(s: AppState): Note | null {
   const chosen = unavailableExposure(s.settings.exposure, cameraCapabilities(s).manualExposure);
   if (chosen !== null) {
     return {
-      text: `${ms(chosen, mains)} needs manual exposure, which this camera doesn't have. Fixing it at the start instead.`,
+      text: `${ms(chosen, mains)} needs manual exposure, which this camera doesn't have. Using Locked instead.`,
       level: "warning",
     };
   }
@@ -1002,9 +1013,23 @@ export function exposureNote(s: AppState): Note | null {
   return { text: `${ms(ruledOut, mains)} needs ${fastest} fps or less.`, level: "info" };
 }
 
-/** The text of a segment of the exposure control: "At start", "10 ms", "8.3 ms". */
+/** The text of a segment of the exposure control: "Adaptive", "Locked", "10 ms", "8.3 ms". */
 export const exposureSegment = (c: ExposureChoice, mains: MainsHz): string =>
-  c === "start" ? "At start" : ms(c, mains);
+  c === "adaptive" ? "Adaptive" : c === "start" ? "Locked" : ms(c, mains);
+
+/** The line under the exposure control: what the choice in use does. */
+export const exposureLine = (c: ExposureChoice, mains: MainsHz): string =>
+  c === "adaptive"
+    ? "Adjusts exposure automatically during recording."
+    : c === "start"
+      ? "Selects a fixed exposure automatically at the start of a recording."
+      : `Fixed exposure time of ${ms(c, mains)}.`;
+
+/** The segments of the compression control, with the line under it for each. */
+export const COMPRESSION = [
+  { lossless: false, text: "JPEG", line: "Much smaller files, with a slight loss of detail." },
+  { lossless: true, text: "Lossless", line: "Exact pixels, in much larger files." },
+] as const;
 
 /** What a screen reader says for a segment of the exposure control. */
 export function exposureLabel(
@@ -1013,9 +1038,11 @@ export function exposureLabel(
   chosenButUnavailable: boolean,
 ): string {
   const name =
-    c === "start"
-      ? "Set by the phone at the start"
-      : `${formatMs(exposureMs(c, mains))} milliseconds`;
+    c === "adaptive"
+      ? "Adaptive, set by the phone throughout"
+      : c === "start"
+        ? "Locked, set by the phone at the start"
+        : `${formatMs(exposureMs(c, mains))} milliseconds`;
   return `${name}${chosenButUnavailable ? ", chosen, not available on this camera" : ""}`;
 }
 
@@ -1035,8 +1062,9 @@ export const TEXT = {
   frameRateGroup: "Frame rate",
   exposureGroup: "Exposure",
   gridGroup: "Power grid",
+  compressionGroup: "Compression",
   exposureNotFixed:
-    "Recording stopped: couldn't fix the exposure. Nothing saved. Try Automatic exposure.",
+    "Recording stopped: couldn't fix the exposure. Nothing saved. Try Adaptive exposure.",
   cameraGroup: "Camera",
   showFolder: "Show folder",
   share: "Share",

@@ -64,7 +64,7 @@ WORKDIR /opt/ov_ws
 RUN . /opt/ros/humble/setup.sh && \
     MEM_GB=$(awk '/MemTotal/ {print int($2/1024/1024)}' /proc/meminfo) && \
     CPUS=$(nproc) && \
-    JOBS=$(( MEM_GB / 3 )) && \
+    JOBS=$(( MEM_GB / 4 )) && \
     if [ "${JOBS}" -lt 1 ]; then JOBS=1; fi && \
     if [ "${JOBS}" -gt "${CPUS}" ]; then JOBS="${CPUS}"; fi && \
     echo "Building OpenVINS with JOBS=${JOBS} (MEM_GB=${MEM_GB}, CPUS=${CPUS})" && \
@@ -92,29 +92,124 @@ RUN . /opt/ros/humble/setup.sh && \
     strip --strip-unneeded /opt/ov_ws/install/*/lib/*.so && \
     strip --strip-all /opt/ov_ws/install/ov_msckf/lib/ov_msckf/run_subscribe_msckf
 
-# Build VAMR ROS 2 packages in parallel with openvins-builder.
-# Do NOT use --symlink-install: only /opt/vamr_ws/install is copied to runtime.
-FROM ros-build-tools AS vamr-builder
+# Build ORB-SLAM3 headlessly (no Pangolin/OpenGL/X11) in /opt/orbslam3.
+# Pinned commit for reproducible builds across amd64 and arm64.
+FROM ros-build-tools AS orbslam3-builder
 
-WORKDIR /opt/vamr_ws/src
-COPY vamr_msgs ./vamr_msgs
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends \
+      git \
+      libboost-serialization-dev \
+      libeigen3-dev \
+      libopencv-dev \
+      libssl-dev \
+      python3
 
-WORKDIR /opt/vamr_ws
+ARG ORBSLAM3_COMMIT=4452a3c4ab75b1cde34e5505a36ec3f9edcdc4c4
+WORKDIR /opt/orbslam3_src
+RUN git init -q . && \
+    git fetch -q --depth 1 https://github.com/UZ-SLAMLab/ORB_SLAM3.git ${ORBSLAM3_COMMIT} && \
+    git checkout -q FETCH_HEAD
+
+COPY docker/patch_orbslam3_headless.py /tmp/patch_orbslam3_headless.py
+RUN python3 /tmp/patch_orbslam3_headless.py /opt/orbslam3_src && \
+    rm /tmp/patch_orbslam3_headless.py
+
+RUN MEM_GB=$(awk '/MemTotal/ {print int($2/1024/1024)}' /proc/meminfo) && \
+    CPUS=$(nproc) && \
+    JOBS=$(( MEM_GB / 4 )) && \
+    if [ "${JOBS}" -lt 1 ]; then JOBS=1; fi && \
+    if [ "${JOBS}" -gt "${CPUS}" ]; then JOBS="${CPUS}"; fi && \
+    echo "Building ORB-SLAM3 with JOBS=${JOBS} (MEM_GB=${MEM_GB}, CPUS=${CPUS})" && \
+    cmake -S /opt/orbslam3_src/Thirdparty/DBoW2 -B /opt/orbslam3_src/Thirdparty/DBoW2/build \
+      -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -g0" \
+      -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -g0" && \
+    cmake --build /opt/orbslam3_src/Thirdparty/DBoW2/build --parallel "${JOBS}" && \
+    cmake -S /opt/orbslam3_src/Thirdparty/g2o -B /opt/orbslam3_src/Thirdparty/g2o/build \
+      -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -g0" \
+      -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -g0" && \
+    cmake --build /opt/orbslam3_src/Thirdparty/g2o/build --parallel "${JOBS}" && \
+    cmake -S /opt/orbslam3_src -B /opt/orbslam3_src/build \
+      -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -g0" \
+      -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -g0" && \
+    cmake --build /opt/orbslam3_src/build --parallel "${JOBS}" && \
+    mkdir -p /opt/orbslam3/lib /opt/orbslam3/include /opt/orbslam3/Vocabulary && \
+    cp /opt/orbslam3_src/Thirdparty/DBoW2/lib/libDBoW2.so /opt/orbslam3/lib/ && \
+    cp /opt/orbslam3_src/Thirdparty/g2o/lib/libg2o.so /opt/orbslam3/lib/ && \
+    cp /opt/orbslam3_src/lib/libORB_SLAM3.so /opt/orbslam3/lib/ && \
+    strip --strip-unneeded /opt/orbslam3/lib/*.so && \
+    cp -r /opt/orbslam3_src/include/. /opt/orbslam3/include/ && \
+    cp -r /opt/orbslam3_src/Thirdparty/DBoW2/DBoW2 /opt/orbslam3/include/ && \
+    cp -r /opt/orbslam3_src/Thirdparty/DBoW2/DUtils /opt/orbslam3/include/ && \
+    cp -r /opt/orbslam3_src/Thirdparty/g2o/g2o /opt/orbslam3/include/ && \
+    if [ -f /opt/orbslam3_src/Thirdparty/g2o/build/g2o/config.h ]; then \
+      cp /opt/orbslam3_src/Thirdparty/g2o/build/g2o/config.h /opt/orbslam3/include/g2o/config.h; \
+    fi && \
+    cp -r /opt/orbslam3_src/Thirdparty/Sophus/sophus /opt/orbslam3/include/ && \
+    tar -xzf /opt/orbslam3_src/Vocabulary/ORBvoc.txt.tar.gz -C /opt/orbslam3/Vocabulary && \
+    test -s /opt/orbslam3/Vocabulary/ORBvoc.txt && \
+    rm -rf /opt/orbslam3_src
+
+# Build SLAM Dunk ROS 2 packages in parallel with openvins-builder and orbslam3-builder.
+# Do NOT use --symlink-install: only /opt/slam_dunk_ws/install is copied to runtime.
+FROM ros-build-tools AS slam-dunk-builder
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends \
+      libboost-serialization-dev \
+      libeigen3-dev \
+      libopencv-dev \
+      libssl-dev \
+      ros-humble-cv-bridge \
+      ros-humble-geometry-msgs \
+      ros-humble-nav-msgs \
+      ros-humble-sensor-msgs \
+      ros-humble-tf2-geometry-msgs \
+      ros-humble-tf2-ros
+
+COPY --from=orbslam3-builder /opt/orbslam3 /opt/orbslam3
+# ORB-SLAM3 public headers include "Thirdparty/{DBoW2,g2o,Sophus}/..." relative to repo root.
+# Copy rather than symlink so relative includes like "../../config.h" resolve inside Thirdparty/g2o.
+RUN mkdir -p /opt/orbslam3/include/Thirdparty/DBoW2 /opt/orbslam3/include/Thirdparty/g2o /opt/orbslam3/include/Thirdparty/Sophus && \
+    cp -r /opt/orbslam3/include/DBoW2 /opt/orbslam3/include/Thirdparty/DBoW2/DBoW2 && \
+    cp -r /opt/orbslam3/include/DUtils /opt/orbslam3/include/Thirdparty/DBoW2/DUtils && \
+    cp -r /opt/orbslam3/include/g2o /opt/orbslam3/include/Thirdparty/g2o/g2o && \
+    cp -r /opt/orbslam3/include/sophus /opt/orbslam3/include/Thirdparty/Sophus/sophus && \
+    if [ -f /opt/orbslam3/include/g2o/config.h ]; then \
+      cp /opt/orbslam3/include/g2o/config.h /opt/orbslam3/include/Thirdparty/g2o/config.h; \
+      cp /opt/orbslam3/include/g2o/config.h /opt/orbslam3/include/config.h; \
+    else \
+      printf '#ifndef G2O_CONFIG_H\n#define G2O_CONFIG_H\n#endif\n' > /opt/orbslam3/include/Thirdparty/g2o/config.h; \
+      cp /opt/orbslam3/include/Thirdparty/g2o/config.h /opt/orbslam3/include/config.h; \
+    fi
+
+WORKDIR /opt/slam_dunk_ws/src
+COPY slam_dunk_msgs ./slam_dunk_msgs
+
+WORKDIR /opt/slam_dunk_ws
 RUN . /opt/ros/humble/setup.sh && \
     colcon build \
-      --packages-select vamr_msgs \
+      --packages-select slam_dunk_msgs \
       --cmake-args -G Ninja -DCMAKE_BUILD_TYPE=Release
 
-WORKDIR /opt/vamr_ws/src
-COPY ros2_ws/src/vamr_player ./vamr_player
-COPY ros2_ws/src/vamr_openvins ./vamr_openvins
-COPY vamr_dataset/src/vamr_dataset/recording.schema.json ./vamr_player/vamr_player/recording.schema.json
+WORKDIR /opt/slam_dunk_ws/src
+COPY ros2_ws/src/slam_dunk_player ./slam_dunk_player
+COPY ros2_ws/src/slam_dunk_openvins ./slam_dunk_openvins
+COPY ros2_ws/src/slam_dunk_orbslam3 ./slam_dunk_orbslam3
+COPY slam_dunk_dataset/src/slam_dunk_dataset/recording.schema.json ./slam_dunk_player/slam_dunk_player/recording.schema.json
 
-WORKDIR /opt/vamr_ws
+WORKDIR /opt/slam_dunk_ws
 RUN . /opt/ros/humble/setup.sh && \
-    . /opt/vamr_ws/install/setup.sh && \
-    colcon build --packages-select vamr_player vamr_openvins && \
-    rm -rf /opt/vamr_ws/build /opt/vamr_ws/log /opt/vamr_ws/src
+    . /opt/slam_dunk_ws/install/setup.sh && \
+    colcon build \
+      --packages-select slam_dunk_player slam_dunk_openvins slam_dunk_orbslam3 \
+      --cmake-args -DCMAKE_BUILD_TYPE=Release && \
+    rm -rf /opt/slam_dunk_ws/build /opt/slam_dunk_ws/log /opt/slam_dunk_ws/src
 
 # Slim runtime image: only runtime libraries, ROS 2 nodes, hub, and built UI.
 FROM ros:humble-ros-base AS runtime
@@ -126,9 +221,11 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
       libboost-date-time1.74.0 \
       libboost-filesystem1.74.0 \
+      libboost-serialization1.74.0 \
       libboost-system1.74.0 \
       libboost-thread1.74.0 \
       libceres2 \
+      libssl3 \
       python3-jsonschema \
       python3-numpy \
       python3-opencv \
@@ -142,11 +239,15 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       ros-humble-tf2-ros
 
 COPY --from=openvins-builder /opt/ov_ws/install /opt/ov_ws/install
-COPY --from=vamr-builder /opt/vamr_ws/install /opt/vamr_ws/install
+COPY --from=orbslam3-builder /opt/orbslam3/lib /opt/orbslam3/lib
+COPY --from=orbslam3-builder /opt/orbslam3/Vocabulary /opt/orbslam3/Vocabulary
+COPY --from=slam-dunk-builder /opt/slam_dunk_ws/install /opt/slam_dunk_ws/install
+
+RUN echo "/opt/orbslam3/lib" > /etc/ld.so.conf.d/orbslam3.conf && ldconfig
 
 # The hub (scripts/hub.sh): its server and the built web app
-COPY hub/vamr_hub /opt/vamr/hub/vamr_hub
-COPY --from=app /src/hub/app/dist /opt/vamr/hub/app
+COPY hub/slam_dunk_hub /opt/slam_dunk/hub/slam_dunk_hub
+COPY --from=app /src/hub/app/dist /opt/slam_dunk/hub/app
 
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
@@ -154,18 +255,21 @@ RUN chmod +x /entrypoint.sh
 # Verify native libraries, ROS 2 Python packages, schema file, and hub imports.
 RUN . /opt/ros/humble/setup.sh && \
     . /opt/ov_ws/install/setup.sh && \
-    . /opt/vamr_ws/install/setup.sh && \
+    . /opt/slam_dunk_ws/install/setup.sh && \
+    test -s /opt/orbslam3/Vocabulary/ORBvoc.txt && \
     for target in \
       /opt/ov_ws/install/ov_msckf/lib/ov_msckf/run_subscribe_msckf \
-      /opt/ov_ws/install/*/lib/*.so; do \
+      /opt/ov_ws/install/*/lib/*.so \
+      /opt/orbslam3/lib/*.so \
+      /opt/slam_dunk_ws/install/slam_dunk_orbslam3/lib/slam_dunk_orbslam3/orbslam3_node; do \
       if ldd "${target}" | grep -q "not found"; then \
         echo "Missing shared library for ${target}:" >&2; \
         ldd "${target}" | grep "not found" >&2; \
         exit 1; \
       fi; \
     done && \
-    python3 -c "import cv2, jsonschema, numpy, pytest, rclpy, rosbag2_py, tf2_ros, yaml, vamr_msgs.msg, vamr_openvins, vamr_player; from vamr_player.validation import _find_schema_path; assert _find_schema_path().is_file()" && \
-    PYTHONPATH="/opt/vamr/hub:${PYTHONPATH}" python3 -c "import vamr_hub.library, vamr_hub.server, vamr_hub.viewer_file"
+    python3 -c "import cv2, jsonschema, numpy, pytest, rclpy, rosbag2_py, tf2_ros, yaml, slam_dunk_msgs.msg, slam_dunk_openvins, slam_dunk_orbslam3, slam_dunk_orbslam3.config_gen, slam_dunk_player; from slam_dunk_player.validation import _find_schema_path; assert _find_schema_path().is_file()" && \
+    PYTHONPATH="/opt/slam_dunk/hub:${PYTHONPATH}" python3 -c "import slam_dunk_hub.library, slam_dunk_hub.server, slam_dunk_hub.viewer_file"
 
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["bash"]

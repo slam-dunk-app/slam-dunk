@@ -117,7 +117,7 @@ function startViewer(run: Run, name: string, recordingId: string): void {
   const cameraFrame = document.createElement("div");
   cameraFrame.className = "view-frame";
   // Upright, as the phone was held, unless turned by hand for this recording before.
-  const turnsKey = `vamr-hub:turns:${recordingId}`;
+  const turnsKey = `slam-dunk-hub:turns:${recordingId}`;
   const setTurns = (turns: number, remember: boolean) => {
     camera.setTurns(turns);
     $("stage").classList.toggle("portrait", turns % 2 === 1);

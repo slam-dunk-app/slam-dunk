@@ -1,8 +1,8 @@
-# Dockerized ROS 2 + OpenVINS Backend
+# Dockerized ROS 2 Multi-Backend Image
 
-Runs the `source` (`vamr_player`), `backend` (`vamr_openvins` wrapping OpenVINS),
-and browser visualization bridge (`foxglove_bridge`) defined in
-[`docs/backend-interface.md`](../docs/backend-interface.md).
+Runs the `source` (`slam_dunk_player`), a SLAM backend (`slam_dunk_openvins` or headless
+`slam_dunk_orbslam3`), and browser visualization bridge (`foxglove_bridge`) defined
+in [`docs/backend-interface.md`](../docs/backend-interface.md).
 
 For a full walkthrough (including downloading and converting a public UZH demo
 dataset), see [`docs/backend-tutorial.md`](../docs/backend-tutorial.md).
@@ -20,7 +20,13 @@ The same image also runs the hub (the `hub` service in
 ## Running a dataset
 
 ```sh
-./scripts/run_demo.sh /path/to/your/recording [playback-rate] [--record [<output-dir>]]
+./scripts/run_demo.sh /path/to/your/recording [playback-rate] [--backend openvins|orbslam3|orbslam3-mono] [--record [<output-dir>]] [--no-bridge]
+```
+
+To compare multiple backends on the same dataset:
+
+```sh
+./scripts/compare_backends.sh /path/to/your/recording --backends openvins,orbslam3,orbslam3-mono --rate 0.5
 ```
 
 `--record` saves the run (default `./runs/`): the output topics as an MCAP bag
@@ -34,8 +40,8 @@ local build if the registry image isn't reachable.
 
 - Pass `--build` to build locally (for example after editing `ros2_ws/` or
   `hub/`), or `--pull` to refresh the pre-built image.
-- Override the image name or tag with `VAMR_IMAGE` (e.g.
-  `VAMR_IMAGE=vamr-ros2-backend:local ./scripts/run_demo.sh ... --build`).
+- Override the image name or tag with `SLAM_DUNK_IMAGE` (e.g.
+  `SLAM_DUNK_IMAGE=slam-dunk-backend:local ./scripts/run_demo.sh ... --build`).
 
 > **Maintainer note:** After the first `Backend image` workflow run publishes
 > the package to GHCR, set the `slam-dunk` package visibility to
@@ -55,5 +61,5 @@ local build if the registry image isn't reachable.
 ./scripts/run_tests.sh
 ```
 
-runs the tests of the ROS 2 packages (`vamr_player`, `vamr_openvins`) and of
+runs the tests of the ROS 2 packages (`slam_dunk_player`, `slam_dunk_openvins`) and of
 the hub inside the image, with the Python packages they actually use.

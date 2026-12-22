@@ -1,7 +1,7 @@
 # Backend interface
 
-Draft. Implemented by the dataset player (`ros2_ws/src/vamr_player`) and the
-OpenVINS wrapper (`ros2_ws/src/vamr_openvins`); the hub's viewer reads it.
+Draft. Implemented by the dataset player (`ros2_ws/src/slam_dunk_player`) and the
+OpenVINS wrapper (`ros2_ws/src/slam_dunk_openvins`); the hub's viewer reads it.
 
 A backend is a SLAM or VIO system (OpenVINS, for example) wrapped so that it
 fits into our system. This document defines what a backend receives and what it
@@ -64,7 +64,7 @@ In addition:
 | `/recording/info` | `std_msgs/String` | yes |
 | `/camera/image_raw` | `sensor_msgs/Image` | yes |
 | `/imu/data_raw` | `sensor_msgs/Imu` | no |
-| `/camera/frame_metadata` | `vamr_msgs/FrameMetadata` | no |
+| `/camera/frame_metadata` | `slam_dunk_msgs/FrameMetadata` | no |
 | `/gps/fix` | `sensor_msgs/NavSatFix` | no |
 | `/imu/mag` | `sensor_msgs/MagneticField` | no |
 | `/imu/mag_bias` | `sensor_msgs/MagneticField` | no |
@@ -99,7 +99,7 @@ message and then starts.
 |---|---|---|
 | `/slam/pose` | `geometry_msgs/PoseStamped` | yes |
 | `/slam/landmarks` | `sensor_msgs/PointCloud2` | no |
-| `/slam/features` | `vamr_msgs/Features` | no |
+| `/slam/features` | `slam_dunk_msgs/Features` | no |
 
 A backend that doesn't have the data for an optional topic doesn't publish it.
 
@@ -135,7 +135,7 @@ landmarks and corrects old ones when the backend refines them.
 
 The 2D features the backend tracked in an image, published per processed
 image and stamped exactly with that image's stamp. Defined in
-[`vamr_msgs/msg/Features.msg`](../vamr_msgs/msg/Features.msg):
+[`slam_dunk_msgs/msg/Features.msg`](../slam_dunk_msgs/msg/Features.msg):
 
 ```
 std_msgs/Header header   # stamp: of the image; frame_id: camera

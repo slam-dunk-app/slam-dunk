@@ -1,29 +1,29 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    id("vamr.design.android")
+    id("slamdunk.design.android")
 }
 
-// The version comes from the release tag (v1.2.3 → -Pvamr.versionName=1.2.3, see
+// The version comes from the release tag (v1.2.3 → -Pslamdunk.versionName=1.2.3, see
 // .github/workflows/release-android.yml). versionCode follows from it, so every release installs as
 // an update of the one before: 1.2.3 → 10203 (so minor and patch stay below 100).
-val appVersionName = providers.gradleProperty("vamr.versionName").getOrElse("0.0.0-dev")
+val appVersionName = providers.gradleProperty("slamdunk.versionName").getOrElse("0.0.0-dev")
 val appVersionCode = Regex("""(\d{1,3})\.(\d{1,2})\.(\d{1,2})""").matchEntire(appVersionName.removeSuffix("-dev"))
     ?.destructured?.let { (major, minor, patch) -> major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt() }
     ?.coerceAtLeast(1)
-    ?: error("vamr.versionName must be like 1.2.3, with minor and patch below 100: $appVersionName")
+    ?: error("slamdunk.versionName must be like 1.2.3, with minor and patch below 100: $appVersionName")
 
 // Release signing, from the environment (the release workflow sets these from the repository's
 // secrets). Without them, assembleRelease still builds, unsigned.
-val releaseKeystore = providers.environmentVariable("VAMR_KEYSTORE_FILE").orNull
-val releaseKeystorePassword = providers.environmentVariable("VAMR_KEYSTORE_PASSWORD").orNull
+val releaseKeystore = providers.environmentVariable("SLAM_DUNK_KEYSTORE_FILE").orNull
+val releaseKeystorePassword = providers.environmentVariable("SLAM_DUNK_KEYSTORE_PASSWORD").orNull
 
 android {
-    namespace = "ch.vamr.slamdunk"
+    namespace = "io.github.slam_dunk_app.slamdunk"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "ch.vamr.slamdunk"
+        applicationId = "io.github.slam_dunk_app.slamdunk"
         minSdk = 29
         targetSdk = 37
         versionCode = appVersionCode

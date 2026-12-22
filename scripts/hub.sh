@@ -11,7 +11,7 @@ usage() {
   cat <<USAGE
 Usage: $0 [--no-browser] [--build | --pull]
 
-Starts the hub on http://localhost:\${VAMR_HUB_PORT:-8080} and opens it.
+Starts the hub on http://localhost:\${SLAM_DUNK_HUB_PORT:-8080} and opens it.
 Pulls the pre-built backend image on first run unless --build is passed.
 
   --no-browser   only print the address
@@ -19,11 +19,11 @@ Pulls the pre-built backend image on first run unless --build is passed.
   --pull         pull the latest pre-built backend image before starting
 
 Environment:
-  VAMR_HUB_PORT     port (default 8080)
-  VAMR_HUB_LIBRARY  where runs are kept (default ./library)
-  VAMR_HUB_RATE     playback speed for the backend (default 1.0; lower it if
+  SLAM_DUNK_HUB_PORT     port (default 8080)
+  SLAM_DUNK_HUB_LIBRARY  where runs are kept (default ./library)
+  SLAM_DUNK_HUB_RATE     playback speed for the backend (default 1.0; lower it if
                     this computer can't keep up)
-  VAMR_IMAGE        Docker image to use (default ${VAMR_IMAGE})
+  SLAM_DUNK_IMAGE        Docker image to use (default ${SLAM_DUNK_IMAGE})
 USAGE
 }
 
@@ -48,21 +48,21 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-export VAMR_HUB_PORT="${VAMR_HUB_PORT:-8080}"
-export VAMR_HUB_LIBRARY="${VAMR_HUB_LIBRARY:-${REPO_ROOT}/library}"
-mkdir -p "${VAMR_HUB_LIBRARY}"
-export VAMR_HUB_LIBRARY="$(cd "${VAMR_HUB_LIBRARY}" && pwd)"
+export SLAM_DUNK_HUB_PORT="${SLAM_DUNK_HUB_PORT:-8080}"
+export SLAM_DUNK_HUB_LIBRARY="${SLAM_DUNK_HUB_LIBRARY:-${REPO_ROOT}/library}"
+mkdir -p "${SLAM_DUNK_HUB_LIBRARY}"
+export SLAM_DUNK_HUB_LIBRARY="$(cd "${SLAM_DUNK_HUB_LIBRARY}" && pwd)"
 # Run the container as the calling user, so that the library belongs to them.
 # Rootless Docker already maps the container's root to the calling user.
 if docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q rootless; then
-  export VAMR_UID=0 VAMR_GID=0
+  export SLAM_DUNK_UID=0 SLAM_DUNK_GID=0
 else
-  export VAMR_UID="$(id -u)" VAMR_GID="$(id -g)"
+  export SLAM_DUNK_UID="$(id -u)" SLAM_DUNK_GID="$(id -g)"
 fi
 
-URL="http://localhost:${VAMR_HUB_PORT}"
+URL="http://localhost:${SLAM_DUNK_HUB_PORT}"
 # The name phones show for this laptop.
-export VAMR_HUB_NAME="${VAMR_HUB_NAME:-$(hostname 2>/dev/null || uname -n)}"
+export SLAM_DUNK_HUB_NAME="${SLAM_DUNK_HUB_NAME:-$(hostname 2>/dev/null || uname -n)}"
 
 # The hub finds the phone at this laptop's gateway: the laptop is on the
 # phone's hotspot, so the phone is its router. The container can't see the
@@ -96,7 +96,7 @@ network_json() {
 }
 
 report_network() {
-  local target="${VAMR_HUB_LIBRARY}/.network.json"
+  local target="${SLAM_DUNK_HUB_LIBRARY}/.network.json"
   while true; do
     network_json > "${target}.tmp" && mv "${target}.tmp" "${target}"
     sleep 2
@@ -120,7 +120,7 @@ trap 'exit 0' INT TERM
 
 for _ in $(seq 1 60); do
   if curl -fsS "${URL}/api/recordings" >/dev/null 2>&1; then break; fi
-  if [ "$(docker inspect -f '{{.State.Running}}' vamr_hub 2>/dev/null)" != "true" ]; then
+  if [ "$(docker inspect -f '{{.State.Running}}' slam_dunk_hub 2>/dev/null)" != "true" ]; then
     "${COMPOSE[@]}" --profile hub logs hub
     echo "The hub didn't start (see above)."
     exit 1
@@ -131,7 +131,7 @@ done
 echo
 echo "============================================================"
 echo " SLAM Dunk Hub: ${URL}"
-echo " Recordings and runs are kept in ${VAMR_HUB_LIBRARY}"
+echo " Recordings and runs are kept in ${SLAM_DUNK_HUB_LIBRARY}"
 echo " To pair a phone, connect this laptop to the phone's hotspot."
 echo " Ctrl-C stops it."
 echo "============================================================"

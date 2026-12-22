@@ -1,6 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
-    id("vamr.design.tokens")
+    id("slamdunk.design.tokens")
 }
 
 kotlin { jvmToolchain(21) }
@@ -17,6 +17,6 @@ tasks.test {
     useJUnitPlatform()
     // The tests read the design's scenarios and, for the token conformance check, the canonical
     // tokens the design writes (npm run tokens).
-    systemProperty("vamr.design", rootDir.resolve("../design").canonicalPath)
+    systemProperty("slamdunk.design", rootDir.resolve("../design").canonicalPath)
     inputs.file(rootDir.resolve("../design/scenarios.json"))
 }

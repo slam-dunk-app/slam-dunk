@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "ch.vamr.calibration"
+    namespace = "io.github.slam_dunk_app.calibration"
     compileSdk = 37
 
     defaultConfig {

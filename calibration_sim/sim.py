@@ -475,7 +475,7 @@ def paper_height(phone, x, y):
 
 
 def corner_world(phone):
-    """The board's inner corners in the world, by id (as ch.vamr.calibration.Board numbers them)."""
+    """The board's inner corners in the world, by id (as io.github.slam_dunk_app.calibration.Board numbers them)."""
     s = phone["square_mm"] / 1000
     ids = np.arange((SQUARES_X - 1) * (SQUARES_Y - 1))
     x = (ids % (SQUARES_X - 1) + 1 - SQUARES_X / 2) * s

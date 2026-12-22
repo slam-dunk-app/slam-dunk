@@ -34,13 +34,13 @@ other backends are not built yet.
 | [`design/`](design) | The app's design system and behaviour | [`design/README.md`](design/README.md) |
 | [`hub/`](hub) | Web app: pairing, library, processing, viewer | [`hub/README.md`](hub/README.md), [`docs/phone-transfer.md`](docs/phone-transfer.md) |
 | [`ros2_ws/`](ros2_ws), [`docker/`](docker) | Dataset player and OpenVINS backend | [`docs/backend-interface.md`](docs/backend-interface.md), [`docs/backend-tutorial.md`](docs/backend-tutorial.md) |
-| [`vamr_dataset/`](vamr_dataset) | Writes and checks the dataset format | [`docs/dataset-format.md`](docs/dataset-format.md) |
+| [`slam_dunk_dataset/`](slam_dunk_dataset) | Writes and checks the dataset format | [`docs/dataset-format.md`](docs/dataset-format.md) |
 
 ## Development
 
 | Part | Needs |
 |---|---|
-| `vamr_dataset/` | [uv](https://docs.astral.sh/uv/) |
+| `slam_dunk_dataset/` | [uv](https://docs.astral.sh/uv/) |
 | `design/` | Node.js 24; Chromium and ffmpeg for the smoke test, stills and videos |
 | `android/` | JDK 21, the Android SDK (platform 37, build-tools 36.0.0); uv and Node.js for some tests |
 | `ros2_ws/`, `hub/` | Docker; Node.js 22+ to work on the hub's web app |
@@ -50,7 +50,7 @@ Nix users (`nix develop`); Nix is optional.
 
 ```sh
 uv run check-dataset <dataset-dir>                      # check a recording
-uv run pytest vamr_dataset/tests                        # Python tests
+uv run pytest slam_dunk_dataset/tests                        # Python tests
 ./scripts/run_tests.sh                                  # backend and hub tests, in Docker
 ```
 

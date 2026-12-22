@@ -230,7 +230,7 @@ HARDER = [
     "the phone reports its readout time 4 % too long",
 ]
 
-# The board, as ch.vamr.calibration.Board has it.
+# The board, as io.github.slam_dunk_app.calibration.Board has it.
 SQUARES_X = 5
 SQUARES_Y = 7
 MARKER_RATIO = 0.75

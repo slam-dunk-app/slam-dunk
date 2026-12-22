@@ -26,6 +26,9 @@ import {
   ownValuesDetail,
   resultSummary,
   rows,
+  AUTO,
+  COMPRESSION,
+  exposureLine,
   SETTINGS,
   TEXT,
   type Capability,
@@ -200,31 +203,67 @@ function mark(r: Row): HTMLElement {
 }
 
 function settings(s: AppState, ctx: PageContext): HTMLElement {
-  const toggle = (key: Toggle) =>
+  // The head of a setting with a control below it: the name, an "Auto" switch beside it if it has
+  // one, and the detail under both. The same space above the name in every block, whatever follows.
+  const head = (name: string, detail: string | null, auto: HTMLElement | null) =>
     h(
       "div",
-      { class: "row row-switch" },
-      h(
-        "span",
-        { class: "row-text", id: `setting-${key}` },
-        h("b", {}, SETTINGS[key].name),
-        h("small", {}, SETTINGS[key].detail),
-      ),
+      { class: "setting-head row-text" },
+      h("div", { class: "setting-name" }, h("b", {}, name), auto),
+      detail === null ? null : h("small", {}, detail),
+    );
+  const title = (key: "exposure" | "compression") => head(SETTINGS[key].name, null, null);
+  const knob = () => h("i", { class: "switch-knob" });
+  const toggle = (key: Toggle) => {
+    const t = SETTINGS[key];
+    const on = toggleOn(s.settings, key);
+    if (!("label" in t)) {
+      return h(
+        "div",
+        { class: "row row-switch" },
+        h(
+          "span",
+          { class: "row-text", id: `setting-${key}` },
+          h("b", {}, t.name),
+          "detail" in t ? h("small", {}, t.detail) : null,
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "switch",
+            role: "switch",
+            "aria-checked": String(on),
+            "aria-labelledby": `setting-${key}`,
+            "data-action": `toggle:${key}`,
+            "data-key": `toggle-${key}`,
+            "data-switch": key,
+          },
+          knob(),
+        ),
+      );
+    }
+    // A setting with an Automatic switch: its name and what it is, then "Auto" and the switch,
+    // which take the tap together.
+    return head(
+      t.name,
+      "detail" in t ? t.detail : null,
       h(
         "button",
         {
           type: "button",
-          class: "switch",
+          class: "auto-switch",
           role: "switch",
-          "aria-checked": String(toggleOn(s.settings, key)),
-          "aria-labelledby": `setting-${key}`,
+          "aria-checked": String(on),
+          "aria-label": t.label,
           "data-action": `toggle:${key}`,
           "data-key": `toggle-${key}`,
-          "data-switch": key,
         },
-        h("i", { class: "switch-knob" }),
+        h("span", { "aria-hidden": "true" }, AUTO),
+        h("i", { class: "switch", "data-switch": key }, knob()),
       ),
     );
+  };
   // The camera first: the frame rates depend on it.
   return h(
     "div",
@@ -234,9 +273,9 @@ function settings(s: AppState, ctx: PageContext): HTMLElement {
       { class: "rows" },
       cameraGroup(s, toggle),
       h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
-      h("div", { class: "setting-group" }, toggle("autoExposure"), ...exposure(s)),
+      h("div", { class: "setting-group" }, title("exposure"), ...exposure(s)),
       h("div", { class: "setting-group" }, toggle("autoGrid"), ...grids(s)),
-      toggle("losslessImages"),
+      h("div", { class: "setting-group" }, title("compression"), ...compression(s)),
       toggle("imu"),
       toggle("gps"),
       // Only where the device has them.
@@ -632,8 +671,8 @@ function frameRates(s: AppState): (HTMLElement | null)[] {
 }
 
 /**
- * The exposure control below the Automatic exposure switch, and the note under it. The thumb
- * sits on the choice that applies; greyed out while automatic is on.
+ * The exposure control, the line saying what the choice in use does, and the note under them. The
+ * thumb sits on the choice that applies.
  */
 function exposure(s: AppState): (HTMLElement | null)[] {
   const on = s.settings.exposure;
@@ -649,13 +688,12 @@ function exposure(s: AppState): (HTMLElement | null)[] {
       style: `--count: ${EXPOSURE_CHOICES.length}`,
       role: "radiogroup",
       "aria-label": TEXT.exposureGroup,
-      "aria-disabled": String(on.auto),
       "data-segmented": "exposure",
       "data-thumb": String(EXPOSURE_CHOICES.indexOf(used)),
     },
     h("i", { class: "frame-rates-thumb", "aria-hidden": "true" }),
     ...EXPOSURE_CHOICES.map((c) => {
-      const can = c === "start" || (manual && exposureFits(s, c));
+      const can = typeof c !== "number" || (manual && exposureFits(s, c));
       const classes = [
         "frame-rate",
         can ? "" : "option-unavailable",
@@ -670,7 +708,7 @@ function exposure(s: AppState): (HTMLElement | null)[] {
           role: "radio",
           "aria-checked": String(c === used),
           "aria-label": exposureLabel(c, mains, c === chosen),
-          disabled: on.auto || !can,
+          disabled: !can,
           "data-action": `exposure:${c}`,
           "data-key": `exposure-${c}`,
         },
@@ -678,7 +716,40 @@ function exposure(s: AppState): (HTMLElement | null)[] {
       );
     }),
   );
-  return [group, noteLine(note)];
+  return [group, h("p", { class: "setting-note" }, exposureLine(used, mains)), noteLine(note)];
+}
+
+/** The compression control, JPEG or lossless, and the line saying what the one in use does. */
+function compression(s: AppState): HTMLElement[] {
+  const used = COMPRESSION.findIndex((i) => i.lossless === s.settings.losslessImages);
+  const group = h(
+    "div",
+    {
+      class: "frame-rates",
+      style: `--count: ${COMPRESSION.length}`,
+      role: "radiogroup",
+      "aria-label": TEXT.compressionGroup,
+      "data-segmented": "compression",
+      "data-thumb": String(used),
+    },
+    h("i", { class: "frame-rates-thumb", "aria-hidden": "true" }),
+    ...COMPRESSION.map((i, n) =>
+      h(
+        "button",
+        {
+          type: "button",
+          class: ["frame-rate", n === used ? "option-in-use" : ""].filter(Boolean).join(" "),
+          role: "radio",
+          "aria-checked": String(n === used),
+          "aria-label": i.text,
+          "data-action": `compression:${i.lossless ? "lossless" : "jpeg"}`,
+          "data-key": `compression-${i.lossless ? "lossless" : "jpeg"}`,
+        },
+        i.text,
+      ),
+    ),
+  );
+  return [group, h("p", { class: "setting-note" }, COMPRESSION[used]?.line ?? "")];
 }
 
 /**

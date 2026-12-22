@@ -27,6 +27,6 @@ unlock_truth() { chmod 755 "$out"/*/truth 2>/dev/null || true; }
 trap unlock_truth EXIT
 chmod 000 "$out"/*/truth 2>/dev/null || true
 (cd "$here/../android" && VAMR_SIM="$out/$name/recording" VAMR_SIM_OUT="$out/$name/result" \
-    ./gradlew :app:testDebugUnitTest --tests "ch.vamr.slamdunk.calibration.SimulatedPhoneTest.calibrates a simulated phone" ${GRADLE_ARGS:-})
+    ./gradlew :app:testDebugUnitTest --tests "io.github.slam_dunk_app.slamdunk.calibration.SimulatedPhoneTest.calibrates a simulated phone" ${GRADLE_ARGS:-})
 unlock_truth
 uv run "$here/evaluate.py" "$out"

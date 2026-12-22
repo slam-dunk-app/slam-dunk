@@ -2,7 +2,7 @@
 # Sourced by scripts/hub.sh, scripts/run_demo.sh, and scripts/run_tests.sh;
 # requires REPO_ROOT to be set by the caller.
 
-export VAMR_IMAGE="${VAMR_IMAGE:-ghcr.io/slam-dunk-app/slam-dunk:latest}"
+export SLAM_DUNK_IMAGE="${SLAM_DUNK_IMAGE:-ghcr.io/slam-dunk-app/slam-dunk:latest}"
 export DOCKER_BUILDKIT=1
 export COMPOSE_DOCKER_CLI_BUILD=1
 
@@ -20,7 +20,7 @@ _backend_cache_ref() {
   if [ -z "${arch}" ]; then
     return 0
   fi
-  repo="${VAMR_IMAGE}"
+  repo="${SLAM_DUNK_IMAGE}"
   if [[ "${repo##*/}" == *:* ]]; then
     repo="${repo%:*}"
   fi
@@ -31,7 +31,7 @@ _backend_cache_ref() {
 
 build_backend_image() {
   local cache_ref cache_args=()
-  echo "Building backend image (${VAMR_IMAGE})..."
+  echo "Building backend image (${SLAM_DUNK_IMAGE})..."
   if docker buildx version >/dev/null 2>&1; then
     cache_ref="$(_backend_cache_ref)"
     if [ -n "${cache_ref}" ] && docker manifest inspect "${cache_ref}" >/dev/null 2>&1; then
@@ -40,17 +40,17 @@ build_backend_image() {
     docker buildx build \
       --load \
       --file "${REPO_ROOT}/docker/Dockerfile" \
-      --tag "${VAMR_IMAGE}" \
+      --tag "${SLAM_DUNK_IMAGE}" \
       ${cache_args[@]+"${cache_args[@]}"} \
       "${REPO_ROOT}"
   else
-    docker compose -f "${REPO_ROOT}/docker/docker-compose.yml" build vamr_backend
+    docker compose -f "${REPO_ROOT}/docker/docker-compose.yml" build slam_dunk_backend
   fi
 }
 
 ensure_backend_image() {
   local mode="${1:-auto}"
-  if [ "${mode}" = "auto" ] && [ "${VAMR_BUILD:-0}" = "1" ]; then
+  if [ "${mode}" = "auto" ] && [ "${SLAM_DUNK_BUILD:-0}" = "1" ]; then
     mode="build"
   fi
 
@@ -59,22 +59,22 @@ ensure_backend_image() {
       build_backend_image
       ;;
     pull)
-      echo "Pulling backend image (${VAMR_IMAGE})..."
-      docker pull "${VAMR_IMAGE}"
+      echo "Pulling backend image (${SLAM_DUNK_IMAGE})..."
+      docker pull "${SLAM_DUNK_IMAGE}"
       ;;
     auto)
-      if docker image inspect "${VAMR_IMAGE}" >/dev/null 2>&1; then
+      if docker image inspect "${SLAM_DUNK_IMAGE}" >/dev/null 2>&1; then
         if command -v git >/dev/null 2>&1 && \
            git -C "${REPO_ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1 && \
            [ -n "$(git -C "${REPO_ROOT}" status --porcelain -- \
-             docker ros2_ws hub vamr_msgs vamr_dataset/src/vamr_dataset/recording.schema.json 2>/dev/null)" ]; then
-          echo "Note: local backend files have uncommitted changes; pass --build to rebuild ${VAMR_IMAGE}."
+             docker ros2_ws hub slam_dunk_msgs slam_dunk_dataset/src/slam_dunk_dataset/recording.schema.json 2>/dev/null)" ]; then
+          echo "Note: local backend files have uncommitted changes; pass --build to rebuild ${SLAM_DUNK_IMAGE}."
         fi
         return 0
       fi
-      echo "Pulling pre-built backend image (${VAMR_IMAGE})..."
-      if ! docker pull "${VAMR_IMAGE}"; then
-        echo "Pre-built image unavailable (${VAMR_IMAGE}); building locally instead..." >&2
+      echo "Pulling pre-built backend image (${SLAM_DUNK_IMAGE})..."
+      if ! docker pull "${SLAM_DUNK_IMAGE}"; then
+        echo "Pre-built image unavailable (${SLAM_DUNK_IMAGE}); building locally instead..." >&2
         build_backend_image
       fi
       ;;

@@ -91,26 +91,16 @@ export interface Settings {
 
 /** The settings that are switches. */
 export type Toggle =
-  | "autoCamera"
-  | "autoFrameRate"
-  | "autoExposure"
-  | "autoGrid"
-  | "losslessImages"
-  | "imu"
-  | "gps"
-  | "magnetometer"
-  | "barometer";
+  "autoCamera" | "autoFrameRate" | "autoGrid" | "imu" | "gps" | "magnetometer" | "barometer";
 
 export const toggleOn = (on: Settings, t: Toggle): boolean =>
   t === "autoCamera"
     ? on.camera === "auto"
     : t === "autoFrameRate"
       ? on.frameRate === "auto"
-      : t === "autoExposure"
-        ? on.exposure.auto
-        : t === "autoGrid"
-          ? on.grid === "auto"
-          : on[t];
+      : t === "autoGrid"
+        ? on.grid === "auto"
+        : on[t];
 
 /** A frame of a recording, used as its thumbnail: a crop of a feed image. */
 export interface Thumbnail {
@@ -181,8 +171,8 @@ export interface Measurements {
   /** Bytes written per second of recording, at the rate in use. */
   readonly dataRate: number;
   /**
-   * The local power grid, guessed from the country (see grid.ts). Shown only as the grid in use
-   * while the grid setting is automatic; the country never is.
+   * The local power grid guessed (see guessGrid in grid.ts). Shown only as the grid in use while
+   * the grid setting is automatic; where the guess comes from never is.
    */
   readonly mainsHz: MainsHz;
 }
@@ -429,6 +419,8 @@ export type AppEvent =
   | { readonly type: "pickExposure"; readonly choice: ExposureChoice }
   /** Tap on a segment of the power grid control. */
   | { readonly type: "pickGrid"; readonly mains: MainsHz }
+  /** Tap on a segment of the compression control: JPEG or lossless. */
+  | { readonly type: "pickImages"; readonly lossless: boolean }
   | { readonly type: "selectRecording"; readonly id: string }
   | { readonly type: "deleteRecording"; readonly id: string }
   /** Bring back the recording deleted last, while its undo card is up. */
@@ -461,7 +453,7 @@ export type AppEvent =
   | { readonly type: "frameRatesChanged"; readonly frameRates: readonly FrameRate[] }
   /** The device's cameras changed: the settings came from a backup made on another phone. */
   | { readonly type: "camerasChanged"; readonly cameras: readonly Camera[] }
-  /** The app started in a country on another power grid. */
+  /** A new guess of the power grid: the camera reported another, or the app started. */
   | { readonly type: "mainsChanged"; readonly mainsHz: MainsHz }
   | { readonly type: "storageFull" }
   /** The user left the app (home, another app, screen off): a recording stops. */
@@ -572,7 +564,7 @@ export const possibleRates = (s: AppState): readonly FrameRate[] =>
  * automatic picks a rate the time fits (behaviour.md, "Exposure").
  */
 export function exposureFits(s: AppState, c: ExposureChoice): boolean {
-  if (c === "start" || s.settings.frameRate === "auto") return true;
+  if (typeof c !== "number" || s.settings.frameRate === "auto") return true;
   const rate = frameRate(s);
   return rate === null || fitsFrame(exposureMs(c, grid(s)), rate);
 }
@@ -737,10 +729,6 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
         const choice: GridSetting = s.settings.grid === "auto" ? grid(s) : "auto";
         return { ...s, settings: { ...s.settings, grid: choice } };
       }
-      if (e.setting === "autoExposure") {
-        const exposure = { ...s.settings.exposure, auto: !s.settings.exposure.auto };
-        return { ...s, settings: { ...s.settings, exposure } };
-      }
       if (e.setting !== "autoFrameRate") {
         return { ...s, settings: { ...s.settings, [e.setting]: !s.settings[e.setting] } };
       }
@@ -770,12 +758,16 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
         : { ...s, settings: { ...s.settings, frameRate: e.rate } };
 
     case "pickExposure": {
-      // Only while automatic is off, and a time only with manual exposure and if it fits.
-      const on = s.settings.exposure;
+      // A time only with manual exposure and if it fits.
       const manual = cameraCapabilities(s).manualExposure;
-      if (on.auto || on.choice === e.choice) return s;
-      if (e.choice !== "start" && (!manual || !exposureFits(s, e.choice))) return s;
-      return { ...s, settings: { ...s.settings, exposure: { ...on, choice: e.choice } } };
+      if (s.settings.exposure === e.choice) return s;
+      if (typeof e.choice === "number" && (!manual || !exposureFits(s, e.choice))) return s;
+      return { ...s, settings: { ...s.settings, exposure: e.choice } };
+    }
+
+    case "pickImages": {
+      if (s.settings.losslessImages === e.lossless) return s;
+      return { ...s, settings: { ...s.settings, losslessImages: e.lossless } };
     }
 
     case "pickGrid":
@@ -805,6 +797,8 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       return { ...s, measurements: { ...s.measurements, cameras: e.cameras } };
 
     case "mainsChanged":
+      // A recording keeps the grid it started with, like its exposure.
+      if (s.recording) return s;
       return { ...s, measurements: { ...s.measurements, mainsHz: e.mainsHz } };
 
     case "selectRecording": {

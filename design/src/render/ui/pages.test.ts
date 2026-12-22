@@ -89,21 +89,17 @@ describe("settings page", () => {
     expect(switches.map((s) => s.getAttribute("aria-checked"))).toEqual([
       "true",
       "true",
-      "false",
       "true",
-      "false",
       "true",
       "false",
       "false",
       "true",
     ]);
-    // The camera first: the frame rates depend on it. JPEG by default: lossless is off.
+    // The camera first: the frame rates depend on it.
     expect(switchLabels(el)).toEqual([
       "Automatic camera",
       "Automatic frame rate",
-      "Automatic exposure",
       "Automatic power grid",
-      "Lossless images",
       "IMU",
       "GPS",
       "Magnetometer",
@@ -119,30 +115,42 @@ describe("settings page", () => {
     expect(switchLabels(web)).toEqual([
       "Automatic camera",
       "Automatic frame rate",
-      "Automatic exposure",
       "Automatic power grid",
-      "Lossless images",
       "IMU",
       "GPS",
     ]);
   });
 
-  it("turns lossless images on and off", () => {
-    expect(
-      render("settings", {})
-        .querySelector('[data-action="toggle:losslessImages"]')
-        ?.getAttribute("aria-checked"),
-    ).toBe("false");
-    expect(
-      render("settings", { losslessImages: true })
-        .querySelector('[data-action="toggle:losslessImages"]')
-        ?.getAttribute("aria-checked"),
-    ).toBe("true");
+  it("names the settings with an Automatic switch for what they set", () => {
+    const rows = [...render("settings", {}).querySelectorAll<HTMLElement>(".auto-switch")].map(
+      (b) => b.closest(".setting-head")?.querySelector("b")?.textContent,
+    );
+    expect(rows).toEqual(["Camera", "Frame rate", "Power grid"]);
+  });
+
+  it("offers JPEG and lossless compression, JPEG by default, and says what each does", () => {
+    const inUse = (el: HTMLElement) => {
+      const control = el.querySelector('[data-segmented="compression"]');
+      return [
+        control?.querySelector('[aria-checked="true"]')?.textContent,
+        control?.nextElementSibling?.textContent,
+      ];
+    };
+    expect(inUse(render("settings", {}))).toEqual([
+      "JPEG",
+      "Much smaller files, with a slight loss of detail.",
+    ]);
+    expect(inUse(render("settings", { losslessImages: true }))).toEqual([
+      "Lossless",
+      "Exact pixels, in much larger files.",
+    ]);
   });
 
   const switchLabels = (el: HTMLElement) =>
     [...el.querySelectorAll<HTMLElement>('[role="switch"]')].map(
-      (s) => el.querySelector(`#${s.getAttribute("aria-labelledby") ?? ""} b`)?.textContent,
+      (s) =>
+        s.getAttribute("aria-label") ??
+        el.querySelector(`#${s.getAttribute("aria-labelledby") ?? ""} b`)?.textContent,
     );
   describe("exposure", () => {
     const control = (el: HTMLElement) =>
@@ -160,42 +168,46 @@ describe("settings page", () => {
 
     it("is one flicker period by default: 10 ms on a 50 Hz grid", () => {
       const el = render("settings");
-      expect(control(el)?.getAttribute("aria-disabled")).toBe("false");
       expect(segments(el)).toEqual([
-        ["At start", "false", true],
+        ["Adaptive", "false", true],
+        ["Locked", "false", true],
         ["10 ms", "true", true],
         ["20 ms", "false", true],
       ]);
-      expect(notes(el)).toEqual([]);
+      expect(notes(el)).toEqual(["Fixed exposure time of 10 ms."]);
     });
 
     it("names the times of a 60 Hz grid", () => {
       const el = render("settings", { mainsHz: 60 });
-      expect(segments(el).map(([text]) => text)).toEqual(["At start", "8.3 ms", "16.7 ms"]);
+      expect(segments(el).map(([text]) => text)).toEqual([
+        "Adaptive",
+        "Locked",
+        "8.3 ms",
+        "16.7 ms",
+      ]);
       expect(control(el)?.querySelector(".option-in-use")?.getAttribute("aria-label")).toBe(
         "8.3 milliseconds",
       );
     });
 
-    it("is greyed out while automatic, keeping the choice", () => {
-      const el = render("settings", { exposure: { auto: true, choice: 2 } });
-      expect(control(el)?.getAttribute("aria-disabled")).toBe("true");
-      expect(segments(el).map(([, checked, tappable]) => [checked, tappable])).toEqual([
-        ["false", false],
-        ["false", false],
-        ["true", false],
+    it("says what each choice does", () => {
+      const line = (exposure: "adaptive" | "start" | 2) => notes(render("settings", { exposure }));
+      expect(line("adaptive")).toEqual(["Adjusts exposure automatically during recording."]);
+      expect(line("start")).toEqual([
+        "Selects a fixed exposure automatically at the start of a recording.",
       ]);
-      expect(notes(el)).toEqual([]);
+      expect(line(2)).toEqual(["Fixed exposure time of 20 ms."]);
     });
 
     it("dims two periods at a manual 60 fps, and says why", () => {
       const el = render("settings", { frameRate: 60 });
       expect(segments(el)).toEqual([
-        ["At start", "false", true],
+        ["Adaptive", "false", true],
+        ["Locked", "false", true],
         ["10 ms", "true", true],
         ["20 ms", "false", false],
       ]);
-      expect(notes(el)).toEqual(["20 ms needs 30 fps or less."]);
+      expect(notes(el)).toEqual(["Fixed exposure time of 10 ms.", "20 ms needs 30 fps or less."]);
       expect(render("settings", { frameRate: 60, mainsHz: 60 }).textContent).toContain(
         "16.7 ms needs 30 fps or less.",
       );
@@ -206,7 +218,7 @@ describe("settings page", () => {
         frameRate: 15,
         frameRates: [10, 15, 30],
         autoFrameRates: [10, 30],
-        exposure: { auto: true, choice: 1 },
+        exposure: "adaptive",
       });
       expect(lines(el)).toEqual(["15 fps needs an exposure time set. Recording at 10 fps."]);
     });
@@ -214,13 +226,15 @@ describe("settings page", () => {
     it("can only fix it at the start without manual exposure", () => {
       const el = render("settings", { profile: "laptop", web: {} });
       expect(segments(el)).toEqual([
-        ["At start", "true", true],
+        ["Adaptive", "false", true],
+        ["Locked", "true", true],
         ["10 ms", "false", false],
         ["20 ms", "false", false],
       ]);
       expect(control(el)?.querySelector(".option-chosen")?.textContent).toBe("10 ms");
       expect(notes(el)).toEqual([
-        "10 ms needs manual exposure, which this camera doesn't have. Fixing it at the start instead.",
+        "Selects a fixed exposure automatically at the start of a recording.",
+        "10 ms needs manual exposure, which this camera doesn't have. Using Locked instead.",
       ]);
     });
   });
@@ -252,7 +266,7 @@ describe("settings page", () => {
     });
   });
 
-  const group = (el: HTMLElement, key: "camera" | "frameRate") =>
+  const group = (el: HTMLElement, key: "camera" | "frameRate" | "grid") =>
     el.querySelector<HTMLElement>(`[data-segmented="${key}"]`);
   /** The rates as [figure, checked, tappable], and the lines below them. */
   const rates = (el: HTMLElement) =>
@@ -260,9 +274,21 @@ describe("settings page", () => {
       (b) => [b.textContent, b.getAttribute("aria-checked"), !b.disabled],
     );
   const lines = (el: HTMLElement) =>
-    [...(group(el, "frameRate")?.parentElement?.querySelectorAll(".setting-note") ?? [])].map(
-      (p) => p.textContent,
+    [
+      ...(group(el, "frameRate")?.parentElement?.querySelectorAll(
+        ".setting-note-info, .setting-note-warning",
+      ) ?? []),
+    ].map((p) => p.textContent);
+
+  it("says what the frame rate and the power grid are", () => {
+    const el = render("settings");
+    const line = (key: "frameRate" | "grid") =>
+      group(el, key)?.parentElement?.querySelector(".row-text small")?.textContent;
+    expect(line("frameRate")).toBe("Images recorded per second.");
+    expect(line("grid")).toBe(
+      "Lights flicker with the local electricity grid. Exposure times match it to avoid brightness bands.",
     );
+  });
 
   it("shows the rate automatic picked, greyed out", () => {
     const el = render("settings");
@@ -291,7 +317,7 @@ describe("settings page", () => {
   });
 
   it("dims 60 fps at two periods, and says why", () => {
-    const el = render("settings", { frameRate: 30, exposure: { auto: false, choice: 2 } });
+    const el = render("settings", { frameRate: 30, exposure: 2 });
     expect(rates(el)).toEqual([
       ["10", "false", true],
       ["15", "false", true],
@@ -302,7 +328,7 @@ describe("settings page", () => {
     const sixty = render("settings", {
       frameRate: 30,
       mainsHz: 60,
-      exposure: { auto: false, choice: 2 },
+      exposure: 2,
     });
     expect(lines(sixty)).toEqual(["60 fps needs an exposure of 8.3 ms."]);
   });
@@ -319,7 +345,7 @@ describe("settings page", () => {
   });
 
   it("outlines a chosen rate the exposure time rules out, as from a backup", () => {
-    const el = render("settings", { frameRate: 60, exposure: { auto: false, choice: 2 } });
+    const el = render("settings", { frameRate: 60, exposure: 2 });
     expect(group(el, "frameRate")?.querySelector(".option-chosen")?.textContent).toBe("60");
     expect(group(el, "frameRate")?.querySelector(".option-in-use")?.textContent).toBe("30");
     expect(lines(el)).toEqual(["60 fps needs an exposure of 10 ms. Recording at 30 fps."]);

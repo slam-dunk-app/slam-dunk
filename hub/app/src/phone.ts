@@ -1,6 +1,6 @@
 // The phone, in three places: a chip in the top bar with the connection in a word or two, a
 // panel with the details (paired phones, recordings from before pairing), and the pairing
-// screen with the QR code. The hub does the work (hub/vamr_hub/phones.py); this only shows it.
+// screen with the QR code. The hub does the work (hub/slam_dunk_hub/phones.py); this only shows it.
 
 import qrcode from "qrcode-generator";
 import { api, type PhonesInfo } from "./api";
