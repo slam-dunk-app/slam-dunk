@@ -4,20 +4,27 @@
       recording.json   what the hub knows about the recording (see Recording)
       data/            the recording itself (recording.yaml, bag/)
       upload/          while it is uploaded from the browser or fetched from a phone
+      viewer/          its camera images for the viewer, made when first asked for
+                       (see viewer_file.py)
     runs/<id>/
       run.json         what the hub knows about the run (see Run)
       output/          the backend's output (bag/, result.json), see demo.launch.py
-      viewer/          the file the viewer opens (see viewer_file.py)
       log.txt          the backend's log
 
 A recording comes in by upload or from a paired phone, and is checked once
-it is complete. Processing it makes a run; a recording can have several.
-Deleting a recording deletes its runs. Runs are processed one at a time: the
-backend needs the whole computer to keep up with the recording.
+it is complete. Processing it with a backend (backends.py) makes a run, the
+recording's result from that backend; processing it with the same backend
+again replaces it. Deleting a recording deletes its runs. Runs are processed
+one at a time: a backend needs the whole computer to keep up with the
+recording.
+
+The viewer opens a recording's images and each run's output bag as they are,
+so the images are downloaded once however many backends ran on them.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -35,6 +42,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+from slam_dunk_hub import backends
 
 # How fast the recording is played to the backend (1.0 = as recorded). OpenVINS
 # only gets good results if it keeps up; on a slow computer, lower it.
@@ -69,16 +78,25 @@ class Run:
     id: str
     recording_id: str
     created: float
+    # The backend that made it (backends.py): its id, and its name as it was then, so that a
+    # run still says what made it if the backend is gone. Runs from before there was a choice
+    # are OpenVINS's.
+    backend: str = "openvins"
+    backend_name: str = "OpenVINS"
+    # Whether the backend used the IMU: then the run's world z points up and positions are in
+    # metres; otherwise orientation and scale are arbitrary (backends.Backend.inertial).
+    inertial: bool = True
     # queued -> processing -> done, or failed
     status: str = "queued"
-    # While processing: "playing", "finishing" (backend catching up), "preparing"
-    # (making the viewer file).
+    # While processing: "playing", "finishing" (backend catching up).
     phase: str | None = None
     progress: float | None = None
     message: str | None = None
     stats: dict[str, Any] = field(default_factory=dict)
     # Whether log.txt exists; set when read, not stored.
     has_log: bool = False
+    # How many files the output bag has (rosbag2 may split a bag); set when read, not stored.
+    outputs: int = 0
 
 
 class Library:
@@ -91,6 +109,11 @@ class Library:
         self._queue: queue.Queue[str] = queue.Queue()
         self._process: subprocess.Popen[str] | None = None
         self._processing: str | None = None
+        # Viewer files are made one at a time.
+        self._viewer_lock = threading.Lock()
+        # Held while a backend runs, and while a viewer file is made that encodes images: both
+        # take the whole computer, and a backend that falls behind gets worse results.
+        self._machine = threading.Lock()
         _migrate(self.root)
         self._recover()
         threading.Thread(target=self._work, daemon=True, name="worker").start()
@@ -133,6 +156,7 @@ class Library:
         except FileNotFoundError:
             raise KeyError(run_id) from None
         run.has_log = (path.parent / "log.txt").is_file()
+        run.outputs = len(_segments(path.parent / "output" / "bag")) if run.status == "done" else 0
         return run
 
     def recordings(self) -> list[Recording]:
@@ -158,6 +182,12 @@ class Library:
             runs.setdefault(run.recording_id, []).append(asdict(run))
         return [{**asdict(rec), "runs": runs.get(rec.id, [])} for rec in self.recordings()]
 
+    def recording_overview(self, recording_id: str) -> dict[str, Any]:
+        """One recording with its runs, newest first."""
+        rec = self.recording(recording_id)
+        runs = [asdict(r) for r in self.runs() if r.recording_id == recording_id]
+        return {**asdict(rec), "runs": runs}
+
     def _save(self, item: Recording | Run) -> None:
         if isinstance(item, Recording):
             path = self.recording_dir(item.id) / "recording.json"
@@ -165,6 +195,7 @@ class Library:
             path = self.run_dir(item.id) / "run.json"
         data = asdict(item)
         data.pop("has_log", None)
+        data.pop("outputs", None)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         tmp.replace(path)
@@ -189,6 +220,12 @@ class Library:
         """What the hub was busy with when it stopped."""
         for trash in self.root.glob("*/.deleting-*"):
             shutil.rmtree(trash, ignore_errors=True)
+        for tmp in self.root.glob("recordings/*/viewer.tmp"):
+            shutil.rmtree(tmp, ignore_errors=True)
+        # Runs from before the images were kept per recording had a viewer file with the images
+        # and the output together: the output is now read from output/, so it only takes space.
+        for old in self.root.glob("runs/*/viewer"):
+            shutil.rmtree(old, ignore_errors=True)
         for rec in self.recordings():
             # A phone's recording resumes when the phone is back; the rest can't.
             if rec.status in ("uploading", "checking"):
@@ -264,16 +301,32 @@ class Library:
 
     # -- processing -------------------------------------------------------------
 
-    def process(self, recording_id: str) -> Run:
-        """Queue a new run of the recording. It replaces the one before: a recording has at most
-        one result."""
+    def process(self, recording_id: str, backend_id: str | None = None) -> Run:
+        """Queue a new run of the recording with a backend (the default one if not given). It
+        replaces the run before with that backend: a recording has at most one result from each."""
+        available = backends.backends()
+        if backend_id is None:
+            if not available:
+                raise PermissionError("This hub has no backend installed.")
+            backend = available[0]
+        else:
+            backend = backends.find(backend_id)
         with self._lock:
-            if self.recording(recording_id).status != "ready":
+            rec = self.recording(recording_id)
+            if rec.status != "ready":
                 raise PermissionError("This recording isn't ready to be processed.")
-            before = [r for r in self.runs() if r.recording_id == recording_id]
+            has_imu = bool(rec.info.get("imu"))
+            if backend.imu == "required" and not has_imu:
+                raise PermissionError(f"{backend.name} needs IMU data, and this recording has none.")
+            before = [
+                r for r in self.runs() if r.recording_id == recording_id and r.backend == backend.id
+            ]
             if any(r.status in ("queued", "processing") for r in before):
-                raise PermissionError("This recording is already being processed.")
-            run = Run(id=new_id(), recording_id=recording_id, created=time.time())
+                raise PermissionError(f"This recording is already being processed with {backend.name}.")
+            run = Run(
+                id=new_id(), recording_id=recording_id, created=time.time(),
+                backend=backend.id, backend_name=backend.name, inertial=backend.inertial(has_imu),
+            )
             self.run_dir(run.id).mkdir(parents=True)
             self._save(run)
         for old in before:
@@ -291,7 +344,8 @@ class Library:
                 if self.run(run_id).status != "queued":
                     continue
                 self._processing = run_id
-                self._process_run(run_id)
+                with self._machine:
+                    self._process_run(run_id)
             except KeyError:
                 pass  # deleted meanwhile
             except Exception as exc:  # noqa: BLE001 - keep the worker alive
@@ -316,14 +370,13 @@ class Library:
         duration = float(rec.info.get("duration_s") or 0.0)
         shutil.rmtree(run_dir / "output", ignore_errors=True)
 
-        cmd = [
-            "ros2", "launch", "slam_dunk_openvins", "demo.launch.py",
-            f"dataset_dir:={data}",
-            f"record:={run_dir / 'output'}",
-            "exit_at_end:=true",
-            "bridge:=false",
-            f"rate:={RATE}",
-        ]
+        try:
+            backend = backends.find(run.backend)
+        except ValueError:
+            self._update_run(run_id, status="failed", phase=None, progress=None,
+                             message=f"This hub can't run {run.backend_name} (it isn't installed).")
+            return
+        cmd = backend.command(data, run_dir / "output", RATE)
         with open(run_dir / "log.txt", "w", encoding="utf-8") as log:
             log.write("$ " + " ".join(cmd) + "\n")
             log.flush()
@@ -361,16 +414,9 @@ class Library:
             self._update_run(run_id, status="failed", phase=None, progress=None, message=message)
             return
 
-        self._update_run(run_id, phase="preparing", progress=0.0)
-        from slam_dunk_hub.viewer_file import make_viewer_file  # needs ROS
+        from slam_dunk_hub.viewer_file import run_stats  # needs ROS
 
-        shutil.rmtree(run_dir / "viewer", ignore_errors=True)
-        stats = make_viewer_file(
-            data,
-            run_dir / "output" / "bag",
-            run_dir / "viewer",
-            progress=lambda f: self._update_run(run_id, progress=f),
-        )
+        stats = run_stats(data, run_dir / "output" / "bag")
         self._update_run(run_id, status="done", phase=None, progress=None, message=None, stats=stats)
 
     def shutdown(self) -> None:
@@ -379,11 +425,42 @@ class Library:
         if process is not None:
             _stop(process)
 
-    def viewer_file(self, run_id: str) -> Path:
-        files = sorted((self.run_dir(run_id) / "viewer").glob("*.mcap"))
-        if not files:
+    def output_file(self, run_id: str, part: int = 0) -> Path:
+        """A file of the run's output bag (MCAP), which the viewer reads as it is: there is one
+        unless rosbag2 split the bag (Run.outputs says how many)."""
+        if self.run(run_id).status != "done":
             raise KeyError(run_id)
-        return files[0]
+        files = _segments(self.run_dir(run_id) / "output" / "bag")
+        if not 0 <= part < len(files):
+            raise KeyError(run_id)
+        return files[part]
+
+    def viewer_file(self, recording_id: str, make: bool = True) -> Path:
+        """The recording's camera images for the viewer, made the first time it's asked for
+        (see viewer_file.py) unless `make` is false. That takes a few seconds, longer for
+        lossless images; one is made at a time."""
+        if self.recording(recording_id).status != "ready":
+            raise KeyError(recording_id)
+        rec_dir = self.recording_dir(recording_id)
+        files = sorted((rec_dir / "viewer").glob("*.mcap"))
+        if files:
+            return files[0]
+        if not make:
+            raise KeyError(recording_id)
+        # Lossless images are encoded as JPEG, which mustn't slow down a backend that is running:
+        # that waits for it. A recording's JPEG images are only copied.
+        machine = self._machine if _lossless(rec_dir / "data") else contextlib.nullcontext()
+        with self._viewer_lock, machine:
+            files = sorted((rec_dir / "viewer").glob("*.mcap"))
+            if files:
+                return files[0]
+            from slam_dunk_hub.viewer_file import make_viewer_file  # needs ROS and OpenCV
+
+            tmp = rec_dir / "viewer.tmp"
+            shutil.rmtree(tmp, ignore_errors=True)
+            make_viewer_file(rec_dir / "data", tmp)
+            tmp.rename(rec_dir / "viewer")
+            return sorted((rec_dir / "viewer").glob("*.mcap"))[0]
 
     # -- deleting ---------------------------------------------------------------
 
@@ -458,6 +535,7 @@ def _migrate_one(root: Path, old: Path) -> None:
             stats=_dict(data.get("stats")),
         ))
         run.pop("has_log")
+        run.pop("outputs")
         _write_json(run_dir / "run.json", run)
     rec = Recording(
         id=old.name, name=data.get("name") or "Recording", created=created,
@@ -553,9 +631,38 @@ def _describe(recording: Path) -> dict[str, Any]:
         "device": " ".join(str(device.get(k)) for k in ("manufacturer", "model") if device.get(k)) or None,
         "duration_s": round(bag.get("duration", {}).get("nanoseconds", 0) / 1e9, 2),
         "images": topics[image_topics[0]],
-        "imu": "/imu/data_raw" in topics,
+        # As the backends see it: they read the IMU's details from recording.yaml, and need samples.
+        "imu": bool(rec.get("imu")) and topics.get("/imu/data_raw", 0) > 0,
         "warnings": list(info.warnings),
     }
+
+
+def _segments(bag_dir: Path) -> list[Path]:
+    """A rosbag2 bag's MCAP files in order: as its metadata lists them, else by their number."""
+    try:
+        meta = yaml.safe_load((bag_dir / "metadata.yaml").read_text(encoding="utf-8"))
+        names = meta["rosbag2_bagfile_information"]["relative_file_paths"]
+        files = [bag_dir / Path(n).name for n in names]
+        if files and all(f.is_file() and f.suffix == ".mcap" for f in files):
+            return files
+    except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError):
+        pass
+
+    def number(f: Path) -> int:
+        m = re.search(r"_(\d+)\.mcap$", f.name)
+        return int(m.group(1)) if m else 0
+
+    return sorted(bag_dir.glob("*.mcap"), key=lambda f: (number(f), f.name))
+
+
+def _lossless(recording: Path) -> bool:
+    """Whether a recording's images are lossless (docs/dataset-format.md, "Images")."""
+    try:
+        meta = yaml.safe_load((recording / "bag" / "metadata.yaml").read_text(encoding="utf-8"))
+        topics = [t["topic_metadata"]["name"] for t in meta["rosbag2_bagfile_information"]["topics_with_message_count"]]
+    except (OSError, KeyError, TypeError, yaml.YAMLError):
+        return True  # can't tell: be careful
+    return "/camera/image_raw/compressed" not in topics
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:

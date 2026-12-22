@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from slam_dunk_hub.library import Library
+from slam_dunk_hub.library import Library, Recording
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = (REPO_ROOT / "docs" / "examples" / "recording-android.yaml").read_text(encoding="utf-8")
@@ -159,6 +159,156 @@ def test_only_ready_recordings_are_processed(lib: Library) -> None:
         lib.run(first.id)
 
 
+def test_the_default_backend_is_the_first(lib: Library) -> None:
+    rec = _ready(lib)
+    run = lib.process(rec.id)
+    assert (run.backend, run.backend_name, run.inertial) == ("openvins", "OpenVINS", True)
+
+
+def test_each_backend_has_its_own_result(lib: Library) -> None:
+    rec = _ready(lib)
+    openvins = lib.process(rec.id, "openvins")
+    # Another backend can be queued while the first is still waiting.
+    orb = lib.process(rec.id, "orbslam3")
+    mono = lib.process(rec.id, "orbslam3-mono")
+    with pytest.raises(PermissionError):
+        lib.process(rec.id, "orbslam3")
+    assert (orb.backend_name, orb.inertial) == ("ORB-SLAM3", True)
+    # Without the IMU, the world has no up and no scale.
+    assert mono.inertial is False
+    lib._update_run(orb.id, status="done")
+    again = lib.process(rec.id, "orbslam3")
+    runs = lib.recording_overview(rec.id)["runs"]
+    assert sorted(r["id"] for r in runs) == sorted([openvins.id, again.id, mono.id])
+
+
+def test_unknown_backends_are_refused(lib: Library) -> None:
+    rec = _ready(lib)
+    with pytest.raises(ValueError):
+        lib.process(rec.id, "nope")
+
+
+def test_a_backend_that_needs_the_imu_refuses_a_recording_without(lib: Library) -> None:
+    rec = lib.create("no imu")
+    files = _recording()
+    files["bag/metadata.yaml"] = BAG_METADATA.split("  - message_count: 1000")[0].encode()
+    _upload(lib, rec.id, files)
+    rec = lib.finish(rec.id)
+    assert rec.status == "ready" and rec.info["imu"] is False
+    with pytest.raises(PermissionError):
+        lib.process(rec.id, "openvins")
+    assert lib.process(rec.id, "orbslam3").inertial is False
+
+
+def test_imu_data_counts_only_with_its_details_and_samples(lib: Library) -> None:
+    no_section = lib.create("no imu section")
+    files = _recording()
+    files["recording.yaml"] = EXAMPLE.split("\nimu:")[0].encode()
+    _upload(lib, no_section.id, files)
+    assert lib.finish(no_section.id).info["imu"] is False
+    no_samples = lib.create("no imu samples")
+    files = _recording()
+    files["bag/metadata.yaml"] = BAG_METADATA.replace("message_count: 1000", "message_count: 0").encode()
+    _upload(lib, no_samples.id, files)
+    assert lib.finish(no_samples.id).info["imu"] is False
+    assert lib.process(no_samples.id, "orbslam3").inertial is False
+
+
+def test_runs_from_before_the_choice_are_openvins(lib: Library) -> None:
+    rec = _ready(lib)
+    run_dir = lib.run_dir("20261120-101010-abcd")
+    run_dir.mkdir(parents=True)
+    (run_dir / "run.json").write_text(json.dumps({
+        "id": run_dir.name, "recording_id": rec.id, "created": 1.0, "status": "done",
+        "phase": None, "progress": None, "message": None, "stats": {},
+    }))
+    run = lib.run(run_dir.name)
+    assert (run.backend, run.backend_name, run.inertial) == ("openvins", "OpenVINS", True)
+
+
+def test_old_viewer_files_of_runs_are_removed_on_start(tmp_path: Path) -> None:
+    lib = Library(tmp_path / "library")
+    old = lib.run_dir("20261120-101010-abcd") / "viewer"
+    old.mkdir(parents=True)
+    (old / "viewer_0.mcap").write_bytes(b"images and output")
+    Library(tmp_path / "library")
+    assert not old.exists() and old.parent.is_dir()
+
+
+def test_only_finished_runs_have_output(lib: Library) -> None:
+    rec = _ready(lib)
+    run = lib.process(rec.id)
+    bag = lib.run_dir(run.id) / "output" / "bag"
+    bag.mkdir(parents=True)
+    (bag / "bag_0.mcap").write_bytes(b"output")
+    with pytest.raises(KeyError):
+        lib.output_file(run.id)
+    lib._update_run(run.id, status="done")
+    assert lib.output_file(run.id).read_bytes() == b"output"
+    assert lib.run(run.id).outputs == 1
+    with pytest.raises(KeyError):
+        lib.output_file(run.id, 1)
+
+
+def test_a_split_output_is_served_in_its_order(lib: Library) -> None:
+    rec = _ready(lib)
+    run = lib.process(rec.id)
+    bag = lib.run_dir(run.id) / "output" / "bag"
+    bag.mkdir(parents=True)
+    for n in (0, 1, 2, 10):
+        (bag / f"bag_{n}.mcap").write_bytes(str(n).encode())
+    lib._update_run(run.id, status="done")
+    assert lib.run(run.id).outputs == 4
+    # By number, not by name: bag_10 comes last.
+    assert [lib.output_file(run.id, k).read_bytes() for k in range(4)] == [b"0", b"1", b"2", b"10"]
+    # The metadata's order wins where there is one.
+    (bag / "metadata.yaml").write_text(
+        "rosbag2_bagfile_information:\n  relative_file_paths: [bag_10.mcap, bag_0.mcap, bag_1.mcap, bag_2.mcap]\n"
+    )
+    assert lib.output_file(run.id, 0).read_bytes() == b"10"
+
+
+def test_viewer_files_of_lossless_recordings_wait_for_a_running_backend(lib: Library, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    import threading
+    import types
+
+    made: list[str] = []
+    fake = types.ModuleType("slam_dunk_hub.viewer_file")
+
+    def make_viewer_file(recording: Path, out: Path) -> None:
+        out.mkdir()
+        (out / "viewer_0.mcap").write_bytes(b"images")
+        made.append(recording.parent.name)
+
+    fake.make_viewer_file = make_viewer_file  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "slam_dunk_hub.viewer_file", fake)
+    jpeg = _ready(lib)
+    lossless = lib.create("lossless")
+    files = _recording()
+    files["bag/metadata.yaml"] = BAG_METADATA.replace("/camera/image_raw/compressed", "/camera/image_raw").replace("CompressedImage", "Image").encode()
+    _upload(lib, lossless.id, files)
+    assert lib.finish(lossless.id).status == "ready"
+
+    with lib._machine:  # a backend is running
+        # JPEG images are only copied: no waiting.
+        assert lib.viewer_file(jpeg.id).read_bytes() == b"images"
+        waiting = threading.Thread(target=lib.viewer_file, args=(lossless.id,))
+        waiting.start()
+        waiting.join(0.3)
+        assert waiting.is_alive() and made == [jpeg.id]
+    waiting.join(5)
+    assert made == [jpeg.id, lossless.id]
+
+
+def _ready(lib: Library) -> Recording:
+    rec = lib.create("x")
+    _upload(lib, rec.id, _recording())
+    rec = lib.finish(rec.id)
+    assert rec.status == "ready", rec.message
+    return rec
+
+
 def test_deleting_a_recording_deletes_its_runs(lib: Library) -> None:
     rec = lib.create("x")
     _upload(lib, rec.id, _recording())
@@ -228,7 +378,8 @@ def test_old_libraries_are_migrated(tmp_path: Path) -> None:
     assert (lib.recording_dir(old.name) / "data" / "recording.yaml").is_file()
     run = lib.run(old.name)
     assert run.status == "done" and run.stats == {"poses": 5} and run.has_log
-    assert lib.viewer_file(old.name).read_bytes() == b"v"
+    # The viewer file had the images too; the viewer reads the output and the recording now.
+    assert not (lib.run_dir(old.name) / "viewer").exists()
     assert lib.recording(failed.name).status == "failed"
     assert lib.recording(failed.name).message == "not a recording"
     assert not old.exists() and not failed.exists()
@@ -271,5 +422,4 @@ def test_an_interrupted_migration_finishes_on_the_next_start(tmp_path: Path) -> 
     lib = Library(root)
     assert lib.recording(old.name).status == "ready"
     assert lib.run(old.name).status == "done" and lib.run(old.name).has_log
-    assert (lib.run_dir(old.name) / "viewer").is_dir()
     assert not old.exists()

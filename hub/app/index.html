@@ -77,12 +77,16 @@
     <div class="toasts" id="toasts" aria-live="polite"></div>
     <div id="app" class="app" hidden>
       <header class="bar">
-        <button class="icon-button" id="back" title="All runs" aria-label="All runs">
+        <button class="icon-button" id="back" title="All recordings" aria-label="All recordings">
           <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
         </button>
         <div class="title">
           <div id="run-name" class="run-name"></div>
           <div id="run-detail" class="run-detail"></div>
+        </div>
+        <div class="picker">
+          <button type="button" class="picker-button" id="backends-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="backends-panel"></button>
+          <div class="picker-panel" id="backends-panel" role="dialog" aria-label="Backends" hidden></div>
         </div>
         <div class="segmented" id="layouts" role="tablist" aria-label="Layout">
           <button data-layout="map" title="Map first (1)">Map</button>
@@ -96,7 +100,8 @@
         <section class="slot pip" id="slot-pip"></section>
 
         <div class="hud status-card" id="status">
-          <div class="status-line"><span class="dot"></span><span class="status-word"></span></div>
+          <div class="legend" id="legend"></div>
+          <div class="status-line" id="status-none" hidden><span class="dot"></span><span class="status-word"></span></div>
           <div class="status-hint"></div>
         </div>
         <div class="hud stats" id="stats">

@@ -1,14 +1,14 @@
-"""Make the file the viewer opens: one MCAP with a recording and a run on it.
+"""Make the file the viewer opens for a recording, and summarize a run.
 
-The viewer reads the backend's output topics plus the camera images. Raw images
-would make the file as large as the recording, so lossless ones are encoded as
-JPEG; a recording's JPEG images are copied as they are.
+The viewer reads a recording's camera images from this file, and each run's
+output from the run's own bag (output/bag/), as the backend's recorder wrote
+it. Raw images would make the file as large as the recording, so lossless
+ones are encoded as JPEG; a recording's JPEG images are copied as they are.
 
     /recording/info               std_msgs/String (recording.yaml)
     /camera/image_raw/compressed  sensor_msgs/CompressedImage (JPEG)
-    /slam/pose                    geometry_msgs/PoseStamped
-    /slam/features                slam_dunk_msgs/Features (if the backend has them)
-    /slam/landmarks               sensor_msgs/PointCloud2 (if the backend has them)
+    /imu/data_raw                 sensor_msgs/Imu, only the first samples:
+                                  which way is up, before any backend ran
 
 Needs ROS 2 (rosbag2_py, the message packages) and OpenCV; it runs in the
 backend's Docker image.
@@ -39,6 +39,7 @@ OUTPUT_TOPICS = ["/slam/pose", "/slam/features", "/slam/landmarks"]
 # A recording's images are on one of these (docs/dataset-format.md, "Images").
 IMAGE_TOPIC = "/camera/image_raw"
 COMPRESSED_IMAGE_TOPIC = "/camera/image_raw/compressed"
+IMU_TOPIC = "/imu/data_raw"
 # Our messages under the package name they had before the project was called
 # SLAM Dunk. Runs from back then use it; they are read under the new name.
 LEGACY_TYPES = {"vamr_msgs/msg/Features": "slam_dunk_msgs/msg/Features"}
@@ -131,7 +132,7 @@ def _upright(img: np.ndarray, recording_dir: Path) -> np.ndarray:
         return img
     imu_type = get_message("sensor_msgs/msg/Imu")
     samples = []
-    for _, data, _, _ in _messages(recording_dir / "bag", ["/imu/data_raw"]):
+    for _, data, _, _ in _messages(recording_dir / "bag", [IMU_TOPIC]):
         a = deserialize_message(data, imu_type).linear_acceleration
         samples.append((a.x, a.y, a.z))
         if len(samples) >= UPRIGHT_SAMPLES:
@@ -151,15 +152,14 @@ def _stamp_ns(header: Any) -> int:
 
 def make_viewer_file(
     recording_dir: Path,
-    run_bag_dir: Path,
     out_dir: Path,
     progress: Callable[[float], None] | None = None,
-) -> dict[str, Any]:
-    """Write <out_dir>/ as a rosbag2 MCAP bag for the viewer and return run statistics."""
+) -> None:
+    """Write <out_dir>/ as a rosbag2 MCAP bag with the recording's images for the viewer."""
     recording_yaml = (recording_dir / "recording.yaml").read_text(encoding="utf-8")
-    image_count = 0
-    image_topic = _image_topic(recording_dir / "bag")
-    total_images = _count(recording_dir / "bag", image_topic)
+    bag = recording_dir / "bag"
+    image_topic = _image_topic(bag)
+    total_images = _count(bag, image_topic)
     if not total_images:
         raise ValueError("The recording has no camera images.")
 
@@ -177,42 +177,27 @@ def make_viewer_file(
     topic("/recording/info", "std_msgs/msg/String")
     topic(COMPRESSED_IMAGE_TOPIC, "sensor_msgs/msg/CompressedImage")
 
-    # The run's output is small (poses, features, landmarks); it is read first
-    # and sorted by stamp. The images are then streamed through, with the
-    # output merged in by stamp (on the recording's clock, so they line up),
-    # so that memory doesn't grow with the length of the recording.
-    run: list[tuple[int, str, bytes]] = []
-    positions: list[tuple[int, np.ndarray]] = []
-    _, run_types = _open_reader(run_bag_dir, OUTPUT_TOPICS)
-    for name in OUTPUT_TOPICS:
-        if name in run_types:
-            topic(name, run_types[name])
-    counts = {name: 0 for name in OUTPUT_TOPICS}
-    for name, data, _, type_ in _messages(run_bag_dir, OUTPUT_TOPICS):
-        msg = deserialize_message(data, get_message(type_))
-        t = _stamp_ns(msg.header)
-        run.append((t, name, data))
-        counts[name] += 1
-        if name == "/slam/pose" and type_ == "geometry_msgs/msg/PoseStamped":
-            p = msg.pose.position
-            positions.append((t, np.array([p.x, p.y, p.z])))
-    run.sort(key=lambda m: m[0])
-    next_run = 0
+    imu_type = get_message("sensor_msgs/msg/Imu")
+    imu: list[tuple[int, bytes]] = []
+    for _, data, _, _ in _messages(bag, [IMU_TOPIC]):
+        imu.append((_stamp_ns(deserialize_message(data, imu_type).header), data))
+        if len(imu) >= UPRIGHT_SAMPLES:
+            break
+    if imu:
+        topic(IMU_TOPIC, "sensor_msgs/msg/Imu")
+        for t, data in imu:
+            writer.write(IMU_TOPIC, data, t)
 
     image_type = get_message("sensor_msgs/msg/Image")
-    first_ns: int | None = None
-    for _, data, _, _ in _messages(recording_dir / "bag", [image_topic]):
-        compressed = image_topic == COMPRESSED_IMAGE_TOPIC
+    compressed = image_topic == COMPRESSED_IMAGE_TOPIC
+    image_count = 0
+    for _, data, _, _ in _messages(bag, [image_topic]):
         msg = deserialize_message(data, CompressedImage if compressed else image_type)
         t = _stamp_ns(msg.header)
-        if first_ns is None:
-            first_ns = t
+        if image_count == 0:
             info = get_message("std_msgs/msg/String")()
             info.data = recording_yaml
             writer.write("/recording/info", serialize_message(info), t - 1)
-        while next_run < len(run) and run[next_run][0] <= t:
-            writer.write(run[next_run][1], run[next_run][2], run[next_run][0])
-            next_run += 1
         if compressed:
             # A JPEG already: copied, not encoded again.
             writer.write(COMPRESSED_IMAGE_TOPIC, data, t)
@@ -228,18 +213,35 @@ def make_viewer_file(
         image_count += 1
         if progress and image_count % 50 == 0:
             progress(image_count / max(1, total_images))
-    for t, name, data in run[next_run:]:
-        writer.write(name, data, t)
     del writer
     if progress:
         progress(1.0)
 
+
+def run_stats(recording_dir: Path, run_bag_dir: Path) -> dict[str, Any]:
+    """What the library says about a run: how much the backend published, and how far it went."""
+    bag = recording_dir / "bag"
+    image_topic = _image_topic(bag)
+    first_ns: int | None = None
+    image_type = CompressedImage if image_topic == COMPRESSED_IMAGE_TOPIC else get_message("sensor_msgs/msg/Image")
+    for _, data, _, _ in _messages(bag, [image_topic]):
+        first_ns = _stamp_ns(deserialize_message(data, image_type).header)
+        break
+
+    counts = {name: 0 for name in OUTPUT_TOPICS}
+    positions: list[tuple[int, np.ndarray]] = []
+    for name, data, _, type_ in _messages(run_bag_dir, OUTPUT_TOPICS):
+        counts[name] += 1
+        if name == "/slam/pose" and type_ == "geometry_msgs/msg/PoseStamped":
+            msg = deserialize_message(data, get_message(type_))
+            p = msg.pose.position
+            positions.append((_stamp_ns(msg.header), np.array([p.x, p.y, p.z])))
     positions.sort(key=lambda p: p[0])
     path_m = sum(
         float(np.linalg.norm(b[1] - a[1])) for a, b in zip(positions, positions[1:])
     )
     return {
-        "images": image_count,
+        "images": _count(bag, image_topic),
         "poses": counts["/slam/pose"],
         "feature_frames": counts["/slam/features"],
         "first_pose_s": (positions[0][0] - first_ns) / 1e9 if positions and first_ns else None,

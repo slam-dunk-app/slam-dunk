@@ -1,14 +1,19 @@
 """The hub's web server: the web app and a small JSON API over the library.
 
+    GET    /api/backends                          the backends this hub can run, the default first
     GET    /api/recordings                        all recordings with their runs, newest first
     POST   /api/recordings                        {"name": ...} -> a new recording, ready for upload
+    GET    /api/recordings/<id>                   one recording with its runs
     PUT    /api/recordings/<id>/files/<path>      one file of it (or a .zip of it)
     POST   /api/recordings/<id>/finish            the upload is complete: check it
-    POST   /api/recordings/<id>/runs              process it: a new run, queued
+    POST   /api/recordings/<id>/runs              {"backend": id} -> process it with that backend
+                                                  (or the default): a new run, queued
+    GET    /api/recordings/<id>/viewer.mcap       its images for the viewer (supports Range)
     DELETE /api/recordings/<id>                   delete it and its runs
     GET    /api/runs/<id>                         one run
     DELETE /api/runs/<id>                         delete the run (stops it if it's processing)
-    GET    /api/runs/<id>/viewer.mcap             the file the viewer opens (supports Range)
+    GET    /api/runs/<id>/output/<n>.mcap         what the backend published: file n of its bag,
+                                                  0 to the run's "outputs" - 1 (supports Range)
     GET    /api/runs/<id>/log                     the backend's log
     GET    /api/phones                            pairing code, paired phones, connection
     POST   /api/phones/code                       a new pairing code
@@ -30,6 +35,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from slam_dunk_hub import backends
 from slam_dunk_hub.library import Library
 from slam_dunk_hub.phones import Phones
 
@@ -63,6 +69,8 @@ class Handler(BaseHTTPRequestHandler):
         path = unquote(urlsplit(self.path).path)
         lib = self.library
         try:
+            if path == "/api/backends" and method == "GET":
+                return self._json([b.public() for b in backends.backends()])
             if path == "/api/recordings" and method == "GET":
                 return self._json(lib.overview())
             if path == "/api/recordings" and method == "POST":
@@ -91,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
     def _recording_route(self, method: str, rec_id: str, rest: str) -> None:
         lib = self.library
         if rest == "" and method == "GET":
-            return self._json(asdict(lib.recording(rec_id)))
+            return self._json(lib.recording_overview(rec_id))
         if rest == "" and method == "DELETE":
             lib.delete_recording(rec_id)
             return self._json({"deleted": rec_id})
@@ -104,7 +112,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise PermissionError("This recording isn't being uploaded.")
             return self._json(asdict(lib.finish(rec_id)))
         if rest == "runs" and method == "POST":
-            return self._json(asdict(lib.process(rec_id)), HTTPStatus.CREATED)
+            backend = self._read_json().get("backend")
+            if backend is not None and not isinstance(backend, str):
+                raise ValueError("backend must be a backend's id.")
+            return self._json(asdict(lib.process(rec_id, backend)), HTTPStatus.CREATED)
+        if rest == "viewer.mcap" and method in ("GET", "HEAD"):
+            # Made when first asked for (not by HEAD); it never changes after.
+            path = lib.viewer_file(rec_id, make=method == "GET")
+            return self._file(path, "application/octet-stream", "max-age=86400")
         if rest == "thumbnail.jpg" and method in ("GET", "HEAD"):
             # A recording's files never change once it's ready.
             return self._file(lib.thumbnail(rec_id), "image/jpeg", "max-age=86400")
@@ -117,8 +132,10 @@ class Handler(BaseHTTPRequestHandler):
         if rest == "" and method == "DELETE":
             lib.delete_run(run_id)
             return self._json({"deleted": run_id})
-        if rest == "viewer.mcap" and method in ("GET", "HEAD"):
-            return self._file(lib.viewer_file(run_id), "application/octet-stream")
+        if (m := re.match(r"^output/(\d{1,4})\.mcap$", rest)) and method in ("GET", "HEAD"):
+            # A run's id changes when it's processed again: its output never changes.
+            path = lib.output_file(run_id, int(m.group(1)))
+            return self._file(path, "application/octet-stream", "max-age=86400")
         if rest == "log" and method in ("GET", "HEAD"):
             log = lib.run_dir(run_id) / "log.txt"
             if not log.is_file():

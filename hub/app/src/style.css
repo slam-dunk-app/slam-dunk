@@ -460,10 +460,6 @@ code {
   color: var(--text-2);
 }
 
-.more:hover {
-  color: var(--text);
-}
-
 /* ------------------------------------------------------------ empty */
 
 .empty {
@@ -551,6 +547,10 @@ code {
 .menu-item .menu-icon {
   align-self: center;
   color: var(--text-2);
+}
+
+.menu-item.danger .menu-icon {
+  color: inherit;
 }
 
 .menu-item .menu-label {
@@ -1084,6 +1084,247 @@ li.done .step-icon {
   stroke-linejoin: round;
 }
 
+/* A backend's colour, drawn like its trajectory: a short thick line. */
+.line-swatch {
+  width: 14px;
+  height: 3px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--c);
+}
+
+/* Progress: a ring in the backend's colour, filled to --p, or spinning. */
+.ring {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  background: conic-gradient(var(--c, var(--text)) var(--p, 0%), rgba(255, 255, 255, 0.18) 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+}
+
+.ring.spinning {
+  background: conic-gradient(var(--c, var(--text)) 0 30%, rgba(255, 255, 255, 0.18) 0);
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* The backends: a button naming the result in focus, opening a panel with a row per backend.
+   A row's radio focuses its result, its eye shows or hides it. */
+
+.picker {
+  position: relative;
+  flex: none;
+}
+
+.picker-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  border-radius: 9px;
+  background: var(--control);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.picker-button:hover,
+.picker-button.on {
+  background: var(--control-hover);
+}
+
+.picker-chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--text-2);
+  transition: transform 0.15s;
+}
+
+.picker-button.on .picker-chevron {
+  transform: rotate(180deg);
+}
+
+.picker-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  width: 440px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+  border-radius: var(--radius);
+  background: #232326;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+}
+
+.picker-rows {
+  display: grid;
+  gap: 2px;
+}
+
+.brow {
+  --c: #fff;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 54px;
+  padding: 0 6px 0 4px;
+  border-radius: 10px;
+}
+
+.brow.done:hover {
+  background: var(--pressed);
+}
+
+.brow.focus {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.brow-main {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  padding: 8px 4px;
+  border-radius: 8px;
+  text-align: left;
+}
+
+/* A result's radio is part of its button: the whole of it focuses the result. */
+button.brow-main {
+  padding-left: 0;
+}
+
+button.brow-main > .brow-radio {
+  margin-right: 4px;
+}
+
+button.brow-main:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The radio: a ring, filled for the result in focus; empty space where there's no result. */
+.brow-radio {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  order: -1;
+}
+
+.brow-radio.on::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--text-3);
+  transition: box-shadow 0.12s;
+}
+
+.brow.done:not(.focus):hover .brow-radio.on::before {
+  box-shadow: inset 0 0 0 2px var(--text-2);
+}
+
+.brow.focus .brow-radio.on::before {
+  box-shadow:
+    inset 0 0 0 2px var(--text),
+    inset 0 0 0 5px #232326,
+    inset 0 0 0 9px var(--text);
+}
+
+.brow-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.brow-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.brow-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.brow-detail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.brow.none .brow-name,
+.brow.busy .brow-name {
+  color: var(--text-2);
+}
+
+.brow.none .brow-detail {
+  white-space: normal;
+}
+
+.brow.none .line-swatch {
+  opacity: 0.35;
+}
+
+.brow.failed .brow-detail {
+  display: block;
+  color: var(--danger);
+}
+
+.brow.off .brow-text {
+  opacity: 0.45;
+}
+
+.brow-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.brow-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--text-2);
+}
+
+.brow-icon:hover:not(:disabled) {
+  background: var(--control);
+  color: var(--text);
+}
+
+.brow-icon:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.brow.off .eye {
+  color: var(--text);
+}
+
 .segmented {
   display: flex;
   background: var(--control);
@@ -1157,6 +1398,105 @@ li.done .step-icon {
 }
 
 .layout-split .swap {
+  display: none;
+}
+
+/* Before any result: the backends in the 3D view's place. */
+.view-frame.empty .scene,
+.view-frame.empty .view-controls {
+  visibility: hidden;
+}
+
+.start {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow: auto;
+  background: var(--bg);
+}
+
+.start-box {
+  width: min(560px, 100%);
+  text-align: center;
+}
+
+.start h2 {
+  margin: 0 0 10px;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.start p {
+  max-width: 46ch;
+  margin: 0 auto 28px;
+  color: var(--text-2);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.start .picker-rows {
+  gap: 6px;
+  padding: 0;
+  background: none;
+  text-align: left;
+}
+
+/* Here a row is a card of its own, bigger, with no room kept for a radio. */
+.start .brow {
+  min-height: 68px;
+  padding: 0 14px 0 20px;
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.start .brow-radio {
+  display: none;
+}
+
+.start .brow-title {
+  gap: 12px;
+  font-size: 17px;
+}
+
+.start .line-swatch {
+  width: 22px;
+  height: 4px;
+}
+
+.start .brow.none .line-swatch {
+  opacity: 0.6;
+}
+
+.start .brow.none .brow-name,
+.start .brow.busy .brow-name {
+  color: var(--text);
+}
+
+.start .brow-detail {
+  margin-left: 34px;
+  font-size: 13.5px;
+}
+
+.start .brow .button.small {
+  height: 38px;
+  padding: 0 20px;
+  font-size: 15px;
+}
+
+/* In the small corner view: just the rows. */
+.layout-map .pip .start,
+.layout-camera .pip .start {
+  padding: 10px;
+  place-items: start center;
+}
+
+.layout-map .pip .start h2,
+.layout-map .pip .start p,
+.layout-camera .pip .start h2,
+.layout-camera .pip .start p {
   display: none;
 }
 
@@ -1260,6 +1600,81 @@ li.done .step-icon {
   left: 12px;
   padding: 9px 14px;
   max-width: min(360px, calc(100% - 24px));
+}
+
+/* The legend: a row per shown result in a grid, so names and statuses line up whatever they
+   say; the one in focus highlighted, in the same size as the others. */
+.legend {
+  display: grid;
+  /* The rows' padding is part of the outer columns: 8px + the 16px swatch, the status word + 10px. */
+  grid-template-columns: 24px auto 8px auto;
+  column-gap: 9px;
+  margin: -4px -8px;
+}
+
+.legend:empty {
+  display: none;
+}
+
+.legend-row {
+  --c: #fff;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  column-gap: 9px;
+  align-items: center;
+  padding: 4px 10px 4px 8px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+}
+
+button.legend-row:hover {
+  background: var(--pressed);
+  color: var(--text);
+}
+
+.legend-row.focus {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font-weight: 650;
+}
+
+.legend-row .line-swatch {
+  width: 16px;
+}
+
+.legend-name {
+  min-width: 0;
+  padding-right: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The status's dot and word are the grid's last two columns. */
+.legend-status {
+  display: contents;
+}
+
+.legend-status .dot {
+  width: 8px;
+  height: 8px;
+  box-shadow: none;
+}
+
+.legend-row.focus .legend-status .dot {
+  box-shadow: 0 0 8px var(--status);
+}
+
+.legend + .status-hint {
+  margin-top: 8px;
+}
+
+#status-none {
+  --status: rgba(255, 255, 255, 0.38);
 }
 
 .status-line {
@@ -1395,4 +1810,8 @@ li.done .step-icon {
     order: 5;
     flex-basis: 100%;
   }
+}
+
+.brow-detail:empty {
+  display: none;
 }

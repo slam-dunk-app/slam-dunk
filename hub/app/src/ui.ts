@@ -47,6 +47,16 @@ const ICONS = {
   more: stroke('<circle cx="5.5" cy="12" r=".6"/><circle cx="12" cy="12" r=".6"/><circle cx="18.5" cy="12" r=".6"/>'),
   play: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></svg>`,
   plus: stroke('<path d="M12 5v14M5 12h14"/>'),
+  // Opening a recording: a play button, drawn like the other line icons.
+  open: stroke('<path d="M8 5.5v13l10.5-6.5z"/>'),
+  eye: stroke('<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'),
+  eyeOff: stroke(
+    '<path d="M10.6 5.6A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.4 3.2M6.6 6.6C3.9 8.3 2.5 12 2.5 12s3.5 6.5 9.5 6.5a9.6 9.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a2.8 2.8 0 0 0 4.2 4.2"/><path d="M3.5 3.5l17 17"/>',
+  ),
+  chevron: stroke('<path d="M7 10l5 5 5-5"/>'),
+  again: stroke('<path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.5"/><path d="M20 4v4.5h-4.5"/>'),
+  log: stroke('<path d="M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M14 3.5v5h5M8.5 13h7M8.5 16.5h5"/>'),
+  stop: stroke('<rect x="6.5" y="6.5" width="11" height="11" rx="2"/>'),
   rotate: stroke('<path d="M20.5 12a8.5 8.5 0 1 1-2.5-6l2.5 2.5"/><path d="M20.5 3.5v5h-5"/>'),
   // A tracked feature and where it was in the frames before.
   tracks: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><circle cx="18" cy="6" r="2.6"/><circle cx="13.6" cy="9.6" r="1.7" opacity=".8"/><circle cx="10.4" cy="13.6" r="1.35" opacity=".6"/><circle cx="7.8" cy="17.4" r="1.05" opacity=".45"/><circle cx="5.2" cy="20.4" r=".8" opacity=".3"/></svg>`,

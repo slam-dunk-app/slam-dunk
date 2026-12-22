@@ -1,11 +1,12 @@
-// The camera image with the backend's tracked features and their recent
-// tracks. Pixel (0, 0) is the centre of the top-left pixel, as in the
+// The camera image with the focused run's tracked features and their recent
+// tracks; just the image if no run is in focus. Pixel (0, 0) is the centre of the top-left pixel, as in the
 // dataset format. Hovering a feature reports its id, so the 3D view can
 // show the same landmark.
 //
 // The image can be shown turned by quarter turns (upright, as the phone was
 // held); the features turn with it.
 
+import type { Recording } from "../data/recording";
 import type { Run } from "../data/run";
 import { palette } from "./palette";
 
@@ -27,12 +28,21 @@ export class CameraView {
   /** Image pixel (centre-based coordinates + 0.5) to CSS pixels: a 2D affine [a, b, c, d, e, f]. */
   private m = [1, 0, 0, 1, 0, 0];
 
-  constructor(private run: Run) {
+  private run?: Run;
+
+  constructor(private recording: Recording) {
     this.el.className = "camera";
     this.el.appendChild(this.canvas);
     new ResizeObserver(() => this.draw()).observe(this.el);
     this.canvas.addEventListener("pointermove", (e) => this.hover(e));
     this.canvas.addEventListener("pointerleave", () => this.setHover(undefined));
+  }
+
+  /** The run whose features are drawn, if any. */
+  setRun(run: Run | undefined): void {
+    this.run = run;
+    this.setHover(undefined);
+    this.draw();
   }
 
   setFrame(frame: number, image?: ImageBitmap): void {
@@ -61,6 +71,7 @@ export class CameraView {
   }
 
   private hover(e: PointerEvent): void {
+    if (!this.run || this.frame < 0) return this.setHover(undefined);
     const fi = this.run.frameFeatures[this.frame];
     if (fi < 0) return this.setHover(undefined);
     const b = this.canvas.getBoundingClientRect();
@@ -102,7 +113,7 @@ export class CameraView {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
 
-    const cam = this.run.info?.cam;
+    const cam = this.recording.info?.cam;
     const iw = this.image?.width ?? cam?.width ?? 4;
     const ih = this.image?.height ?? cam?.height ?? 3;
     // The image as shown: turned, then fitted into the view and centred.
@@ -124,9 +135,9 @@ export class CameraView {
       g.drawImage(this.image, 0, 0, iw, ih);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
-    if (this.frame < 0) return;
-
     const run = this.run;
+    if (this.frame < 0 || !run) return;
+
     const fi = run.frameFeatures[this.frame];
     if (fi < 0) return;
     const f = run.features[fi];

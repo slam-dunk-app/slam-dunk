@@ -1,11 +1,11 @@
-// Reads a run from an MCAP file with ROS 2 (CDR) messages. The live source
-// (foxglove_bridge) will deliver the same decoded messages, so everything
-// after this file doesn't care where the data came from.
+// Reads MCAP files with ROS 2 (CDR) messages: a recording's images, and what a
+// backend published in a run. The live source (foxglove_bridge) will deliver
+// the same decoded messages, so everything after this file doesn't care where
+// the data came from.
 //
-// The file is read through its index: first the summary at its end, to check
-// it has the topics of a run (so a wrong file fails at once), then only the
-// messages of those topics. A dropped file is read in slices and never
-// loaded whole.
+// A file is read through its index: first the summary at its end, to check it
+// has the right topics (so a wrong file fails at once), then only the
+// messages of those topics.
 
 import { parse } from "@foxglove/rosmsg";
 import { MessageReader } from "@foxglove/rosmsg2-serialization";
@@ -21,39 +21,40 @@ export interface Decoded {
   msg: any;
 }
 
-/** The topics the viewer reads. */
-export const RUN_TOPICS = [
-  "/recording/info",
-  "/camera/image_raw/compressed",
-  "/slam/pose",
-  "/slam/features",
-  "/slam/landmarks",
-];
-const REQUIRED = ["/camera/image_raw/compressed", "/slam/pose"];
+/** What the viewer reads from a recording's file (hub/slam_dunk_hub/viewer_file.py). */
+export const RECORDING_TOPICS = ["/recording/info", "/camera/image_raw/compressed", "/imu/data_raw"];
+/** What the viewer reads from a run's output: the backend interface (docs/backend-interface.md). */
+export const OUTPUT_TOPICS = ["/slam/pose", "/slam/features", "/slam/landmarks"];
 
 const decompressHandlers = {
   zstd: (buf: Uint8Array, size: bigint) => zstd(buf, new Uint8Array(Number(size))),
 };
 
-/** Says in plain words why a file with these topics isn't a run. */
-function notARun(topics: Set<string>): Error {
-  const missing = REQUIRED.filter((t) => !topics.has(t));
-  // A recording's images are lossless or JPEG; the latter on the same topic as a run's.
-  const images = topics.has("/camera/image_raw") || topics.has("/camera/image_raw/compressed");
-  if (images && topics.has("/imu/data_raw") && !topics.has("/slam/pose")) {
-    return new Error(
-      "This is a recording, not a run: it has the camera and IMU data, but nothing a SLAM backend estimated. Run a backend on it first.",
-    );
-  }
-  if ([...topics].some((t) => t.startsWith("/ov_msckf/"))) {
-    return new Error(
-      "This is OpenVINS's own output, not a run with the backend interface's topics.",
-    );
-  }
-  return new Error(`It isn't a run: it has no ${missing.join(" and no ")}.`);
+/** A recording's camera images and details. */
+export function readRecording(file: Blob, onProgress?: (fraction: number) => void): Promise<Decoded[]> {
+  return read(file, RECORDING_TOPICS, (topics) => {
+    if (!topics.has("/camera/image_raw/compressed")) throw new Error("It has no camera images.");
+  }, onProgress);
 }
 
-export async function readRun(file: Blob, onProgress?: (fraction: number) => void): Promise<Decoded[]> {
+/**
+ * What a backend published. A run may have no poses (the backend never initialized): that is
+ * shown, not refused.
+ */
+export function readOutput(file: Blob, onProgress?: (fraction: number) => void): Promise<Decoded[]> {
+  return read(file, OUTPUT_TOPICS, (topics) => {
+    if ([...topics].some((t) => t.startsWith("/ov_msckf/"))) {
+      throw new Error("This is OpenVINS's own output, not a run with the backend interface's topics.");
+    }
+  }, onProgress);
+}
+
+async function read(
+  file: Blob,
+  wanted: string[],
+  check: (topics: Set<string>) => void,
+  onProgress?: (fraction: number) => void,
+): Promise<Decoded[]> {
   const readable = {
     size: async () => BigInt(file.size),
     read: async (offset: bigint, size: bigint) =>
@@ -64,23 +65,22 @@ export async function readRun(file: Blob, onProgress?: (fraction: number) => voi
     reader = await McapIndexedReader.Initialize({ readable, decompressHandlers });
   } catch {
     // No index (e.g. a file that was cut off): read it from start to end.
-    return readUnindexed(new Uint8Array(await file.arrayBuffer()));
+    return readUnindexed(new Uint8Array(await file.arrayBuffer()), wanted, check);
   }
 
-  const topics = new Set([...reader.channelsById.values()].map((c) => c.topic));
-  if (REQUIRED.some((t) => !topics.has(t))) throw notARun(topics);
+  check(new Set([...reader.channelsById.values()].map((c) => c.topic)));
 
   const decoders = new Map<number, { topic: string; schema: string; reader: MessageReader }>();
   const text = new TextDecoder();
   for (const c of reader.channelsById.values()) {
     const s = reader.schemasById.get(c.schemaId);
-    if (!RUN_TOPICS.includes(c.topic) || !s || s.encoding !== "ros2msg" || c.messageEncoding !== "cdr") continue;
+    if (!wanted.includes(c.topic) || !s || s.encoding !== "ros2msg" || c.messageEncoding !== "cdr") continue;
     decoders.set(c.id, { topic: c.topic, schema: s.name, reader: new MessageReader(parse(text.decode(s.data), { ros2: true })) });
   }
 
   const total = Number(reader.statistics?.messageCount ?? 0n);
   const out: Decoded[] = [];
-  for await (const m of reader.readMessages({ topics: RUN_TOPICS })) {
+  for await (const m of reader.readMessages({ topics: wanted })) {
     const d = decoders.get(m.channelId);
     if (!d) continue;
     out.push({ topic: d.topic, schema: d.schema, logTime: m.logTime, msg: d.reader.readMessage(m.data) });
@@ -89,7 +89,7 @@ export async function readRun(file: Blob, onProgress?: (fraction: number) => voi
   return out;
 }
 
-function readUnindexed(bytes: Uint8Array): Decoded[] {
+function readUnindexed(bytes: Uint8Array, wanted: string[], check: (topics: Set<string>) => void): Decoded[] {
   const reader = new McapStreamReader({ decompressHandlers });
   reader.append(bytes);
   const schemas = new Map<number, { name: string; encoding: string; data: Uint8Array }>();
@@ -102,7 +102,7 @@ function readUnindexed(bytes: Uint8Array): Decoded[] {
     } else if (r.type === "Channel") {
       const s = schemas.get(r.schemaId);
       let mr: MessageReader | undefined;
-      if (RUN_TOPICS.includes(r.topic) && s && s.encoding === "ros2msg" && r.messageEncoding === "cdr") {
+      if (wanted.includes(r.topic) && s && s.encoding === "ros2msg" && r.messageEncoding === "cdr") {
         mr = new MessageReader(parse(text.decode(s.data), { ros2: true }));
       }
       channels.set(r.id, { topic: r.topic, schema: s?.name ?? "", reader: mr });
@@ -112,7 +112,6 @@ function readUnindexed(bytes: Uint8Array): Decoded[] {
       out.push({ topic: c.topic, schema: c.schema, logTime: r.logTime, msg: c.reader.readMessage(r.data) });
     }
   }
-  const topics = new Set([...channels.values()].map((c) => c.topic));
-  if (REQUIRED.some((t) => !topics.has(t))) throw notARun(topics);
+  check(new Set([...channels.values()].map((c) => c.topic)));
   return out;
 }
