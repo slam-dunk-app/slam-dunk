@@ -51,7 +51,9 @@ import ch.vamr.core.Facing
 import ch.vamr.core.cameraInUse
 import ch.vamr.core.forgotten
 import ch.vamr.core.frameRate
-import ch.vamr.core.mainsHz
+import ch.vamr.core.countryMainsHz
+import ch.vamr.core.GridGuess
+import ch.vamr.core.guessGrid
 import ch.vamr.core.rateInUse
 import ch.vamr.core.tokens.Tokens
 import ch.vamr.core.update
@@ -114,8 +116,22 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     /** A camera is being released before another opens (main thread). */
     private var cameraClosing = false
 
-    /** The local power grid in Hz, guessed from the country when the app becomes visible. */
-    private var mains = 50
+    /** The grid of the mobile network's country, looked up when the app becomes visible. */
+    private var countryGrid: Int? = null
+
+    /**
+     * The grid whose flicker a camera reported; it stays until one reports the other (behaviour.md,
+     * "Power grid"). Main thread; not changed during a recording.
+     */
+    private var cameraGrid: Int? = null
+
+    /** The local power grid guessed from the two. */
+    private val gridGuess: GridGuess
+        get() = guessGrid(cameraGrid, countryGrid)
+
+    /** The grid in Hz guessed. */
+    private val mains: Int
+        get() = gridGuess.mainsHz
 
     /**
      * Rates that failed their check, by camera id (fewer frames than asked), until the app is
@@ -241,6 +257,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     fun now(): Double = System.nanoTime() / 1e6
 
     fun dispatch(e: Event) {
+        // A recording keeps its grid: take the camera's latest report before one starts.
+        if (e is Event.TapShutter && state.value.recording == null && followFlicker()) dispatch(Event.Measured(measure()))
         val before = state.value
         val nextId = if (e is Event.TapShutter && before.recording == null) storage.newRecordingId(System.currentTimeMillis()) else "r"
         val ctx = StateContext(
@@ -315,7 +333,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     fun start() {
         started = true
         transfer.listener = transferEvents
-        mains = mainsHz(country())
+        countryGrid = countryMainsHz(networkCountry())
         val current = choices.map { failedRatesKey(it.id) }.toSet()
         prefs.all.keys.filter { it.startsWith("failedRates:") && it !in current }.forEach { key -> prefs.edit { remove(key) } }
         dispatch(Event.Measured(measure()))
@@ -359,6 +377,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private val ticker = object : Runnable {
         override fun run() {
             dispatch(Event.Tick)
+            // Every tick, so a recording started right after the camera's report has its grid.
+            if (followFlicker()) dispatch(Event.Measured(measure()))
             val t = android.os.SystemClock.elapsedRealtime()
             if (t - lastMeasure >= 1000) {
                 lastMeasure = t
@@ -504,17 +524,25 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         camera?.fps ?: choiceFor(settings)?.let { rateInUse(settings.frameRate, ratesFitting(ratesFor(it, settings), heldMs(it, settings))) } ?: DEFAULT_FPS
 
     /**
-     * The country the phone is in, for the power grid, as ISO 3166 alpha-2: the mobile network's,
-     * else the SIM's, else the language setting's region. Null if none says.
+     * The country of the mobile network the phone is on, for the power grid, as ISO 3166 alpha-2;
+     * null without one (no SIM, airplane mode, no coverage).
      */
-    private fun country(): String? {
+    private fun networkCountry(): String? {
         val phone = context.getSystemService(android.telephony.TelephonyManager::class.java)
-        val candidates = listOf(
-            runCatching { phone?.networkCountryIso }.getOrNull(),
-            runCatching { phone?.simCountryIso }.getOrNull(),
-            java.util.Locale.getDefault().country,
-        )
-        return candidates.firstOrNull { it != null && it.length == 2 }
+        return runCatching { phone?.networkCountryIso }.getOrNull()?.takeIf { it.length == 2 }
+    }
+
+    /**
+     * Takes the grid whose flicker the camera reported, if another, and says whether it did: the
+     * exposure times follow once the state has it (followCamera). Not during a recording, which
+     * keeps its grid.
+     */
+    private fun followFlicker(): Boolean {
+        if (state.value.recording != null || recorder != null) return false
+        val seen = camera?.flicker ?: return false
+        if (seen == cameraGrid) return false
+        cameraGrid = seen
+        return true
     }
 
     /** A manual rate, also as stored by earlier versions (25 and 50 fps become 30 and 60). */
@@ -664,6 +692,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                     "exposure" to exposureName(s.settings.exposure, c.manualFrameDuration, fixedRecording, gridInUse(s.settings.grid, mains)),
                     "power_grid_hz" to gridInUse(s.settings.grid, mains),
                     "power_grid" to if (s.settings.grid == GridSetting.Auto) "automatic" else "set",
+                    "power_grid_guess" to gridGuess.source.key,
                     "manual_exposure" to !phone,
                     "stabilisation" to stabilisation(c).name.lowercase(),
                     "distortion_correction" to distortionCorrection(c).name.lowercase(),
@@ -982,7 +1011,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             barometer = barometer.stream(),
             freeBytes = (storage.availableBytes() - RESERVE_BYTES).coerceAtLeast(0),
             dataRate = dataRate(settings),
-            mainsHz = mains,
+            mainsHz = gridGuess.mainsHz,
         )
     }
 

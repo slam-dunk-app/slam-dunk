@@ -745,26 +745,43 @@ block (see "How a setting reads"):
 A new grid changes the exposure times (see Exposure) at once, without
 restarting the camera; the choice of periods stays.
 
-**The guess** comes from the country, first found of: the mobile network the
-phone is on, the SIM's home country, the region of the phone's language
-setting. With none, 50 Hz, as in most of the world. On 60 Hz are North and
-Central America and much of the Caribbean; Brazil, Colombia, Venezuela, Peru,
-Ecuador, Guyana and Suriname; South Korea, Taiwan, the Philippines, Saudi
-Arabia and Japan (whose east is in fact on 50 Hz; one guess for the whole
-country); Liberia and the US territories in the Pacific. The guess is made
-again each time the app starts, so Auto follows the user abroad.
+**The guess**, first found of:
+
+1. **The camera's report.** Cameras can report whether the scene flickers
+   at 100 or 120 Hz. A grid counts once 15 frames in a row report it (half a
+   second at 30 fps); it then stays, also while the camera reports no
+   flicker, until it reports the other. The report is taken as the phone's
+   own default, not as a measurement: the Pixel 9a reports 50 Hz with full
+   confidence from the first frame, also in the dark, so it's unclear what
+   it is based on.
+2. **The country.** On 60 Hz are North and Central America and much of the
+   Caribbean; Brazil, Colombia, Venezuela, Peru, Ecuador, Guyana and Suriname;
+   South Korea, Taiwan, the Philippines, Saudi Arabia and Japan (whose east is
+   in fact on 50 Hz; one guess for the whole country);
+   Liberia and the US territories in the Pacific. The country is looked up
+   again each time the app starts, so Auto follows the user abroad.
+3. **50 Hz**, as in most of the world.
+
+A new guess changes the exposure times at once, like a grid set by hand, but
+not during a recording: it keeps the grid it started with.
 
 The control shows the grid guessed, so a wrong guess can be seen and set
-right; the country it came from is never shown.
+right; where the guess comes from is never shown, since the camera's report
+may not be a measurement.
 
-Per platform, the country:
+Per platform:
 
-- **Android:** network country, then SIM country, then locale.
-- **iOS:** the locale's region (iOS doesn't tell apps the network's country).
-- **Web:** the region of the browser's language.
+- **Android:** the camera's report (`CaptureResult.STATISTICS_SCENE_FLICKER`),
+  where the camera gives one; the country of the mobile network the phone is
+  on. Not the SIM's country, which is the home country, nor the language
+  setting, which says little about where the phone is.
+- **iOS:** no flicker report for apps; the locale's region (iOS doesn't tell
+  apps the network's country).
+- **Web:** no flicker report; the region of the browser's language.
 
-`recording.yaml` records the grid in use (`power_grid_hz`) and whether it was
-guessed or set (`power_grid: automatic` or `set`).
+`recording.yaml` records the grid in use (`power_grid_hz`), whether it was
+guessed or set (`power_grid: automatic` or `set`), and where the guess came
+from (`power_grid_guess: camera`, `country` or `default`).
 
 #### Laptops
 

@@ -416,6 +416,17 @@ describe("power grid", () => {
     expect(grid(s)).toBe(50);
   });
 
+  it("keeps the grid a recording started with", () => {
+    let s = run(state({ mainsHz: 50 }), [[0, { type: "tapShutter" }]]);
+    expect(s.recording).not.toBeNull();
+    s = run(s, [[100, { type: "mainsChanged", mainsHz: 60 }]]);
+    expect(grid(s)).toBe(50);
+    s = run(s, [[5000, { type: "tapShutter" }]]);
+    expect(s.recording).toBeNull();
+    s = run(s, [[5100, { type: "mainsChanged", mainsHz: 60 }]]);
+    expect(grid(s)).toBe(60);
+  });
+
   it("keeps the grid in use when automatic is turned off, and takes taps then", () => {
     let s = run(state({ mainsHz: 60 }), [[0, toggleAuto]]);
     expect(s.settings.grid).toBe(60);

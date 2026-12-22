@@ -162,8 +162,8 @@ export interface Measurements {
   /** Bytes written per second of recording, at the rate in use. */
   readonly dataRate: number;
   /**
-   * The local power grid, guessed from the country (see grid.ts). Shown only as the grid in use
-   * while the grid setting is automatic; the country never is.
+   * The local power grid guessed (see guessGrid in grid.ts). Shown only as the grid in use while
+   * the grid setting is automatic; where the guess comes from never is.
    */
   readonly mainsHz: MainsHz;
 }
@@ -324,7 +324,7 @@ export type AppEvent =
   | { readonly type: "frameRatesChanged"; readonly frameRates: readonly FrameRate[] }
   /** The device's cameras changed: the settings came from a backup made on another phone. */
   | { readonly type: "camerasChanged"; readonly cameras: readonly Camera[] }
-  /** The app started in a country on another power grid. */
+  /** A new guess of the power grid: the camera reported another, or the app started. */
   | { readonly type: "mainsChanged"; readonly mainsHz: MainsHz }
   | { readonly type: "storageFull" }
   /** The user left the app (home, another app, screen off): a recording stops. */
@@ -632,6 +632,8 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       return { ...s, measurements: { ...s.measurements, cameras: e.cameras } };
 
     case "mainsChanged":
+      // A recording keeps the grid it started with, like its exposure.
+      if (s.recording) return s;
       return { ...s, measurements: { ...s.measurements, mainsHz: e.mainsHz } };
 
     case "selectRecording": {

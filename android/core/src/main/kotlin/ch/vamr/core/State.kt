@@ -133,8 +133,8 @@ data class Measurements(
     /** Bytes written per second of recording, at the rate in use. */
     val dataRate: Double = 1.0,
     /**
-     * The local power grid in Hz, guessed from the country (see Grid.kt). Shown only as the grid in
-     * use while the grid setting is automatic; the country never is.
+     * The local power grid in Hz guessed (see [guessGrid]). Shown only as the grid in use while the
+     * grid setting is automatic; where the guess comes from never is.
      */
     val mainsHz: Int = 50,
 ) {
@@ -317,7 +317,7 @@ sealed interface Event {
     /** The device's cameras changed: the settings came from a backup made on another phone. */
     data class CamerasChanged(val cameras: List<DeviceCamera>) : Event
 
-    /** The app started in a country on another power grid. */
+    /** A new guess of the power grid: the camera reported another, or the app started. */
     data class MainsChanged(val mainsHz: Int) : Event
 
     data class SelectRecording(val id: String) : Event
@@ -634,8 +634,12 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
     is Event.CamerasChanged ->
         if (e.cameras == s.measurements.cameras) s else s.copy(measurements = s.measurements.copy(cameras = e.cameras))
 
-    is Event.MainsChanged ->
-        if (e.mainsHz == s.measurements.mainsHz) s else s.copy(measurements = s.measurements.copy(mainsHz = e.mainsHz))
+    is Event.MainsChanged -> when {
+        // A recording keeps the grid it started with, like its exposure.
+        s.recording != null -> s
+        e.mainsHz == s.measurements.mainsHz -> s
+        else -> s.copy(measurements = s.measurements.copy(mainsHz = e.mainsHz))
+    }
 
     is Event.SelectRecording -> {
         val page = s.page

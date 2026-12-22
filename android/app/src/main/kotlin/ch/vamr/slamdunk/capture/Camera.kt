@@ -22,6 +22,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.util.Range
 import android.view.Surface
+import ch.vamr.core.FLICKER_FRAMES
+import ch.vamr.core.FlickerRun
 import ch.vamr.core.Measurements
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executor
@@ -174,6 +176,18 @@ class Camera(
      */
     @Volatile
     var edgeEnhancement = Measurements.EdgeEnhancement.UNKNOWN
+        private set
+
+    /** The frames in a row whose results showed one grid's flicker (camera thread). */
+    private var flickerRun = FlickerRun.NONE
+
+    /**
+     * The grid whose flicker the capture results last showed in enough frames in a row
+     * ([FLICKER_FRAMES]): it stays while they show none. Null until then, or where they don't say.
+     * Not always from a measurement: a Pixel 9a reports 50 Hz in the dark too.
+     */
+    @Volatile
+    var flicker: Int? = null
         private set
 
     /** White balance locked as it is (a recording is running). */
@@ -356,6 +370,7 @@ class Camera(
             observeStabilisation(result, physical)
             observeDistortionCorrection(result, physical)
             observeEdgeEnhancement(result, physical)
+            observeFlicker(result, physical)
             while (results.size > 16) results.remove(results.keys.first())
             pending.remove(t)?.let {
                 observeExposure(it.data, r)
@@ -408,6 +423,22 @@ class Camera(
             CameraMetadata.EDGE_MODE_OFF -> Measurements.EdgeEnhancement.OFF
             else -> Measurements.EdgeEnhancement.ON
         }
+    }
+
+    /**
+     * The lights' flicker the recording camera reports: the physical camera's result, if any and
+     * if it says, else the logical camera's.
+     */
+    private fun observeFlicker(logical: CaptureResult, physical: CaptureResult?) {
+        val seen = physical?.get(CaptureResult.STATISTICS_SCENE_FLICKER) ?: logical.get(CaptureResult.STATISTICS_SCENE_FLICKER)
+        flickerRun = flickerRun.next(
+            when (seen) {
+                CameraMetadata.STATISTICS_SCENE_FLICKER_50HZ -> 50
+                CameraMetadata.STATISTICS_SCENE_FLICKER_60HZ -> 60
+                else -> null
+            },
+        )
+        flickerRun.reported?.let { flicker = it }
     }
 
     private fun onImage(reader: ImageReader) {

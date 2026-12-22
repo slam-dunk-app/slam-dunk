@@ -75,11 +75,14 @@ The settings offer two periods too (20 or 16.7 ms, for frame rates up to
 then it's fixed) and **Adaptive** (the phone adjusts it throughout, with
 its own anti-banding); with the phone's auto-exposure, only the frame rates it
 lists are possible, plus 10 and 15 fps made from 30 by keeping every third or
-second frame. The power grid is a setting of its own, guessed from the country
-by default. `recording.yaml` records the choice (`extra.recorder.exposure`:
+second frame. The power grid is a setting of its own. By default the app
+guesses it: the grid whose flicker the camera reports (though not always from
+a measurement); else the grid of the mobile network's country; else 50 Hz.
+`recording.yaml` records the choice (`extra.recorder.exposure`:
 `automatic` for Adaptive, `at_start` for Locked, or the time in ms such as `10` or `8.3`) and the grid
-(`extra.recorder.power_grid_hz`, and `extra.recorder.power_grid`: `automatic`
-or `set`). Only light so bright that even the lowest ISO can't make up for it
+(`extra.recorder.power_grid_hz`; `extra.recorder.power_grid`: `automatic` or
+`set`; and `extra.recorder.power_grid_guess`: `camera`, `country` or
+`default`). Only light so bright that even the lowest ISO can't make up for it
 shortens a set time, and then banding can show. Each
 frame's exposure time, ISO (with any gain the phone adds after the
 sensor), focus distance and rolling-shutter readout go
