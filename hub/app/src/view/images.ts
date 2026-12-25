@@ -1,13 +1,13 @@
 // Decodes camera frames (JPEG) on demand and keeps the recent ones.
 
-import type { Run } from "../data/run";
+import type { Recording } from "../data/recording";
 
 const KEEP = 90;
 
 export class Images {
   private cache = new Map<number, Promise<ImageBitmap>>();
 
-  constructor(private run: Run) {}
+  constructor(private recording: Recording) {}
 
   get(frame: number): Promise<ImageBitmap> {
     let p = this.cache.get(frame);
@@ -17,7 +17,7 @@ export class Images {
       this.cache.set(frame, p);
       return p;
     }
-    const jpeg = this.run.frames[frame].jpeg;
+    const jpeg = this.recording.frames[frame].jpeg;
     p = createImageBitmap(new Blob([jpeg as BlobPart], { type: "image/jpeg" }));
     this.cache.set(frame, p);
     while (this.cache.size > KEEP) {
@@ -28,11 +28,11 @@ export class Images {
     return p;
   }
 
-  /** Starts decoding the next few shown frames so playback doesn't stall. */
-  prefetch(frame: number, ahead = 6): void {
-    const t = this.run.frames[frame].t;
+  /** Starts decoding the next few of the shown frames so playback doesn't stall. */
+  prefetch(shown: Int32Array, frame: number, ahead = 6): void {
+    const t = this.recording.frames[frame].t;
     for (let n = 1; n <= ahead; n++) {
-      const i = this.run.stepFrom(t, n);
+      const i = this.recording.stepFrom(shown, t, n);
       if (i === frame) break; // the end
       if (!this.cache.has(i)) this.get(i);
     }

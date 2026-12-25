@@ -1,36 +1,12 @@
-// A run: the recording's camera images plus what the backend published, as
-// defined in docs/backend-interface.md. Built from decoded messages, indexed
-// per camera frame so that any moment can be shown at once (scrubbing).
+// A run: what one backend published for a recording, as defined in
+// docs/backend-interface.md, indexed per camera frame of the recording so that
+// any moment can be shown at once (scrubbing).
 
-import YAML from "yaml";
 import type { Decoded } from "./mcap";
+import { stampNs, turnsUp, type Recording } from "./recording";
 
 export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number]; // x, y, z, w
-
-export interface Camera {
-  width: number;
-  height: number;
-  fx: number;
-  fy: number;
-  cx: number;
-  cy: number;
-}
-
-export interface Info {
-  device: string;
-  camera: string;
-  imuRate?: number;
-  cam: Camera;
-  // The whole recording.yaml.
-  raw: Record<string, unknown>;
-}
-
-export interface Frame {
-  t: number; // seconds since the first image
-  stamp: bigint;
-  jpeg: Uint8Array;
-}
 
 export interface Pose {
   t: number;
@@ -61,43 +37,13 @@ export type Status = "initializing" | "tracking" | "weak" | "lost";
 const LOST_AFTER_S = 0.3;
 const WEAK_BELOW_FEATURES = 15;
 
-function stampNs(header: { stamp: { sec: number; nanosec: number } }): bigint {
-  return BigInt(header.stamp.sec) * 1_000_000_000n + BigInt(header.stamp.nanosec);
-}
-
-function parseInfo(text: string): Info {
-  const raw = YAML.parse(text) as Record<string, any>;
-  const dev = raw.camera?.device ?? {};
-  const [fx, fy, cx, cy] = dev.intrinsics ?? [0, 0, 0, 0];
-  const size = raw.extra?.recorder?.camera_size ?? [0, 0];
-  return {
-    device: raw.device?.model ?? "Unknown device",
-    camera: raw.camera?.id ?? "camera",
-    imuRate: raw.imu?.rate_hz,
-    cam: { width: size[0], height: size[1], fx, fy, cx, cy },
-    raw,
-  };
-}
-
 /** How much of "up" has to lie in the image plane for a pose to say which way the image is turned. */
 const UPRIGHT_MIN = 0.4;
 
-/**
- * The quarter turns clockwise that bring a direction in the image (x right, y down) closest to
- * the top. A clockwise turn takes (x, y) to (-y, x).
- */
-export function turnsUp(x: number, y: number): number {
-  const after = [y, x, -y, -x]; // the direction's y after 0, 1, 2, 3 turns
-  return after.indexOf(Math.min(...after));
-}
-
 export class Run {
-  info?: Info;
-  frames: Frame[] = [];
   poses: Pose[] = [];
   features: FeatureFrame[] = [];
   landmarks: LandmarkFrame[] = [];
-  duration = 0;
 
   /** Per frame: index of the latest pose at or before it, or -1. */
   framePose!: Int32Array;
@@ -113,36 +59,23 @@ export class Run {
    * the ones it processed are shown; before it starts and in gaps, all are.
    */
   shown!: Int32Array;
-  /** Per pose: distance travelled up to it, in metres. */
+  /** Per pose: distance travelled up to it, in metres (in the run's units without the IMU). */
   poseDistance!: Float64Array;
   /** Per feature frame: id → index into that frame's arrays. */
   private featureIndex: Map<number, number>[] = [];
   /** All landmark ids ever published. */
   landmarkCount = 0;
 
-  constructor(messages: Decoded[]) {
+  constructor(
+    readonly recording: Recording,
+    messages: Decoded[],
+  ) {
     const stamped = (m: Decoded) => stampNs(m.msg.header);
-    let t0: bigint | undefined;
-    for (const m of messages) {
-      if (m.topic === "/camera/image_raw/compressed") {
-        const s = stamped(m);
-        if (t0 === undefined || s < t0) t0 = s;
-      }
-    }
-    if (t0 === undefined) throw new Error("This run has no camera images (/camera/image_raw/compressed).");
-    const sec = (s: bigint) => Number(s - t0!) / 1e9;
+    const sec = (s: bigint) => recording.sec(s);
 
     const ids = new Set<number>();
     for (const m of messages) {
       switch (m.topic) {
-        case "/recording/info":
-          this.info = parseInfo(m.msg.data);
-          break;
-        case "/camera/image_raw/compressed": {
-          const s = stamped(m);
-          this.frames.push({ t: sec(s), stamp: s, jpeg: m.msg.data });
-          break;
-        }
         case "/slam/pose": {
           const { position: p, orientation: q } = m.msg.pose;
           this.poses.push({ t: sec(stamped(m)), p: [p.x, p.y, p.z], q: [q.x, q.y, q.z, q.w] });
@@ -161,11 +94,9 @@ export class Run {
     }
     this.landmarkCount = ids.size;
     const byT = (a: { t: number }, b: { t: number }) => a.t - b.t;
-    this.frames.sort(byT);
     this.poses.sort(byT);
     this.features.sort(byT);
     this.landmarks.sort(byT);
-    this.duration = this.frames[this.frames.length - 1].t;
 
     this.featureIndex = this.features.map((f) => {
       const m = new Map<number, number>();
@@ -180,7 +111,8 @@ export class Run {
       this.poseDistance[i] = this.poseDistance[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     }
 
-    const n = this.frames.length;
+    const frames = recording.frames;
+    const n = frames.length;
     this.framePose = new Int32Array(n).fill(-1);
     this.frameFeatures = new Int32Array(n).fill(-1);
     this.frameLandmarks = new Int32Array(n).fill(-1);
@@ -188,7 +120,7 @@ export class Run {
     const lmByStamp = new Map(this.landmarks.map((l, i) => [l.t, i]));
     let pi = -1;
     for (let i = 0; i < n; i++) {
-      const t = this.frames[i].t;
+      const t = frames[i].t;
       while (pi + 1 < this.poses.length && this.poses[pi + 1].t <= t + 1e-6) pi++;
       this.framePose[i] = pi;
       this.frameFeatures[i] = featByStamp.get(t) ?? -1;
@@ -201,7 +133,7 @@ export class Run {
     const shown: number[] = [];
     let lastProcessed = -Infinity;
     for (let i = 0; i < n; i++) {
-      const t = this.frames[i].t;
+      const t = frames[i].t;
       if (this.frameFeatures[i] >= 0) {
         lastProcessed = t;
         shown.push(i);
@@ -215,41 +147,24 @@ export class Run {
   private computeStatus(i: number): Status {
     const pi = this.framePose[i];
     if (pi < 0) return "initializing";
-    if (this.frames[i].t - this.poses[pi].t > LOST_AFTER_S) return "lost";
+    if (this.recording.frames[i].t - this.poses[pi].t > LOST_AFTER_S) return "lost";
     if (this.featureCount(i) < WEAK_BELOW_FEATURES) return "weak";
     return "tracking";
   }
 
-  /** The frame shown at time t: the latest shown one at or before it. */
-  frameAt(t: number): number {
-    return this.shown[this.shownIndexAt(t)];
-  }
-
-  /** The shown frame n shown frames after (or before, if negative) the one at time t. */
-  stepFrom(t: number, n: number): number {
-    const k = Math.min(this.shown.length - 1, Math.max(0, this.shownIndexAt(t) + n));
-    return this.shown[k];
-  }
-
-  private shownIndexAt(t: number): number {
-    const s = this.shown;
-    let lo = 0;
-    let hi = s.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (this.frames[s[mid]].t <= t) lo = mid;
-      else hi = mid - 1;
-    }
-    return lo;
+  /** The time of the first pose, or undefined if the backend never initialized. */
+  get firstPoseT(): number | undefined {
+    return this.poses[0]?.t;
   }
 
   /**
    * Quarter turns clockwise that show the camera image upright, as the phone was held for most of
    * the recording. The world's z points up (against gravity), so each pose says where up is in
    * the image; each pose votes for the turn that puts it at the top. Poses looking almost
-   * straight up or down don't vote. 0 without poses.
+   * straight up or down don't vote. Only for runs that used the IMU (otherwise z isn't up);
+   * undefined without votes.
    */
-  uprightTurns(): number {
+  uprightTurns(): number | undefined {
     const votes = [0, 0, 0, 0];
     for (const { q } of this.poses) {
       const [x, y, z, w] = q;
@@ -259,7 +174,8 @@ export class Run {
       if (Math.hypot(ux, uy) < UPRIGHT_MIN) continue;
       votes[turnsUp(ux, uy)]++;
     }
-    return votes.indexOf(Math.max(...votes));
+    const most = Math.max(...votes);
+    return most > 0 ? votes.indexOf(most) : undefined;
   }
 
   featureCount(frame: number): number {

@@ -1,11 +1,10 @@
 // The library: the recordings the hub has, as cards by day, newest first.
 //
 // Recordings come from a paired phone (see phone.ts) or are imported here (the folder, or the
-// zip the recording app shares). The hub checks each one. Processing a recording plays it
-// through the backend and prepares the file the viewer opens: a run, the recording's result.
-// Processing again replaces it.
+// zip the recording app shares). The hub checks each one. A card opens its recording in the
+// viewer, where backends process it (viewer.ts); the card only shows what is processing.
 
-import { api, type RecordingInfo, type RunInfo } from "./api";
+import { api, type BackendInfo, type RecordingInfo, type RunInfo } from "./api";
 import { openPairing, phones, startPhones } from "./phone";
 import { button, clock, dayLabel, duration, el, icon, mb, showMenu, toast, type MenuItem } from "./ui";
 
@@ -18,17 +17,26 @@ interface Upload {
 
 /** Imports in progress in this tab, by recording id. */
 const uploads = new Map<string, Upload>();
-/** Runs started in this tab: say when they're ready. */
-const started = new Set<string>();
+/** The hub's backends, for their names and colours. */
+let backends: BackendInfo[] = [];
 /** Deleted, but still undoable: hidden, and removed on the hub once the undo has gone. */
 const deleting = new Set<string>();
 let recordings: RecordingInfo[] = [];
 let loaded = false;
-let open: (runId: string) => void = () => {};
+let open: (recordingId: string) => void = () => {};
 let refreshSoon = () => {};
 
-export function startLibrary(openRun: (id: string) => void): void {
-  open = openRun;
+export function startLibrary(openRecording: (id: string) => void): void {
+  open = openRecording;
+  api
+    .backends()
+    .then((b) => {
+      backends = b;
+      cards.clear();
+      shownStructure = "";
+      render();
+    })
+    .catch(() => undefined);
   $("home").hidden = false;
 
   const zip = $<HTMLInputElement>("file-zip");
@@ -176,16 +184,6 @@ async function refresh(): Promise<void> {
     recordings = await api.recordings();
     loaded = true;
     $("offline").hidden = true;
-    for (const run of recordings.flatMap((r) => r.runs)) {
-      if (!started.has(run.id)) continue;
-      if (run.status === "done") {
-        started.delete(run.id);
-        const rec = recordings.find((r) => r.id === run.recording_id);
-        toast(`${rec ? title(rec) : "The recording"} is ready to play.`, { action: { label: "Play", run: () => open(run.id) }, ms: 10000 });
-      } else if (run.status === "failed") {
-        started.delete(run.id);
-      }
-    }
     render();
   } catch {
     $("offline").hidden = false;
@@ -271,7 +269,7 @@ let shownStructure = "";
 /** The card for a recording: the one on show if nothing it shows has changed. */
 function cardFor(rec: RecordingInfo): HTMLElement {
   const upload = uploads.get(rec.id);
-  const sig = JSON.stringify([rec, upload?.sent, upload?.total, starting.has(rec.id)]);
+  const sig = JSON.stringify([rec, upload?.sent, upload?.total]);
   const shown = cards.get(rec.id);
   if (shown?.sig === sig) return shown.el;
   const made = card(rec);
@@ -289,19 +287,24 @@ function renderEmpty(): void {
   $("empty-pair").hidden = paired.length > 0;
 }
 
-const PHASES: Record<string, string> = {
-  playing: "Processing",
-  finishing: "Finishing",
-  preparing: "Preparing the viewer",
-};
-
-/** What a card shows: the state in a line, progress if any, and its one action. */
+/** What a card shows: the state in a line, progress if any, and the results. */
 interface Look {
   line: string;
   tone?: "error";
   progress?: number | null;
-  action?: { label: string; icon?: "play"; run: () => void; primary?: boolean };
-  playable?: string;
+  /** Ready: the card opens the recording. */
+  playable?: boolean;
+  /** How many backends have a result. */
+  results?: number;
+}
+
+/** The newest run of each backend, in the hub's order of backends, then any others. */
+function latestRuns(rec: RecordingInfo): RunInfo[] {
+  const latest = new Map<string, RunInfo>();
+  for (const r of rec.runs) if (!latest.has(r.backend)) latest.set(r.backend, r);
+  const order = backends.map((b) => b.id);
+  const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+  return [...latest.values()].sort((a, b) => rank(a.backend) - rank(b.backend));
 }
 
 function look(rec: RecordingInfo): Look {
@@ -321,29 +324,16 @@ function look(rec: RecordingInfo): Look {
     default:
   }
   // The duration is on the picture.
-  const meta = [from ?? rec.info.device];
-  if (starting.has(rec.id)) return { line: "Starting…", progress: null };
-  const run = rec.runs[0];
-  if (!run) return { line: meta.filter(Boolean).join(" · "), action: { label: "Process", run: () => process(rec) } };
-  switch (run.status) {
-    case "queued":
-      return { line: "Waiting to be processed", progress: null };
-    case "processing":
-      return {
-        line: `${PHASES[run.phase ?? ""] ?? "Processing"}${run.progress != null ? ` · ${Math.round(run.progress * 100)} %` : "…"}`,
-        progress: run.progress,
-      };
-    case "failed":
-      return { line: "Processing failed", tone: "error", action: { label: "Try again", run: () => process(rec) } };
-    case "done": {
-      const path = run.stats.path_m != null ? `${run.stats.path_m.toFixed(1)} m` : null;
-      return {
-        line: [...meta, path].filter(Boolean).join(" · "),
-        action: { label: "Play", icon: "play", run: () => open(run.id), primary: true },
-        playable: run.id,
-      };
-    }
+  const runs = latestRuns(rec);
+  const results = runs.filter((r) => r.status === "done").length;
+  const working = runs.find((r) => r.status === "processing") ?? runs.find((r) => r.status === "queued");
+  if (working?.status === "processing") {
+    const at = working.phase === "finishing" ? "finishing" : `${Math.round((working.progress ?? 0) * 100)} %`;
+    return { line: `${working.backend_name} · ${at}`, progress: working.phase === "finishing" ? null : working.progress, playable: true, results };
   }
+  if (working) return { line: `Waiting for ${working.backend_name}`, progress: null, playable: true, results };
+  const line = [from ?? rec.info.device, results ? null : "not processed yet"].filter(Boolean).join(" · ");
+  return { line, playable: true, results };
 }
 
 function card(rec: RecordingInfo): HTMLElement {
@@ -367,6 +357,7 @@ function card(rec: RecordingInfo): HTMLElement {
   thumb.append(icon("recordings", "icon thumb-placeholder"));
   if (rec.info.duration_s && rec.status === "ready") thumb.append(el("span", { class: "thumb-badge" }, duration(rec.info.duration_s)));
   if (l.playable) thumb.append(el("span", { class: "thumb-play" }, icon("play")));
+
   if (l.progress !== undefined) {
     const bar = el("div", { class: `thumb-progress${l.progress === null ? " indeterminate" : ""}` }, el("div"));
     if (l.progress !== null) (bar.firstElementChild as HTMLElement).style.width = `${Math.round(l.progress * 100)}%`;
@@ -375,10 +366,6 @@ function card(rec: RecordingInfo): HTMLElement {
 
   const more = button("", () => showMenu(more, menu(rec)), { icon: "more", cls: "icon-button more", title: "More" });
   const actions = el("div", { class: "card-actions" });
-  if (l.action) {
-    const a = l.action;
-    actions.append(button(a.label, a.run, { icon: a.icon, cls: a.primary ? "button primary small" : "button small" }));
-  }
   actions.append(more);
 
   const c = el(
@@ -398,59 +385,22 @@ function card(rec: RecordingInfo): HTMLElement {
     ),
   );
   if (l.playable) {
-    const run = l.playable;
-    thumb.onclick = () => open(run);
+    thumb.onclick = () => open(rec.id);
     thumb.setAttribute("role", "button");
-    thumb.setAttribute("aria-label", `Play ${title(rec)}`);
+    thumb.setAttribute("aria-label", `Open ${title(rec)}`);
     thumb.tabIndex = 0;
     thumb.onkeydown = (e) => {
-      if (e.key === "Enter" || e.key === " ") open(run);
+      if (e.key === "Enter" || e.key === " ") open(rec.id);
     };
   }
   return c;
 }
 
-function menu(rec: RecordingInfo): (MenuItem | "divider")[] {
-  const items: (MenuItem | "divider")[] = [];
-  const result = rec.runs[0];
-  const working = result && ["queued", "processing"].includes(result.status);
-  if (rec.status === "ready" && result && !working) {
-    items.push({ label: "Process again", detail: "replaces the result", run: () => process(rec) });
-  }
-  if (working) items.push({ label: "Stop processing", run: () => removeRun(result) });
-  if (result?.has_log) items.push({ label: "Show the log", run: () => window.open(api.logUrl(result.id), "_blank") });
-  // Results take space: they can go without the recording.
-  if (result && !working) items.push({ label: "Delete the result", run: () => removeRun(result) });
-  if (items.length) items.push("divider");
-  items.push({ label: "Delete", danger: true, run: () => remove(rec) });
+function menu(rec: RecordingInfo): MenuItem[] {
+  const items: MenuItem[] = [];
+  if (rec.status === "ready") items.push({ label: "Open", icon: "open", run: () => open(rec.id) });
+  items.push({ label: "Delete", icon: "delete", danger: true, run: () => remove(rec) });
   return items;
-}
-
-/** Recordings whose Process was clicked, until the hub has the run: one click, one run. */
-const starting = new Set<string>();
-
-async function process(rec: RecordingInfo): Promise<void> {
-  if (starting.has(rec.id)) return;
-  starting.add(rec.id);
-  render();
-  try {
-    const run = await api.process(rec.id);
-    started.add(run.id);
-    recordings = recordings.map((r) => (r.id === rec.id ? { ...r, runs: [run] } : r));
-  } catch (err) {
-    toast(`Couldn't start processing. ${err instanceof Error ? err.message : ""}`, { error: true });
-  }
-  starting.delete(rec.id);
-  render();
-  refreshSoon();
-}
-
-
-
-async function removeRun(run: RunInfo): Promise<void> {
-  started.delete(run.id);
-  await api.removeRun(run.id).catch(() => toast("Couldn't stop it.", { error: true }));
-  refreshSoon();
 }
 
 /** Delete, with a few seconds to undo it: only then is it removed on the hub. */
