@@ -20,14 +20,16 @@ use typical values for phones.
 1. **Settings → Calibrate → Print board.** The board goes to the
    system's print dialog, which also saves it as a PDF. For the camera alone
    any size works: the values don't depend on how large the board is, only
-   on its squares being square. Fix the print on something flat; a board that
+   on its squares being square. Open the PDF full screen on a laptop or PC,
+   which is flat by itself, or fix the print on something flat; a board that
    bends gives wrong values.
 2. **Camera**, or **Camera and IMU**. The second is there only if the IMU can
    be used: it is on, the phone has one, motion sensors are allowed, and its
    timestamps are on the camera's clock. It needs the board's true size:
-   measure a square of the print with a ruler (printers scale a little; on
-   A4 at its size it is 35 mm) and enter it under **Square size (mm)**. The
-   app keeps it for the next time.
+   measure the side of one of the print's large black squares with a ruler
+   (printers scale a little; on A4 at its size it is 35 mm) and enter it
+   under **Side of a large black square (mm)**. The app keeps it for the
+   next time.
 3. **Show the board** to the camera from many sides: near and far, tilted,
    and in every part of the picture, the edges too (that is where distortion
    shows). While calibrating the screen shows the camera's whole image, not

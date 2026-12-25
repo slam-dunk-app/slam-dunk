@@ -771,11 +771,12 @@ export function resultSummary(
  * from state.ts, which itself needs this module first.
  */
 export const calibrationSteps = (): string[] => [
-  "Print the board. Tape it flat to a table or a wall.",
-  "Tap Camera, or Camera and IMU. Hold the phone about 30 cm from the board.",
+  "Open the calibration board on a laptop or PC screen.",
+  "Tap Camera, or Camera and IMU. Hold the phone about 30 cm from the board. Green dots mean the calibration tags are being detected.",
   "Hold still until the count goes up. Then move to a new spot.",
-  `Repeat ${CALIBRATION_VIEWS} times: near, far, tilted, and with the board at the picture's edges.`,
-  `Camera and IMU only: before you start, measure a square and enter its size. When the ${CALIBRATION_MOTION_MS / 1000}-second countdown starts, hold still for ${CALIBRATION_STILL_MS / 1000} seconds, then keep moving with the board in view: turn the phone about each axis and shift it to and fro, briskly but smoothly. If the dots go, slow down.`,
+  `Repeat ${CALIBRATION_VIEWS} times: near and far, with the board at the picture's edges, and tilted. Look at the board from the left, the right, above and below, not only straight on.`,
+  "Camera and IMU only, before you start: measure the side of one of the board's large black squares with a ruler and enter it below.",
+  `Camera and IMU only, after the views: a ${CALIBRATION_MOTION_MS / 1000}-second countdown starts. Hold still for the first ${CALIBRATION_STILL_MS / 1000} seconds. Then keep moving with the board in view: tilt the phone, swing it and twist it, and shift it sideways, up and down, and to and fro. Briskly but smoothly: if the green dots go, slow down.`,
   "Name the calibration and tap Save.",
 ];
 
@@ -1105,7 +1106,7 @@ export const TEXT = {
   printBoard: "Print board",
   startCamera: "Camera",
   startCameraAndImu: "Camera and IMU",
-  boardSquare: "Square size (mm)",
+  boardSquare: "Side of a large black square (mm)",
   finishCalibration: "Finish calibration",
   boardSight: {
     none: "Point the camera at the board",

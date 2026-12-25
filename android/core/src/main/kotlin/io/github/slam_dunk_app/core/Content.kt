@@ -334,21 +334,23 @@ object Text {
     const val DELETE_CALIBRATION_QUESTION = "Delete this calibration? Recordings made with it keep their values."
     const val KEEP = "Keep"
     val calibrationSteps = listOf(
-        "Print the board. Tape it flat to a table or a wall.",
-        "Tap Camera, or Camera and IMU. Hold the phone about 30 cm from the board.",
+        "Open the calibration board on a laptop or PC screen.",
+        "Tap Camera, or Camera and IMU. Hold the phone about 30 cm from the board. Green dots mean the calibration tags are being detected.",
         "Hold still until the count goes up. Then move to a new spot.",
-        "Repeat $CALIBRATION_VIEWS times: near, far, tilted, and with the board at the picture's edges.",
-        "Camera and IMU only: before you start, measure a square and enter its size. " +
-            "When the ${(CALIBRATION_MOTION_MS / 1000).toInt()}-second countdown starts, hold still for ${(CALIBRATION_STILL_MS / 1000).toInt()} seconds, " +
-            "then keep moving with the board in view: turn the phone about each axis and shift it to and fro, briskly but smoothly. " +
-            "If the dots go, slow down.",
+        "Repeat $CALIBRATION_VIEWS times: near and far, with the board at the picture's edges, and tilted. " +
+            "Look at the board from the left, the right, above and below, not only straight on.",
+        "Camera and IMU only, before you start: measure the side of one of the board's large black squares with a ruler and enter it below.",
+        "Camera and IMU only, after the views: a ${(CALIBRATION_MOTION_MS / 1000).toInt()}-second countdown starts. " +
+            "Hold still for the first ${(CALIBRATION_STILL_MS / 1000).toInt()} seconds. " +
+            "Then keep moving with the board in view: tilt the phone, swing it and twist it, and shift it sideways, up and down, and to and fro. " +
+            "Briskly but smoothly: if the green dots go, slow down.",
         "Name the calibration and tap Save.",
     )
     const val PRINT_BOARD = "Print board"
     const val BOARD_PRINT_NAME = "VAMR calibration board"
     const val START_CAMERA = "Camera"
     const val START_CAMERA_AND_IMU = "Camera and IMU"
-    const val BOARD_SQUARE = "Square size (mm)"
+    const val BOARD_SQUARE = "Side of a large black square (mm)"
     const val FINISH_CALIBRATION = "Finish calibration"
     val boardSight = mapOf(
         BoardSight.NONE to "Point the camera at the board",

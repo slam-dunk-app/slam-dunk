@@ -457,7 +457,7 @@ describe("calibration", () => {
 
   it("starts from a page with the steps, the board to print, the square size and two options", () => {
     const el = render("calibration");
-    expect(el.querySelectorAll(".step")).toHaveLength(6);
+    expect(el.querySelectorAll(".step")).toHaveLength(7);
     expect(el.querySelector<HTMLInputElement>('[data-key="board-square"]')?.value).toBe("35");
     expect(actions(el)).toEqual(["print", "start-calibration:camera", "start-calibration:imu"]);
   });
