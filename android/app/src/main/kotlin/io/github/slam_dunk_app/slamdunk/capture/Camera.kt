@@ -153,6 +153,11 @@ class Camera(
     var readoutMs: Double? = null
         private set
 
+    /** The exposure time the last frame reported, in s; null if frames don't. */
+    @Volatile
+    var exposureS: Double? = null
+        private set
+
     /**
      * Stabilisation as the capture results show it: on once any result shows optical or video
      * stabilisation on; off while results confirm both off; unknown until then, or where they
@@ -367,6 +372,7 @@ class Camera(
             val r = physical ?: result
             results[t] = r
             readoutMs = r.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW)?.let { it / 1e6 }
+            exposureS = r.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { it / 1e9 }
             observeStabilisation(result, physical)
             observeDistortionCorrection(result, physical)
             observeEdgeEnhancement(result, physical)

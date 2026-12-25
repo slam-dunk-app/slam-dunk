@@ -166,9 +166,17 @@ screen, or mount the print on glass.**
 
 A frame's time is taken as the middle of its exposure in the rows the board
 is in (the sensor reads its rows out one after another), using the frame's
-exposure and readout times. `time_offset_s` is therefore the offset between
-the two clocks alone: a backend that takes a frame as one instant adds half
-the exposure and half the readout time itself.
+exposure and readout times. What the fit finds is therefore the offset
+between the two clocks alone, and that is what a saved calibration holds. It
+isn't what a backend needs. A backend takes a frame as one instant at its
+timestamp, the start of its exposure, while the frame stands for the scene
+half an exposure and half a readout later. So a recording carries the whole
+of it ([In a recording](#in-a-recording)):
+
+    time_offset_s = clocks' offset + exposure / 2 + readout / 2
+
+with the exposure and readout times of that recording's frames. On a Pixel 9
+Pro's ultra-wide camera at 10 ms exposure that is 1.5 + 5 + 12.9 = 19.4 ms.
 
 The code is in [`android/calibration`](../android/calibration). Its tests
 calibrate cameras with known values, find the board the app prints in
@@ -213,11 +221,19 @@ camera at that size only, and the app lists only those that fit. `intrinsics`
 and `distortion` are as in recording.yaml. `device_error_px`, if present, is
 the error of the phone's own values on the same views. The last five are
 there only if the calibration found how the camera sits to the IMU (a
-calibration of the camera alone has none of them): `T_imu_camera` and
-`time_offset_s` as in recording.yaml, `imu_distance_measured` (if false, the
+calibration of the camera alone has none of them): `T_imu_camera` as in
+recording.yaml, `time_offset_s`, `imu_distance_measured` (if false, the
 transform's translation is zero), `gyro_residual`, how far the gyroscope's
 rates stayed from the fitted motion's (rad/s, RMS), and
 `board_square_m`, the square size it was made with.
+
+`time_offset_s` here is the offset between the camera's and the IMU's clocks
+alone (`t_imu = t_camera + time_offset_s`, with a frame timed at the middle
+of its exposure and by its rows). It doesn't depend on the exposure, so one
+calibration serves recordings at any exposure. It is not recording.yaml's
+`time_offset_s`, which the app works out from it for each recording
+([In a recording](#in-a-recording)). A file made elsewhere and imported has
+to hold the same.
 
 **Import** on the settings page takes such a file from anywhere on the phone:
 one made on another phone of the same model, or one from before a reinstall
@@ -270,7 +286,7 @@ camera:
       - [-1.0, -0.002, -0.0008, -0.0342]
       - [0.0008, 0.0041, -1.0, 0.0021]
       - [0.0, 0.0, 0.0, 1.0]
-    time_offset_s: 0.0031
+    time_offset_s: 0.021         # 0.0031 + 0.01 / 2 + 0.0258 / 2
 extra:
   calibration:
     name: "Pixel 9 Pro, desk"
@@ -279,7 +295,31 @@ extra:
     views: 30
     test_error_px: 0.31
     imu_distance_measured: true
+    time_offset:                 # what camera.calibration.time_offset_s is made of
+      clocks_s: 0.0031           # the calibration's: the two clocks alone
+      exposure_s: 0.01
+      readout_s: 0.0258
+      exposure: fixed            # fixed | mean | at_start
 ```
+
+The calibration's values go in as they were saved, except the time offset.
+A recording's `time_offset_s` is for its frames as they are stamped, at the
+start of their exposure, taken as one instant: the calibration's offset
+between the clocks, plus half the exposure time, plus half the readout time.
+A backend uses it as it is and adds nothing. `extra.calibration.time_offset`
+says what went into it; a recording made with a Camera and IMU calibration
+that has no `time_offset` there is from before this, and its `time_offset_s`
+is the clocks' offset alone. `exposure` says how the exposure time is known:
+
+| `exposure` | |
+|---|---|
+| `fixed` | Every frame had this exposure time (within 0.2 ms): the offset is right for all of them. |
+| `mean` | The exposure changed over the recording (**Adaptive**, or a camera that can't fix it), and this is the mean of the frames' exposure times. The offset is off by half of what a frame's exposure differs from it; `/camera/frame_metadata` has each frame's. |
+| `at_start` | The recording wasn't finished (the app was stopped, and the recording recovered): the exposure the camera reported just before it. |
+
+A time the phone doesn't report adds nothing and is left out: without
+`readout_s` no readout half is in the offset, without `exposure_s` no
+exposure half.
 
 `extra.calibration.source` says where the lens's values come from:
 `calibration` (with the lines above), `phone`, `estimate` (the phone reports
@@ -300,7 +340,7 @@ their clocks. What a recording carries:
 |---|---|
 | Rotation | The calibration, if it was made with the IMU and found it. Otherwise the phone (`LENS_POSE_ROTATION`, in `camera.device`), where it reports one. Camera and IMU are mounted square to the phone, so it is an exchange of axes, as on the Pixel 9 Pro ("x = -y, y = -x, z = -z", 0.6° off). |
 | Distance | The calibration, if it found the rotation; it is zero there unless `imu_distance_measured`. Otherwise the phone (`LENS_POSE_TRANSLATION`), only where it gives it from the gyroscope; otherwise none, and the backend starts from zero. It is a few centimetres. |
-| Time offset | The calibration, if it found the rotation. Otherwise none: the app puts the IMU's timestamps on the camera's clock, so what is left is a few milliseconds. |
+| Time offset | The calibration's offset between the clocks, if it found the rotation, plus half the recording's exposure and readout times ([In a recording](#in-a-recording)). Otherwise none: the app puts the IMU's timestamps on the camera's clock, so what is left of the clocks' offset is a few milliseconds, and the backend adds the readout half itself. |
 | Rolling shutter | `rolling_shutter_readout_s`, from the phone. |
 
 VINS-Mono and OpenVINS refine the distance and the time offset while they
@@ -402,6 +442,21 @@ drift, a print bent in some other way than an even bowl).
   a board that isn't flat. It hasn't been compared with Kalibr, or with a measurement of
   the phone, on a real phone. For SLAM it matters least of the camera–IMU
   values: a centimetre off costs little, and VINS-Mono and OpenVINS refine it.
+- A recording's time offset holds one exposure time. With **Adaptive**
+  exposure that is the mean over the recording, and the offset is off by half
+  of what a frame's exposure differs from it: little under steady light,
+  several milliseconds in a recording that goes from sunlight into the dark
+  (half the exposure is 0.5 ms at 1 ms and 16 ms at 33 ms). Fix the exposure
+  where the offset matters.
+- Recordings made before the app wrote `extra.calibration.time_offset` carry
+  the clocks' offset alone as `time_offset_s`, about 18 ms short on a Pixel 9
+  Pro at 10 ms exposure. They can be put right by hand: add half the
+  exposure (`/camera/frame_metadata`) and half `rolling_shutter_readout_s`.
+- The exposure and readout halves have been checked on one simulated phone
+  (Phone D: a fit that takes each frame as one instant at its timestamp found
+  15.54 ms, the recording would carry 15.49 ms, the clocks' offset alone is
+  1.06 ms) and against what the OpenVINS and ORB-SLAM3 wrappers make of the
+  header, not yet by a backend's own estimate on a real recording.
 - The rotation and distance are those of the IMU as Android reports it: if
   the phone turns the IMU's axes itself, that is what is measured.
 - On a phone that reports no camera-to-IMU rotation, a recording made with a

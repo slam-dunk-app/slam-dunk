@@ -121,6 +121,16 @@ the settings page goes into `camera.calibration`; what it didn't measure
 (`T_imu_camera`, for a calibration of the camera alone) still comes from
 `camera.device`.
 
+A calibration made with the IMU holds the offset between the camera's and
+the IMU's clocks. `camera.calibration.time_offset_s` in `recording.yaml` is
+that plus half the exposure time and half the readout time, since frames are
+stamped at the start of their exposure
+([calibration.md](calibration.md#in-a-recording)). It starts with the
+exposure and readout times the camera reported just before the recording;
+when the recording finishes they're replaced by the mean exposure time of its
+frames and their readout time. `extra.calibration.time_offset` says what went
+in.
+
 ## Timestamps
 
 All timestamps in a dataset are on one clock. On Android that's boot time

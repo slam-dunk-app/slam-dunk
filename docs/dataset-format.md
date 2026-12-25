@@ -125,7 +125,7 @@ otherwise they estimate it.
 | `intrinsics` | `[fx, fy, cx, cy]` of a pinhole camera, in pixels. |
 | `distortion` | `{model, values}`. `radtan`: `[k1, k2, p1, p2]` or `[k1, k2, p1, p2, k3]` (OpenCV order; note that Android's `LENS_DISTORTION` is ordered `[k1, k2, k3, p1, p2]`). `equidistant`: `[k1, k2, k3, k4]`. |
 | `T_imu_camera` | 4×4 transform (list of rows) taking points from the camera frame to the IMU frame: `p_imu = T_imu_camera · p_camera`. Same as Kalibr's and OpenVINS's `T_imu_cam`. |
-| `time_offset_s` | Offset between the camera and IMU timestamps: `t_imu = t_camera + time_offset_s`. Same as Kalibr's `timeshift_cam_imu`. |
+| `time_offset_s` | Offset between the camera and IMU timestamps: `t_imu = t_camera + time_offset_s`, where `t_camera` is a frame's stored timestamp and the frame is taken as one instant. It is the whole offset: with `start_of_exposure` timestamps it includes half the exposure time and, for a rolling shutter, half the readout time, on top of the offset between the two clocks. Use it as it is, as Kalibr's `timeshift_cam_imu`. |
 
 ### imu
 

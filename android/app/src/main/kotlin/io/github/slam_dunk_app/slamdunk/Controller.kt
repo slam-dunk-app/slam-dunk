@@ -829,7 +829,9 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         thumbnail.set(null)
         recentRate = RecentRate()
         try {
-            val r = Recorder(storage.dir(id), info, withImu, withGps, withMagnetometer, withBarometer, jpegQuality, RECORDER) { error ->
+            // What the camera reported last, for the calibration's time offset until the frames tell (Recorder).
+            val readoutS = (camera?.readoutMs ?: readoutMs)?.let { it / 1e3 }
+            val r = Recorder(storage.dir(id), info, withImu, withGps, withMagnetometer, withBarometer, jpegQuality, RECORDER, camera?.exposureS, readoutS) { error ->
                 Log.e(TAG, "writing failed", error)
                 main.post {
                     if (state.value.recording != null) {
