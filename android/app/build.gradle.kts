@@ -62,22 +62,7 @@ android {
     }
 
     testOptions {
-        // OpenCV's loader logs through Android's Log, which unit tests only have as a stub.
-        unitTests.isReturnDefaultValues = true
-        unitTests.all {
-            it.useJUnitPlatform {
-                // The calibration benchmark (calibration_sim/) runs when it names a simulated recording.
-                val asked = listOf("VAMR_SIM", "VAMR_SIM_BOARD").any { name -> System.getenv(name) != null }
-                if (!asked) excludeTags("on-demand")
-            }
-            // It needs OpenCV's native library built for this computer; the app's is built for phones.
-            System.getenv("VAMR_OPENCV_NATIVE")?.let { dir -> it.systemProperty("java.library.path", dir) }
-            if (System.getenv("VAMR_SIM") != null || System.getenv("VAMR_SIM_BOARD") != null) {
-                it.maxHeapSize = "3g"
-                it.testLogging.showStandardStreams = true
-                it.outputs.upToDateWhen { false }
-            }
-        }
+        unitTests.all { it.useJUnitPlatform() }
     }
 }
 
@@ -97,7 +82,6 @@ dependencies {
     implementation(libs.coroutines.android)
     // The Android build of zstd-jni: the aar, with native libraries for each ABI.
     implementation(libs.zstd.jni) { artifact { type = "aar" } }
-    testImplementation(libs.opencv)
     testImplementation(libs.kotlin.test)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

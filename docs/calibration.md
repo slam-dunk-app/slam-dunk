@@ -150,11 +150,9 @@ none, and the reason when a run can't tell how the camera sits to the IMU.
 
 Two other fits were tried beside this one and dropped: one that followed the
 Kalibr fork's settings closely (a finer path, drifting biases, the readout
-time estimated too), and the quick fit as a result of its own. On the
-simulated phones below, the fit kept was as close or closer in seven of nine
-runs and three times as fast; the quick fit never found the distance. The
-numbers of all three are in
-[calibration_sim/results/2026-12-14.md](../calibration_sim/results/2026-12-14.md).
+time estimated too), and the quick fit as a result of its own. On simulated
+phones, the fit kept was as close or closer in seven of nine runs and three
+times as fast; the quick fit never found the distance.
 
 On a Pixel 9 Pro with an A4 board the fits tried agreed on the rotation
 within a few tenths of a degree (0.7–0.8° from the phone's own value) and on
@@ -363,69 +361,6 @@ worse than the phone, **Against the phone's rotation** shows how far the two
 are apart, and a calibration of the camera alone leaves all of it to the
 phone.
 
-## Checked on simulated phones
-
-On a real phone nobody knows the true values, so the calibration is checked
-on simulated ones ([calibration_sim](../calibration_sim/README.md)). A
-simulated phone is calibrated the way the app asks for it, with a lens with
-distortion, a rolling shutter, motion blur, a hand's tremor and a noisy IMU;
-the app's own `CalibrationSession` then works from the frames and the IMU's
-samples alone, and what it finds is compared with what was simulated.
-
-Five phones were run once each (14 December 2026). Phones A to C are tidy
-and differ in lens, IMU place (2.3, 6.7 and 2.9 cm from the lens), time
-offset and IMU. Phone D is modelled on a real calibration run with a Pixel 9
-Pro's ultra-wide camera: that phone's lens and IMU noise, a hand that shakes
-the phone as much as that run's IMU shows, accelerometer and gyroscope read
-at different instants, a print whose corners curl 2.5 mm up, and 12 % of the
-frames dropped. By the fit's own residuals it is as hard as the real run or
-harder. Phone E is the worst case: three times that IMU noise at half the
-rate, a quarter of the frames dropped, a noisy picture, a print curled 3 mm,
-and the IMU mounted 10° off the axis swap the calibration starts from.
-
-| Largest error | Phones A to C | Phone D | Phone E |
-|---|---|---|---|
-| Where the IMU sits | 0.4 mm | 0.2 mm | 0.9 mm |
-| Rotation (A to D: 0.7 to 1.3° off nominal; E: 10°) | 0.04° | 0.27° | 0.37° |
-| Time offset | 0.02 ms | 0.13 ms | 0.03 ms |
-| Focal length | 0.1 % | 0.3 % | 1.6 % |
-
-The calibration gets a simulated phone's recording and nothing else: the
-benchmark locks the folders with the true values while it runs, and a
-calibration from a copy of a recording alone gives the same result.
-
-With Phone D's IMU noise and bias drift multiplied by 3, 10 and 30, the IMU's
-position came out 0.2, 0.7 and 2.3 mm off. A control run with Phone A's
-frames and IMU data simulated for another place found that other place, so
-the position follows from the data.
-
-What it showed beyond that:
-
-- **The time offset is tied to the readout time the phone reports.** The fit
-  times each corner by its image row, with the reported readout time. So the
-  offset it stores is the clocks' offset plus about half of what the reported
-  readout time is off by: right for a backend that uses the same reported
-  readout time, 0.4 ms off the clocks' offset where the phone reports the
-  readout 0.8 ms wrong. On Phone D, whose reported readout time is 0.9 ms
-  off, the offset came out 0.13 ms from that.
-- **The app's test error flatters the lens.** With the board placed anew in
-  each test view, the error was 0.03 to 0.07 px on phones A to C, while the
-  lens itself was 0.2 to 0.9 px RMS off the true one where the board had been
-  shown, and up to 11 px in image corners it never reached.
-- **A print that isn't flat shifts the lens centre, and the rotation with
-  it.** On Phone D the lens centre came out 2.2 px off, which looks like the
-  camera turned by 0.37°. The camera–IMU fit turns the camera to make up for
-  it: of its rotation error of 0.27°, 0.11° is left without that part. The
-  two errors largely cancel when lens and rotation are used together.
-- **The fit's own uncertainty hardly sees the noise.** At 30 times the IMU
-  noise it reports ±1.1 mm for a position that is 2.3 mm off, against
-  ±1.0 mm without the extra noise: the uncertainty comes mostly from the
-  noise the app assumes, not from the data.
-
-A simulation shows that the method and its code are right, not everything a
-real phone does (optical stabilisation, a lens that refocuses, temperature
-drift, a print bent in some other way than an even bowl).
-
 ## Limits
 
 - The values hold for one phone. Another phone of the same model is close,
@@ -438,8 +373,8 @@ drift, a print bent in some other way than an even bowl).
   and on an ultra-wide in particular, it hasn't been measured yet how large
   the board has to appear to be found.
 - The camera–IMU distance is the weakest result: on simulated phones within
-  a millimetre (see above), on a real phone off by a centimetre or two with
-  a board that isn't flat. It hasn't been compared with Kalibr, or with a measurement of
+  a millimetre, on a real phone off by a centimetre or two with a board that
+  isn't flat. It hasn't been compared with Kalibr, or with a measurement of
   the phone, on a real phone. For SLAM it matters least of the camera–IMU
   values: a centimetre off costs little, and VINS-Mono and OpenVINS refine it.
 - A recording's time offset holds one exposure time. With **Adaptive**
@@ -453,7 +388,7 @@ drift, a print bent in some other way than an even bowl).
   Pro at 10 ms exposure. They can be put right by hand: add half the
   exposure (`/camera/frame_metadata`) and half `rolling_shutter_readout_s`.
 - The exposure and readout halves have been checked on one simulated phone
-  (Phone D: a fit that takes each frame as one instant at its timestamp found
+  (a fit that takes each frame as one instant at its timestamp found
   15.54 ms, the recording would carry 15.49 ms, the clocks' offset alone is
   1.06 ms) and against what the OpenVINS and ORB-SLAM3 wrappers make of the
   header, not yet by a backend's own estimate on a real recording.
