@@ -82,7 +82,6 @@ import io.github.slam_dunk_app.core.Stage
 import io.github.slam_dunk_app.core.Text
 import io.github.slam_dunk_app.core.Viewport
 import io.github.slam_dunk_app.core.backdropTarget
-import io.github.slam_dunk_app.core.canRecord
 import io.github.slam_dunk_app.core.closePosition
 import io.github.slam_dunk_app.core.drop
 import io.github.slam_dunk_app.core.camera
@@ -94,8 +93,10 @@ import io.github.slam_dunk_app.core.layout
 import io.github.slam_dunk_app.core.overall
 import io.github.slam_dunk_app.core.pageOpen
 import io.github.slam_dunk_app.core.restingLayout
+import io.github.slam_dunk_app.core.shutterEnabled
 import io.github.slam_dunk_app.core.shutterLook
 import io.github.slam_dunk_app.core.tokens.Tokens
+import io.github.slam_dunk_app.slamdunk.calibration.Coverage
 import io.github.slam_dunk_app.slamdunk.ui.gl.GlassRenderer
 import kotlin.math.roundToInt
 
@@ -128,6 +129,13 @@ class ScreenHost(
     val wallNow: () -> Long,
     val reducedMotion: () -> Boolean,
     val thumbnail: @Composable (String?) -> ImageBitmap?,
+    val printBoard: () -> Unit,
+    val importCalibration: () -> Unit,
+    val saveCalibration: (String) -> Unit,
+    /** Where the board was seen while calibrating; read in composition. */
+    val coverage: () -> Coverage?,
+    /** How far the camera's images are turned from upright, in degrees clockwise. */
+    val cameraRotation: () -> Int,
 )
 
 /**
@@ -185,6 +193,8 @@ fun RecorderScreen(state: AppState, host: ScreenHost) {
                     )
                     // Without the camera, the dark "no feed" gradient (the design's feed.unavailable).
                     host.renderer.showFeed = s.permissions.camera == io.github.slam_dunk_app.core.CameraAccess.GRANTED && s.camera() != null
+                    // While calibrating the board must be seen wherever the camera sees it.
+                    host.renderer.wholeFeed = s.calibrating != null
                     host.renderer.requestRender?.invoke()
                     frameNow = now
                 }
@@ -205,6 +215,8 @@ fun RecorderScreen(state: AppState, host: ScreenHost) {
         )
 
         FeedMessageView(state, motion, { frameNow }, viewport, host)
+        state.calibrating?.let { CalibrationOverlay(it, host.coverage(), host.cameraRotation(), viewport) }
+        if (state.recording != null) RecordingCalibrationLabel(state, viewport)
         PageView(state, motion, { frameNow }, viewport, host)
         for (id in listOf(DropId.STATUS, DropId.RECORDINGS, DropId.SETTINGS)) {
             DropView(id, state, stage, { frameNow }, host)
@@ -255,7 +267,8 @@ private class ScreenMotion {
 
         val page = s.page
         if (page?.phase == Page.Phase.CLOSING) pageOpacity.jump(0.0)
-        // A fix can lead from one open page straight to another: that opens it too.
+        // A fix can lead from one open page straight to another: that opens it too. So do the
+        // settings page and the calibration page, to each other.
         if (page?.phase == Page.Phase.OPEN && (previous?.page?.phase != Page.Phase.OPEN || previous.page?.id != page.id)) {
             pageOpacity.jump(0.0)
             pageOpacity.set(1.0, now, Tokens.motion.page.contentIn)
@@ -347,8 +360,8 @@ private fun DropView(id: DropId, s: AppState, stage: Stage, frame: () -> Double,
         DropId.RECORDINGS -> PageId.RECORDINGS
         else -> PageId.SETTINGS
     }
-    // While a page is open only its close button stays reachable; while recording, nothing.
-    val reachable = s.recording == null && (origin == null || isOrigin)
+    // While a page is open only its close button stays reachable; while recording or calibrating, nothing.
+    val reachable = s.recording == null && s.calibrating == null && (origin == null || isOrigin)
     val level = overall(s)
     val label = when {
         isOrigin -> Text.CLOSE
@@ -388,8 +401,7 @@ private fun DropView(id: DropId, s: AppState, stage: Stage, frame: () -> Double,
 
 @Composable
 private fun ShutterView(s: AppState, stage: Stage, frame: () -> Double, host: ScreenHost) {
-    val canRecord = s.canRecord()
-    val recording = s.recording
+    val enabled = s.shutterEnabled()
     val density = LocalDensity.current
     val shutterInteraction = remember { MutableInteractionSource() }
     Box(
@@ -413,7 +425,7 @@ private fun ShutterView(s: AppState, stage: Stage, frame: () -> Double, host: Sc
                     Modifier
                 } else {
                     Modifier.clickable(
-                        enabled = canRecord,
+                        enabled = enabled,
                         role = Role.Button,
                         interactionSource = shutterInteraction,
                         indication = null,
@@ -421,8 +433,12 @@ private fun ShutterView(s: AppState, stage: Stage, frame: () -> Double, host: Sc
                 },
             )
             .semantics {
-                contentDescription = if (recording != null) Text.STOP_RECORDING else Text.START_RECORDING
-                if (!canRecord) disabled()
+                contentDescription = when {
+                    s.calibrating != null -> Text.FINISH_CALIBRATION
+                    s.recording != null -> Text.STOP_RECORDING
+                    else -> Text.START_RECORDING
+                }
+                if (!enabled) disabled()
                 if (s.pageOpen()) hideFromAccessibility()
             },
     )
@@ -477,6 +493,10 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
             share = host.share,
             delete = host.delete,
             showFolder = host.showFolder,
+            send = host.dispatch,
+            printBoard = host.printBoard,
+            importCalibration = host.importCalibration,
+            saveCalibration = host.saveCalibration,
             allowLocalNetwork = host.allowLocalNetwork,
             removeLaptop = host.removeLaptop,
         )

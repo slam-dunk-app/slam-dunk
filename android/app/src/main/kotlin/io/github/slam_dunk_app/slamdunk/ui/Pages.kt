@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.slam_dunk_app.core.NetworkAccess
 import io.github.slam_dunk_app.core.AppState
+import io.github.slam_dunk_app.core.Event
 import io.github.slam_dunk_app.core.laptopDetail
 import io.github.slam_dunk_app.core.Capability
 import io.github.slam_dunk_app.core.Has
@@ -121,13 +122,18 @@ class PageActions(
     val delete: (String) -> Unit,
     /** Opens one recording's folder, or with null the folder with all of them. */
     val showFolder: (String?) -> Unit,
+    /** The calibration pages' own events. */
+    val send: (Event) -> Unit,
+    val printBoard: () -> Unit,
+    val importCalibration: () -> Unit,
+    val saveCalibration: (String) -> Unit,
     /** Allow on the local network card: ask the system. */
     val allowLocalNetwork: () -> Unit,
     val removeLaptop: (String) -> Unit,
 )
 
 /**
- * The three pages on the frosted feed, in large type without boxes; only pinned problems are solid
+ * The pages on the frosted feed, in large type without boxes; only pinned problems are solid
  * cards (design/src/render/ui/pages.ts).
  */
 @Composable
@@ -170,8 +176,10 @@ fun PageContent(
                 val thumbs = SegmentedMotion(frameRateThumb, frameRatesEnabled, exposureThumb, gridThumb, gridEnabled, cameraThumb, camerasEnabled, compressionThumb)
                 SettingsPage(s, switchOn, thumbs, actions)
                 Laptops(s, wallNow, actions)
+                CalibrationChoice(s, wallNow, actions, reducedMotion)
             }
             PageId.RECORDINGS -> RecordingsPage(s, wallNow, thumbnail, actions, reducedMotion)
+            PageId.CALIBRATION -> CalibrationPage(s, wallNow, actions, reducedMotion)
         }
     }
 }
@@ -231,7 +239,7 @@ private fun CapabilityLine(c: Capability) {
 }
 
 @Composable
-private fun <T> Rows(items: List<T>, content: @Composable (T) -> Unit) {
+fun <T> Rows(items: List<T>, content: @Composable (T) -> Unit) {
     Column {
         items.forEachIndexed { i, item ->
             if (i > 0) Box(Modifier.fillMaxWidth().height(Tokens.size.divider.dp).background(Tokens.color.divider.color))

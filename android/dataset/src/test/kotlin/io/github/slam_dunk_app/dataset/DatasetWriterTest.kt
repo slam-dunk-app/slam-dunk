@@ -296,6 +296,39 @@ class DatasetWriterTest {
     }
 
     @Test
+    fun `a calibration's time offset is written as the frames need it, and the reference tools accept it`() {
+        val s = Synthetic()
+        val dir = File(tmp, "rec")
+        // As the app's recorder does: the calibration as saved, with the clocks' offset alone; the
+        // header by what the camera reported at the start, then by the frames at the end.
+        val saved = s.info.copy(
+            camera = s.info.camera!!.copy(
+                calibration = RecordingInfo.CameraParameters(intrinsics = listOf(50.0, 50.0, 32.0, 24.0), timeOffsetS = 0.001456),
+            ),
+            extra = s.info.extra + ("calibration" to mapOf("source" to "app", "kind" to "camera_imu")),
+        )
+        val writer = DatasetWriter(dir, saved.withFrameTimeOffset(0.008, 0.012, RecordingInfo.ExposureKnown.AT_START), ZstdCompression, "slam-dunk test")
+        assertTrue("time_offset_s: 0.011456" in File(dir, "recording.yaml").readText())
+        val merger = SampleMerger(writer, s.withImu)
+        s.arrivals().forEach(merger::add)
+        merger.finish()
+        writer.finish(saved.withFrameTimeOffset(0.010, 0.012, RecordingInfo.ExposureKnown.FIXED))
+
+        val yaml = File(dir, "recording.yaml").readText()
+        assertTrue("time_offset_s: 0.012456" in yaml, yaml)
+        assertTrue("time_offset:\n      clocks_s: 0.001456\n      exposure_s: 0.01\n      readout_s: 0.012\n      exposure: fixed" in yaml, yaml)
+        Reference.requireTools()
+        verify(dir)
+        val (out, code) = Reference.python(
+            "import sys; from slam_dunk_dataset.recording import load_recording; d = load_recording(sys.argv[1]); " +
+                "print(d['camera']['calibration']['time_offset_s'], d['extra']['calibration']['time_offset']['clocks_s'], d['extra']['calibration']['kind'])",
+            File(dir, "recording.yaml").path,
+        )
+        assertEquals(0, code, out)
+        assertEquals("0.012456 0.001456 camera_imu", out.trim())
+    }
+
+    @Test
     fun `zip holds the dataset under its name`() {
         val s = Synthetic()
         val dir = File(tmp, "2026-11-13_01-20-00")

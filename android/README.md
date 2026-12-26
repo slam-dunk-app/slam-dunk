@@ -76,6 +76,7 @@ key is lost, a new one works, but every phone has to uninstall once.
 | Module | What | Mirrors in `design/` |
 |---|---|---|
 | [`core`](core) | The state machine, content (all text), layout, springs, stage, scenarios. Pure Kotlin, no Android. | `src/core`, `src/scenarios` |
+| [`calibration`](calibration) | Calibrates the camera from views of a printed board, with OpenCV: draws and finds the board, picks the views, fits the lens models, reads and writes calibration files; and, from frames and IMU samples taken while the phone moves, how the camera sits to the IMU ([docs/calibration.md](../docs/calibration.md)). An Android library. | — |
 | [`dataset`](dataset) | Writes datasets without ROS: MCAP (zstd chunks, summary), CDR messages, images lossless or as JPEG (the encoder comes from the app), rosbag2's `metadata.yaml`, `recording.yaml`; sorts samples into time order; repairs unfinished files; zips for sharing. Pure Kotlin. | — |
 | [`app`](app) | Camera, IMU, GPS, magnetometer and barometer ([`capture`](app/src/main/kotlin/io/github/slam_dunk_app/slamdunk/capture)), the recorder and storage ([`recording`](app/src/main/kotlin/io/github/slam_dunk_app/slamdunk/recording)), pairing with laptops and serving them recordings ([`transfer`](app/src/main/kotlin/io/github/slam_dunk_app/slamdunk/transfer)), the glass renderer and the Compose UI ([`ui`](app/src/main/kotlin/io/github/slam_dunk_app/slamdunk/ui)), and the [`Controller`](app/src/main/kotlin/io/github/slam_dunk_app/slamdunk/Controller.kt) that connects them. | `src/render` |
 | [`build-logic`](build-logic) | The Gradle plugin that reads `design/`. | `src/tokens/dtcg.ts` |
@@ -102,6 +103,20 @@ message) and holds the drops' touch targets and accessibility labels.
   unfinished files at random points and checks that they're repaired, and
   unpacks the shared zip. These tests need [uv](https://docs.astral.sh/uv/)
   and skip themselves without it.
+
+`./gradlew :calibration:connectedDebugAndroidTest` runs the calibration's tests
+that need OpenCV, on a connected phone or a running emulator: cameras with
+known values must be found again, and the board the app prints must be found
+where a picture shows it.
+
+## Emulator
+
+The app carries OpenCV's native library for phones' processors only (it is
+large). For an emulator on a PC, build with `-Pemulator`:
+
+```sh
+./gradlew installDebug -Pemulator
+```
 
 ## Comparing with the design
 

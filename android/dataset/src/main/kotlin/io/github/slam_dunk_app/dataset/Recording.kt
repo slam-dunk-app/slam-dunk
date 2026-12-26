@@ -130,8 +130,60 @@ data class RecordingInfo(
 
     fun toYaml(): String = Yaml.write(toTree())
 
+    /**
+     * This recording with its calibration's time offset as its frames need it ([frameTimeOffsetS]).
+     * A calibration holds the offset between the camera's and the IMU's clocks alone; the frames of
+     * this recording were exposed for [exposureS] and read out over [readoutS]. extra.calibration's
+     * time_offset says what went into it, and by [exposure] how well the exposure time is known.
+     * Unchanged without a calibrated time offset.
+     */
+    fun withFrameTimeOffset(exposureS: Double?, readoutS: Double?, exposure: ExposureKnown): RecordingInfo {
+        val clocks = camera?.calibration?.timeOffsetS ?: return this
+        // A timestamp at the middle of the exposure has that half in it already.
+        val exposed = exposureS?.takeIf { camera.timestampRefersTo == TimestampRefersTo.START_OF_EXPOSURE && it.isFinite() && it > 0 }
+        val read = readoutS?.takeIf { it.isFinite() && it > 0 }
+        val about = buildMap<String, Any?> {
+            put("clocks_s", clocks)
+            exposed?.let { put("exposure_s", micros(it)) }
+            read?.let { put("readout_s", micros(it)) }
+            if (exposed != null) put("exposure", exposure.yaml)
+        }
+        return copy(
+            camera = camera.copy(calibration = camera.calibration.copy(timeOffsetS = frameTimeOffsetS(clocks, exposed, read)?.let(::micros))),
+            extra = extra + ("calibration" to ((extra["calibration"] as? Map<*, *>).orEmpty() + ("time_offset" to about))),
+        )
+    }
+
+    /** How the exposure time that went into a recording's time offset is known. */
+    enum class ExposureKnown(val yaml: String) {
+        /** As the camera exposed just before the recording: all there is until it is finished. */
+        AT_START("at_start"),
+
+        /** The same for every frame. */
+        FIXED("fixed"),
+
+        /** The mean of the frames': it changed over the recording, so the offset is off for some of them. */
+        MEAN("mean"),
+    }
+
     companion object {
         const val FORMAT_NAME = "slam-dunk-dataset"
         const val FORMAT_VERSION = 5
+
+        private fun micros(s: Double) = Math.round(s * 1e6) / 1e6
     }
+}
+
+/**
+ * The time offset a recording carries (t_imu = t_camera + offset, for whoever takes a frame as one
+ * instant at its timestamp, the start of its exposure), from [clockOffsetS], the offset between
+ * the camera's and the IMU's clocks alone, as a calibration finds it. A frame gathers its light
+ * around the middle of its exposure, and its rows are read out one after another over [readoutS]:
+ * the instant that stands for the whole frame lies half of each after the timestamp. A time that
+ * isn't known adds nothing. Null without a clock offset: nothing was calibrated.
+ */
+fun frameTimeOffsetS(clockOffsetS: Double?, exposureS: Double?, readoutS: Double?): Double? {
+    if (clockOffsetS == null) return null
+    fun half(s: Double?) = s?.takeIf { it.isFinite() && it > 0 }?.let { it / 2 } ?: 0.0
+    return clockOffsetS + half(exposureS) + half(readoutS)
 }

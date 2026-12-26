@@ -17,4 +17,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "slam-dunk"
 
-include(":app", ":core", ":dataset")
+include(":app", ":calibration", ":core", ":dataset")

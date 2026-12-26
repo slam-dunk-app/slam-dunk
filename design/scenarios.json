@@ -50,7 +50,17 @@
         "edgeEnhancement": "off",
         "whiteBalance": "locked",
         "frameTiming": "exposure",
-        "readoutMs": 12.4
+        "readoutMs": 12.4,
+        "own": {
+          "intrinsics": [347.5, 347.4, 512, 384.2],
+          "distortion": [0.0137, -0.0239, 0, 0.0007],
+          "transform": [
+            [0, -1, 0, 0],
+            [-1, 0, 0, 0],
+            [0, 0, -1, 0],
+            [0, 0, 0, 1]
+          ]
+        }
       },
       "imu": {
         "available": true,
@@ -246,6 +256,47 @@
         }
       ]
     },
+    "calibrations": [
+      {
+        "name": "Pixel 9 Pro, desk",
+        "createdAt": "2026-11-12T12:41:00+01:00",
+        "errorPx": 0.21,
+        "values": {
+          "model": "equidistant",
+          "intrinsics": [358.2, 357.9, 511.6, 383.1],
+          "distortion": [0.012, -0.0041, 0.0013, -0.0002],
+          "views": 30,
+          "testViews": 5,
+          "fitErrorPx": 0.19,
+          "imu": {
+            "transform": [
+              [0.002, -0.99999, -0.004, 0.0118],
+              [-0.99999, -0.002, -0.001, -0.0342],
+              [0.001, 0.004, -0.99999, 0.0021],
+              [0, 0, 0, 1]
+            ],
+            "timeOffsetMs": 3.1,
+            "distanceMeasured": true,
+            "squareM": 0.0351,
+            "phoneDiffDeg": 0.4
+          }
+        }
+      },
+      {
+        "name": "Pixel 9 Pro",
+        "createdAt": "2026-11-10T17:05:00+01:00",
+        "errorPx": 0.62,
+        "values": {
+          "model": "equidistant",
+          "intrinsics": [361.4, 360.8, 509.2, 386.5],
+          "distortion": [0.0098, -0.0035, 0.0011, -0.0001],
+          "views": 22,
+          "testViews": 0,
+          "fitErrorPx": null,
+          "imu": null
+        }
+      }
+    ],
     "recordings": [
       {
         "startedAt": "2026-11-12T14:32:00+01:00",
@@ -599,6 +650,16 @@
       "name": "settings-gps-off",
       "description": "Settings page with GPS off.",
       "state": { "page": "settings", "gps": false }
+    },
+    {
+      "name": "settings-calibration",
+      "description": "Settings page with a saved calibration chosen: it shows what it found.",
+      "state": { "page": "settings", "calibration": 0 }
+    },
+    {
+      "name": "calibration",
+      "description": "Calibration page, before: what to do, the board to print, Start.",
+      "state": { "page": "calibration" }
     },
     {
       "name": "settings-no-barometer",

@@ -76,6 +76,12 @@ fun issues(s: AppState): List<Issue> {
             "Change", "$chosen fps not available – recording at $rate fps", opens = PageId.SETTINGS,
         )
     }
+    if (p.camera == CameraAccess.GRANTED && !m.camera.ownCalibration && s.chosenCalibration() == null) {
+        list += Issue(
+            Sensor.CAMERA, Level.WARNING, "Camera not calibrated", "SLAM needs a calibration. Make one in Settings.",
+            null, "Camera not calibrated – see Settings",
+        )
+    }
     // Missing motion sensors and an IMU clock that can't be matched are limitations, not problems:
     // nothing the user can do (behaviour.md, "Problems"). The IMU row says "Camera only".
     if (on.imu && m.imu.available && p.motion == Access.DENIED) {
@@ -300,7 +306,12 @@ object Text {
     const val CAMERA_GROUP = "Camera"
     /** The camera setting where there's nothing to choose. */
     const val CAMERA = "Camera"
-    val pageTitle = mapOf(PageId.STATUS to "Status", PageId.SETTINGS to "Settings", PageId.RECORDINGS to "Recordings")
+    val pageTitle = mapOf(
+        PageId.STATUS to "Status",
+        PageId.SETTINGS to "Settings",
+        PageId.RECORDINGS to "Recordings",
+        PageId.CALIBRATION to "New calibration",
+    )
     const val SHOW_FOLDER = "Show folder"
     const val SHARE = "Share"
     const val FOLDER = "Folder"
@@ -312,6 +323,55 @@ object Text {
     const val CLOSE = "Close"
     const val START_RECORDING = "Start recording"
     const val STOP_RECORDING = "Stop recording"
+    const val CALIBRATION = "Camera calibration"
+    const val OWN_VALUES = "Phone's own values"
+    const val OWN_VALUES_DETAIL = "As the phone reports them"
+    const val NO_OWN_VALUES = "This phone reports none"
+    const val NO_OWN_INTRINSICS = "This phone reports no intrinsics"
+    const val NEW_CALIBRATION = "Calibrate"
+    const val IMPORT = "Import"
+    const val DELETE_CALIBRATION = "Delete calibration"
+    const val DELETE_CALIBRATION_QUESTION = "Delete this calibration? Recordings made with it keep their values."
+    const val KEEP = "Keep"
+    val calibrationSteps = listOf(
+        "Open the calibration board on a laptop or PC screen.",
+        "Tap Camera, or Camera and IMU. Hold the phone about 30 cm from the board. Green dots mean the calibration tags are being detected.",
+        "Hold still until the count goes up. Then move to a new spot.",
+        "Repeat $CALIBRATION_VIEWS times: near and far, with the board at the picture's edges, and tilted. " +
+            "Look at the board from the left, the right, above and below, not only straight on.",
+        "Camera and IMU only, before you start: measure the side of one of the board's large black squares with a ruler and enter it below.",
+        "Camera and IMU only, after the views: a ${(CALIBRATION_MOTION_MS / 1000).toInt()}-second countdown starts. " +
+            "Hold still for the first ${(CALIBRATION_STILL_MS / 1000).toInt()} seconds. " +
+            "Then keep moving with the board in view: tilt the phone, swing it and twist it, and shift it sideways, up and down, and to and fro. " +
+            "Briskly but smoothly: if the green dots go, slow down.",
+        "Name the calibration and tap Save.",
+    )
+    const val PRINT_BOARD = "Print board"
+    const val BOARD_PRINT_NAME = "VAMR calibration board"
+    const val START_CAMERA = "Camera"
+    const val START_CAMERA_AND_IMU = "Camera and IMU"
+    const val BOARD_SQUARE = "Side of a large black square (mm)"
+    const val FINISH_CALIBRATION = "Finish calibration"
+    val boardSight = mapOf(
+        BoardSight.NONE to "Point the camera at the board",
+        BoardSight.MOVING to "Hold still",
+        BoardSight.SEEN to "Now another place or angle",
+    )
+    const val HOLD_STILL = "Hold still"
+    const val KEEP_MOVING = "Keep moving: turn and shift the phone"
+    const val KEEP_IN_VIEW = "Board lost: slow down, keep it in view"
+    const val MOVE_AGAIN = "Move again"
+    val imuProblem = mapOf(
+        ImuProblem.FEW_FRAMES to "Camera to IMU: not found. The board was seen in too few frames: move slower and keep it in view.",
+        ImuProblem.LITTLE_TURNING to "Camera to IMU: not found. Turn the phone more, each way: tilt it, swing it and twist it.",
+        ImuProblem.NO_MATCH to "Camera to IMU: not found. The camera and the motion sensors didn't agree: move more smoothly.",
+    )
+    const val COMPUTING = "Working it out…"
+    const val CALIBRATION_NAME = "Name"
+    const val SAVE = "Save"
+    const val DISCARD = "Discard"
+    const val CALIBRATION_FAILED = "Calibration failed – try again with more varied views"
+    const val IMPORT_FAILED = "That file isn't a calibration of this camera"
     const val PAIR = "Pair"
     const val ALLOW = "Allow"
     const val OPEN_SETTINGS = "Open settings"
@@ -334,6 +394,143 @@ object Text {
         Overall.WARNING to "Status: recording degraded",
         Overall.ERROR to "Status: cannot record",
     )
+}
+
+/** "0.31 px": a reprojection error. */
+fun formatError(px: Double): String = "%.2f px".format(java.util.Locale.ROOT, px)
+
+/** "Today, 14:32 · 0.31 px · with IMU": a saved calibration, on the settings page. */
+fun calibrationDetail(c: Calibration, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+    "${formatWhen(c.createdAt, nowMs, zone)} · ${formatError(c.errorPx)}${if (c.values.imu != null) " · with IMU" else ""}"
+
+private fun fixed(value: Double, decimals: Int) = "%.${decimals}f".format(java.util.Locale.ROOT, value)
+
+private fun lensLines(intrinsics: List<Double>): List<String> {
+    val (fx, fy, cx, cy) = intrinsics
+    return listOf("Focal length: ${fixed(fx, 1)} × ${fixed(fy, 1)} px", "Optical centre: ${fixed(cx, 1)}, ${fixed(cy, 1)} px")
+}
+
+private fun distortionLine(values: List<Double>) = "Distortion: ${values.joinToString(", ") { fixed(it, 4) }}"
+
+/**
+ * The camera's axes, named by the IMU's they lie along, with how far they are off them: camera
+ * and IMU are both mounted square to the phone, so a calibration that isn't nearly square is wrong.
+ */
+private fun axesLine(transform: List<List<Double>>): String {
+    // Column c of the rotation is the camera's axis c in the IMU's frame.
+    val along = (0 until 3).map { c -> (0 until 3).maxBy { r -> kotlin.math.abs(transform[r][c]) } }
+    val axes = (0 until 3).joinToString(", ") { c -> "${"xyz"[c]} = ${if (transform[along[c]][c] < 0) "-" else ""}${"xyz"[along[c]]}" }
+    val square = (0 until 3).sumOf { c -> kotlin.math.abs(transform[along[c]][c]) }
+    val off = Math.toDegrees(kotlin.math.acos(((square - 1) / 2).coerceIn(-1.0, 1.0)))
+    return "Camera axes along the IMU's: $axes (${fixed(off, 1)}° off)"
+}
+
+/** What a calibration found, a line each: the lens, then how the camera sits to the IMU. */
+fun calibrationValues(v: CalibrationValues, own: OwnValues = OwnValues()): List<String> {
+    // Beside each value, what the phone reports for it: a rough check that the calibration isn't far off.
+    val reports = own != OwnValues()
+    fun phone(value: String?) = if (reports) " (phone: ${value ?: "not reported"})" else ""
+    val (fx, fy, cx, cy) = v.intrinsics
+    val lens = listOf("Lens model: ${if (v.model == "equidistant") "fisheye (equidistant)" else "standard (radtan)"}") +
+        ("Focal length: ${fixed(fx, 1)} × ${fixed(fy, 1)} px" + phone(own.intrinsics?.let { "${fixed(it[0], 1)} × ${fixed(it[1], 1)}" })) +
+        (
+            "Optical centre: ${fixed(cx, 1)}, ${fixed(cy, 1)} px" +
+                phone(own.intrinsics?.let { "${fixed(it[2], 1)}, ${fixed(it[3], 1)}, ${fixed(kotlin.math.hypot(cx - it[2], cy - it[3]), 1)} px apart" })
+            ) +
+        (distortionLine(v.distortion) + phone(own.distortion?.joinToString(", ") { fixed(it, 4) })) +
+        (if (v.testViews > 0) "Views: ${v.views - v.testViews} to calibrate, ${v.testViews} to test" else "Views: ${v.views}") +
+        listOfNotNull(v.fitErrorPx?.takeIf { v.testViews > 0 }?.let { "Fit to the views calibrated with: ${formatError(it)}" })
+    val imu = v.imu ?: return lens
+    val ownPlace = own.transform?.let { t -> placeCm(t).takeUnless { cm -> cm.all { it == 0.0 } }?.joinToString(", ") { fixed(it, 1) } }
+    return lens + listOfNotNull(
+        axesLine(imu.transform),
+        imu.phoneDiffDeg?.let { "Against the phone's rotation: ${fixed(it, 1)}° apart" } ?: if (reports && own.transform == null) "Against the phone's rotation: not reported" else null,
+        (if (imu.distanceMeasured) placeLine(imu.transform) else "Camera from IMU: distance not found – shift the phone further, to and fro") + phone(ownPlace?.let { "$it cm" }),
+        "Time offset: ${fixed(imu.timeOffsetMs, 1)} ms" + phone(null),
+        imu.squareM?.let { "Board squares: ${fixed(it * 1000, 1)} mm" },
+    )
+}
+
+/** The camera's place from the IMU, in cm. */
+private fun placeCm(transform: List<List<Double>>) = (0 until 3).map { transform[it][3] * 100 }
+
+private fun placeLine(transform: List<List<Double>>) = "Camera from IMU: ${placeCm(transform).joinToString(", ") { fixed(it, 1) }} cm"
+
+/** The camera's place from the IMU as the phone reports it; zero if it doesn't (or not from the IMU). */
+private fun distanceLine(transform: List<List<Double>>): String =
+    if (placeCm(transform).all { it == 0.0 }) "Camera from IMU: not reported" else placeLine(transform)
+
+/** What the phone itself reports, a line each; what it doesn't report is named too. Nothing if it reports nothing. */
+fun ownValues(o: OwnValues): List<String> =
+    if (o == OwnValues()) {
+        emptyList()
+    } else {
+        (o.intrinsics?.let(::lensLines) ?: listOf("Intrinsics: not reported")) +
+            (o.distortion?.let(::distortionLine) ?: "Distortion: not reported") +
+            (o.transform?.let { listOf(axesLine(it), distanceLine(it)) } ?: listOf("Camera to IMU: not reported"))
+    }
+
+/** Below "Phone's own values" on the settings page: whether recordings can do with them. */
+fun ownValuesDetail(o: OwnValues): String = when {
+    o.intrinsics != null -> Text.OWN_VALUES_DETAIL
+    o == OwnValues() -> Text.NO_OWN_VALUES
+    else -> Text.NO_OWN_INTRINSICS
+}
+
+/** In place of the timer: "12 / 30", the views taken; then "00:14", how long to keep moving. */
+fun calibrationCount(c: Calibrating, now: Double): String =
+    c.movingSince?.let { formatTimer(CALIBRATION_MOTION_MS - (now - it) + 999) } ?: "${c.views} / $CALIBRATION_VIEWS"
+
+/** What to do next while calibrating. */
+fun calibrationHint(c: Calibrating): String = when {
+    c.computing -> Text.COMPUTING
+    c.movingSince == null -> Text.boardSight.getValue(c.sight)
+    c.still -> Text.HOLD_STILL
+    c.sight == BoardSight.NONE -> Text.KEEP_IN_VIEW
+    else -> Text.KEEP_MOVING
+}
+
+/** The square size typed on the calibration page, in mm, with a point or a comma; null if it isn't one. */
+fun boardSquareMm(text: String): Double? {
+    val trimmed = text.trim()
+    if (!Regex("""\d+([.,]\d*)?|[.,]\d+""").matches(trimmed)) return null
+    return trimmed.replace(',', '.').toDouble().takeIf { it > 0 }
+}
+
+/**
+ * The name a calibration that was just worked out gets unless the user gives another: what it
+ * calibrated and when, "Camera and IMU, 17 Nov 16:11", so that saved ones tell apart.
+ */
+fun calibrationName(r: CalibrationResult, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    val d = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowMs), zone)
+    return "${if (r.moved) "Camera and IMU" else "Camera"}, ${d.dayOfMonth} ${MONTHS[d.monthValue - 1]} ${pad(d.hour.toLong())}:${pad(d.minute.toLong())}"
+}
+
+/**
+ * Above the record button while recording: which calibration the recording carries, the chosen
+ * one or the phone's own values, or none if the phone reports no lens values either.
+ */
+fun recordingCalibration(s: AppState): String = "Calibration: " + when {
+    s.chosenCalibration() != null -> s.chosenCalibration()!!.name
+    s.measurements.camera.ownCalibration -> "phone's own values"
+    else -> "none"
+}
+
+/** Below this error a calibration is good; up to [USABLE_ERROR_PX] it will do. */
+const val GOOD_ERROR_PX = 0.5
+const val USABLE_ERROR_PX = 1.0
+
+/** A calibration that was worked out, in a headline and what is known about it. */
+fun resultSummary(r: CalibrationResult, own: OwnValues = OwnValues()): Pair<String, List<String>> {
+    val verdict = when {
+        r.errorPx < GOOD_ERROR_PX -> "Good calibration"
+        r.errorPx < USABLE_ERROR_PX -> "Usable calibration"
+        else -> "Poor calibration – better try again"
+    }
+    val ownError = r.ownErrorPx?.let { "With the phone's own values: ${formatError(it)}" }
+    val noImu = r.imuProblem?.let(Text.imuProblem::getValue)
+    val on = if (r.values.testViews > 0) " on the test views" else ""
+    return verdict to listOfNotNull("Accuracy: ${formatError(r.errorPx)}$on (below $GOOD_ERROR_PX is good)", ownError) + calibrationValues(r.values, own) + listOfNotNull(noImu)
 }
 
 /** The name of the camera in use: "Ultra-wide", "Front". Null without one. */

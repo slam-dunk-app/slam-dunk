@@ -44,16 +44,15 @@ fun closePosition(v: Viewport): Box {
 fun PageId.drop(): DropId = when (this) {
     PageId.STATUS -> DropId.STATUS
     PageId.RECORDINGS -> DropId.RECORDINGS
-    PageId.SETTINGS -> DropId.SETTINGS
+    PageId.SETTINGS, PageId.CALIBRATION -> DropId.SETTINGS
 }
 
 fun layout(s: AppState, v: Viewport): Map<DropId, Box> {
     val rest = restingLayout(v)
     val drop = Tokens.size.drop
     fun hide(b: Box) = b.copy(w = drop.hidden, h = drop.hidden)
-    val recording = s.recording
     val page = s.page
-    if (recording != null) {
+    if (s.recording != null || s.calibrating != null) {
         // The record button stretches into a pill and swallows the other drops.
         val shutter = rest.getValue(DropId.SHUTTER)
         fun merged(b: Box) = b.copy(x = shutter.x, w = drop.merged, h = drop.merged)

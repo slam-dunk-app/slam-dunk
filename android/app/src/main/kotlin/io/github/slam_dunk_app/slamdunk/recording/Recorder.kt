@@ -20,6 +20,11 @@ import java.io.File
  * One recording in progress: takes frames, IMU samples, GPS fixes and magnetometer and barometer
  * samples from the capture threads and hands them to the dataset writer's thread. Thread-safe.
  * Images are stored as JPEG of [jpegQuality], or lossless if it's null; [info] says the same.
+ *
+ * [info] carries the chosen calibration as it was saved, its time offset the one between the two
+ * clocks. The recording's own says when its frames were taken (RecordingInfo.withFrameTimeOffset):
+ * by the exposure and readout times of its frames once it is finished, and until then by
+ * [exposureAtStartS] and [readoutAtStartS], what the camera reported just before it.
  */
 class Recorder(
     val dir: File,
@@ -30,10 +35,12 @@ class Recorder(
     val withBarometer: Boolean,
     jpegQuality: Int?,
     library: String,
+    exposureAtStartS: Double? = null,
+    readoutAtStartS: Double? = null,
     private val onWriteError: (Throwable) -> Unit,
 ) {
     private val writer = DatasetWriter(
-        dir, info, ZstdCompression, library,
+        dir, info.withFrameTimeOffset(exposureAtStartS, readoutAtStartS, RecordingInfo.ExposureKnown.AT_START), ZstdCompression, library,
         images = jpegQuality?.let { Images.Jpeg(it, AndroidJpeg()) } ?: Images.Lossless,
     )
     private val async = AsyncDatasetWriter(writer, withImu, onError = onWriteError)
@@ -50,6 +57,7 @@ class Recorder(
         private set
 
     private val readouts = ArrayList<Double>()
+    private val exposures = Exposures()
 
     val startedAtElapsed: Long = SystemClock.elapsedRealtime()
 
@@ -73,6 +81,7 @@ class Recorder(
             if (firstFrameNs == Long.MIN_VALUE) firstFrameNs = f.timeNs
             lastFrameNs = f.timeNs
             if (readouts.size < 64 && f.rollingShutterReadoutS.isFinite()) synchronized(readouts) { readouts += f.rollingShutterReadoutS }
+            exposures.add(f.exposureTimeS)
         }
     }
 
@@ -113,6 +122,31 @@ class Recorder(
         fun hz(): Double? = if (count >= 2 && lastNs > firstNs) Math.round((count - 1) * 1e10 / (lastNs - firstNs)) / 10.0 else null
     }
 
+    /** The exposure times of the frames recorded. */
+    private class Exposures {
+        private var count = 0L
+        private var sum = 0.0
+        private var shortest = Double.MAX_VALUE
+        private var longest = 0.0
+
+        @Synchronized
+        fun add(s: Double) {
+            if (!s.isFinite() || s <= 0) return
+            count++
+            sum += s
+            shortest = minOf(shortest, s)
+            longest = maxOf(longest, s)
+        }
+
+        /** In seconds; null if no frame told. */
+        @Synchronized
+        fun mean(): Double? = if (count > 0) sum / count else null
+
+        /** By enough to matter to the time offset, which takes half of it: a tenth of a millisecond there. */
+        @Synchronized
+        fun changed(): Boolean = count > 0 && (longest - shortest) / 2 > 1e-4
+    }
+
     /**
      * Stops taking frames, waits (briefly) for the IMU to pass the last frame, and finishes the
      * dataset. Blocks: call off the main thread. Returns null if writing failed.
@@ -140,6 +174,10 @@ class Recorder(
                         "frames_after_imu" to stats.framesAfterImu,
                     ),
                 ),
+            ).withFrameTimeOffset(
+                exposures.mean(),
+                info.camera?.rollingShutterReadoutS ?: readout,
+                if (exposures.changed()) RecordingInfo.ExposureKnown.MEAN else RecordingInfo.ExposureKnown.FIXED,
             )
         }.also { if (it == null) Log.e("Recorder", "writing failed", async.failure) }
     }

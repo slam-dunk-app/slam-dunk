@@ -5,12 +5,14 @@
  * (feed.ts); everything else behaves as behaviour.md describes.
  */
 
+import { boardSquareMm, calibrationName } from "../core/content.ts";
 import { parseExposureChoice } from "../core/exposure.ts";
 import { layout, type Viewport } from "../core/layout.ts";
 import { Stage } from "../core/stage.ts";
 import {
   camera,
   handlesBack,
+  pageDrop,
   pageOpen,
   update,
   type AppEvent,
@@ -50,7 +52,7 @@ export interface AppOptions {
   readonly history: boolean;
   /** Share and Show folder: the platforms hand these to the system. */
   readonly onSystemAction?: (
-    action: "share" | "folder" | "download" | "copyLink",
+    action: "share" | "folder" | "download" | "copyLink" | "print" | "import",
     recordingId?: string,
   ) => void;
   /** Called after every change of state. */
@@ -61,6 +63,29 @@ export interface AppOptions {
    */
   readonly laptopReachesAfter?: number;
 }
+
+/** While calibrating, the mock takes a view this often, in ms. */
+const VIEW_EVERY = 500;
+
+/** What the mock's calibrations find: an ultra-wide lens, and an IMU mounted square to it. */
+const SIMULATED_LENS = {
+  model: "equidistant",
+  intrinsics: [358.2, 357.9, 511.6, 383.1],
+  distortion: [0.012, -0.0041, 0.0013, -0.0002],
+  fitErrorPx: 0.27,
+} as const;
+const SIMULATED_IMU = {
+  transform: [
+    [0.002, -0.99999, -0.004, 0.0118],
+    [-0.99999, -0.002, -0.001, -0.0342],
+    [0.001, 0.004, -0.99999, 0.0021],
+    [0, 0, 0, 1],
+  ],
+  timeOffsetMs: 3.1,
+  distanceMeasured: true,
+} as const;
+/** How far SIMULATED_IMU's rotation is from the exchange of axes the mock's phone reports, in degrees. */
+const SIMULATED_PHONE_DIFF_DEG = 0.3;
 
 /** Thumbnail of a recording that stops now: a crop around the middle of the frame. */
 const STOP_THUMBNAIL = { x: 0.5, y: 0.5, zoom: 2.4 } as const;
@@ -212,8 +237,8 @@ export class App {
     const root = this.#screen.element;
     const q = (selector: string) => root.querySelector<HTMLElement>(selector);
     if (target === "close") {
-      const origin = this.#state.page?.id;
-      return origin ? q(`[data-action="drop:${origin}"]`) : null;
+      const page = this.#state.page;
+      return page ? q(`[data-action="drop:${pageDrop(page.id)}"]`) : null;
     }
     if (target.startsWith("remove:")) {
       const index = Number(target.slice("remove:".length));
@@ -343,6 +368,114 @@ export class App {
       case "remove":
         this.dispatch({ type: "removeLaptop", id: arg });
         break;
+      case "choose":
+        this.dispatch({ type: "chooseCalibration", id: arg || null });
+        break;
+      case "ask-delete":
+        this.dispatch({ type: "askDeleteCalibration", id: arg });
+        break;
+      case "delete-calibration":
+        this.dispatch({ type: "deleteCalibration", id: arg });
+        break;
+      case "new-calibration":
+        this.dispatch({ type: "newCalibration" });
+        break;
+      case "start-calibration":
+        this.#startCalibration(arg === "imu");
+        break;
+      case "move-again":
+        this.dispatch({ type: "moveAgain" });
+        break;
+      case "save-calibration":
+        this.#saveCalibration();
+        break;
+      case "discard":
+        this.dispatch({ type: "back" });
+        break;
+      case "print":
+      case "import":
+        this.#o.onSystemAction?.(kind);
+        break;
+    }
+  }
+
+  /** Camera and IMU takes the square size with it; while the field holds none, it doesn't start. */
+  #startCalibration(withImu: boolean): void {
+    if (withImu) {
+      const input = this.#screen.element.querySelector<HTMLInputElement>(
+        '[data-key="board-square"]',
+      );
+      const mm = boardSquareMm(input?.value ?? "");
+      if (mm === null) {
+        input?.focus();
+        return;
+      }
+      this.dispatch({ type: "setBoardSquare", mm });
+    }
+    this.dispatch({ type: "startCalibration", withImu });
+  }
+
+  /** Save on the calibration page: the platforms write a file, the mock only lists it. */
+  #saveCalibration(): void {
+    const result = this.#state.calibrationResult;
+    if (!result) return;
+    const input = this.#screen.element.querySelector<HTMLInputElement>(".name input");
+    const createdAt = this.#o.wall(this.#o.clock.now());
+    this.dispatch({
+      type: "calibrationSaved",
+      calibration: {
+        id: `c${createdAt}`,
+        name: (input?.value ?? "").trim() || calibrationName(result, createdAt),
+        createdAt,
+        errorPx: result.errorPx,
+        values: result.values,
+      },
+    });
+  }
+
+  /**
+   * The mock has no camera to see a board with: while calibrating, a view comes every
+   * VIEW_EVERY ms, the board moving in between; while the phone is moved about the board stays in
+   * view; and the result comes as soon as all that is over.
+   */
+  #simulateCalibration(now: number): void {
+    const c = this.#state.calibrating;
+    if (!c) return;
+    if (c.computing) {
+      const s = this.#state;
+      const imu =
+        c.movingSince === null
+          ? null
+          : {
+              ...SIMULATED_IMU,
+              squareM: s.settings.boardSquareMm / 1000,
+              phoneDiffDeg: s.measurements.camera.own.transform ? SIMULATED_PHONE_DIFF_DEG : null,
+            };
+      this.dispatch({
+        type: "calibrationComputed",
+        result: {
+          errorPx: 0.31,
+          ownErrorPx: null,
+          // Every sixth view is kept out of the fit, to test it on.
+          values: { ...SIMULATED_LENS, views: c.views, testViews: Math.floor(c.views / 6), imu },
+          moved: imu !== null,
+          imuProblem: null,
+        },
+      });
+      return;
+    }
+    if (c.movingSince !== null) {
+      if (c.sight === "none") {
+        this.dispatch({ type: "calibrationProgress", views: c.views, sight: "seen" });
+      }
+      return;
+    }
+    const elapsed = now - c.startedAt;
+    const views = Math.floor(elapsed / VIEW_EVERY);
+    const sight =
+      elapsed < VIEW_EVERY / 2 ? "none" : elapsed % VIEW_EVERY < VIEW_EVERY / 2 ? "seen" : "moving";
+    if (views !== c.views || sight !== c.sight) {
+      this.dispatch({ type: "calibrationProgress", views, sight });
     }
   }
 
@@ -383,6 +516,7 @@ export class App {
     const dt = Math.min(100, Math.max(0, now - this.#last));
     this.#last = now;
     this.dispatch({ type: "tick" });
+    this.#simulateCalibration(now);
 
     const v = this.#o.viewport();
     if (
@@ -425,7 +559,15 @@ export class App {
     const cameraOn = this.#state.permissions.camera === "granted" && camera(this.#state) !== null;
     const used = camera(this.#state);
     const zoom = used ? viewZoom(used, this.#state.measurements.cameras) : 1;
-    const rect = feedRect(feed, this.#viewport, now, this.#o.reducedMotion(), zoom);
+    const rect = feedRect(
+      feed,
+      this.#viewport,
+      now,
+      this.#o.reducedMotion(),
+      zoom,
+      this.#state.calibrating !== null,
+    );
+    this.#screen.placeFeed(rect);
     if (!this.#glass) {
       this.#screen.fallbackFrame(cameraOn ? { url: feed.url, rect } : null, this.#stage.backdrop);
       return;

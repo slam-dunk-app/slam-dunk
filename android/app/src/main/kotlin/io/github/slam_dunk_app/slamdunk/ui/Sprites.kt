@@ -11,12 +11,13 @@ import io.github.slam_dunk_app.core.AppState
 import io.github.slam_dunk_app.core.DropId
 import io.github.slam_dunk_app.core.Overall
 import io.github.slam_dunk_app.core.Stage
-import io.github.slam_dunk_app.core.canRecord
+import io.github.slam_dunk_app.core.calibrationCount
 import io.github.slam_dunk_app.core.drop
 import io.github.slam_dunk_app.core.formatTimer
 import io.github.slam_dunk_app.core.iconOpacity
 import io.github.slam_dunk_app.core.overall
 import io.github.slam_dunk_app.core.pageOpen
+import io.github.slam_dunk_app.core.shutterEnabled
 import io.github.slam_dunk_app.core.shutterLook
 import io.github.slam_dunk_app.core.tokens.Rgba
 import io.github.slam_dunk_app.core.tokens.Shadow
@@ -62,7 +63,7 @@ class Sprites(private val density: Float, private val fontScale: Float) {
         }
 
         val shutter = stage.drop(DropId.SHUTTER)
-        val opacity = iconOpacity(shutter, Tokens.size.drop.shutter) * if (s.canRecord()) 1.0 else Tokens.opacity.disabledShutter
+        val opacity = iconOpacity(shutter, Tokens.size.drop.shutter) * if (s.shutterEnabled()) 1.0 else Tokens.opacity.disabledShutter
         if (opacity > 0) {
             val look = shutterLook(shutter)
             val left = shutter.x - shutter.w / 2
@@ -70,14 +71,16 @@ class Sprites(private val density: Float, private val fontScale: Float) {
             val d = look.disc
             out += shape(Tokens.color.record, left + d.x - d.size / 2, top + d.y - d.size / 2, d.size, d.size, d.radius, opacity.toFloat())
             val timerAlpha = (look.timerOpacity * opacity).toFloat()
-            val recording = s.recording
-            if (timerAlpha > 0 && recording != null) {
-                val elapsed = now - recording.startedAt
+            // The pill of a recording shows its time; that of a calibration, its views.
+            val calibrating = s.calibrating
+            val since = s.recording?.startedAt ?: calibrating?.startedAt
+            if (timerAlpha > 0 && since != null) {
+                val elapsed = now - since
                 val dim = elapsed % Tokens.motion.blink.period >= Tokens.motion.blink.period / 2 && !reducedMotion
                 val dot = Tokens.size.timer.dot
                 val x = left + Tokens.size.timer.inset
                 out += shape(Tokens.color.record, x, shutter.y - dot / 2, dot, dot, dot / 2, timerAlpha * if (dim) Tokens.opacity.blinkDim.toFloat() else 1f)
-                val text = timer(formatTimer(elapsed))
+                val text = timer(calibrating?.let { calibrationCount(it, now) } ?: formatTimer(elapsed))
                 val w = text.width / density
                 val h = text.height / density
                 out += Sprite.Image("timer", timerText, { text }, x + dot + Tokens.size.timer.gap - TEXT_MARGIN, shutter.y - h / 2, w.toDouble(), h.toDouble(), timerAlpha)

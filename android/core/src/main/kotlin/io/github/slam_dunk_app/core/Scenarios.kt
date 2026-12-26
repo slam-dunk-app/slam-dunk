@@ -2,10 +2,12 @@ package io.github.slam_dunk_app.core
 
 import java.time.OffsetDateTime
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -35,6 +37,8 @@ class Scenarios(text: String) {
         val page: PageId? = null,
         /** Index of the selected recording on the recordings page. */
         val selected: Int? = null,
+        /** Index of the chosen calibration; null for the phone's own values. */
+        val calibration: Int? = null,
         val noRecordings: Boolean = false,
         val frameRate: FrameRateSetting = FrameRateSetting.Auto,
         val exposure: ExposureChoice = ExposureChoice.DEFAULT,
@@ -105,6 +109,9 @@ class Scenarios(text: String) {
     val nowMs: Long
     val measurements: Measurements
     private val fixtures: List<Pair<JsonObject, Long>>
+
+    /** Saved calibrations of the camera. None is chosen: the phone's own values are. */
+    private val calibrations: List<Calibration>
     private val profiles: Map<String, JsonObject>
     /** Other devices' cameras, by name, for `cameraSet` and the "cameras" action. */
     val cameraSets: Map<String, List<DeviceCamera>>
@@ -138,6 +145,10 @@ class Scenarios(text: String) {
         fixtures = f.getValue("recordings").jsonArray.map {
             val o = it.jsonObject
             o to OffsetDateTime.parse(o.str("startedAt")).toInstant().toEpochMilli()
+        }
+        calibrations = f.getValue("calibrations").jsonArray.mapIndexed { index, it ->
+            val o = it.jsonObject
+            Calibration("c$index", o.str("name"), OffsetDateTime.parse(o.str("createdAt")).toInstant().toEpochMilli(), o.num("errorPx"), values(o.obj("values")))
         }
         stills = root.getValue("stills").jsonArray.map { scenario(it.jsonObject, video = false) }
         videos = root.getValue("videos").jsonArray.map { scenario(it.jsonObject, video = true) }
@@ -193,9 +204,13 @@ class Scenarios(text: String) {
         }
         return AppState(
             permissions = Permissions(spec.camera, spec.motion, spec.location, spec.localNetwork),
-            settings = Settings(spec.imu, spec.gps, spec.magnetometer, spec.barometer, spec.frameRate, spec.cameraChoice, spec.exposure, spec.grid, spec.losslessImages),
+            settings = Settings(
+                spec.imu, spec.gps, spec.magnetometer, spec.barometer, spec.frameRate, spec.cameraChoice, spec.exposure, spec.grid, spec.losslessImages,
+                spec.calibration?.let { calibrations.getOrNull(it)?.id },
+            ),
             measurements = m,
             recordings = recordings,
+            calibrations = calibrations,
             recording = spec.recordingFor?.let {
                 ActiveRecording(
                     "scenario", now - it * 1000, nowMs - Math.round(it * 1000),
@@ -251,6 +266,7 @@ class Scenarios(text: String) {
             recordingFor = s["recordingFor"]?.jsonPrimitive?.double,
             page = enum("page", PageId.entries.toTypedArray()),
             selected = s["selected"]?.jsonPrimitive?.int,
+            calibration = s["calibration"]?.jsonPrimitive?.int,
             noRecordings = s["recordings"]?.jsonPrimitive?.content == "none",
             frameRate = s["frameRate"]?.jsonPrimitive?.let {
                 if (it.content == "auto") FrameRateSetting.Auto else FrameRateSetting.Manual(it.int)
@@ -305,6 +321,23 @@ class Scenarios(text: String) {
         return Scenario(o.str("name"), o.str("description"), spec, actions, at, video)
     }
 
+    private fun values(o: JsonObject): CalibrationValues {
+        fun numbers(of: JsonObject, key: String) = of.getValue(key).jsonArray.map { it.jsonPrimitive.double }
+        val imu = (o["imu"] as? JsonObject)?.let { i ->
+            ImuValues(
+                i.getValue("transform").jsonArray.map { row -> row.jsonArray.map { it.jsonPrimitive.double } },
+                i.num("timeOffsetMs"),
+                i.bool("distanceMeasured"),
+                i["squareM"]?.jsonPrimitive?.doubleOrNull,
+                i["phoneDiffDeg"]?.jsonPrimitive?.doubleOrNull,
+            )
+        }
+        return CalibrationValues(
+            o.str("model"), numbers(o, "intrinsics"), numbers(o, "distortion"), o.num("views").toInt(),
+            o.num("testViews").toInt(), o["fitErrorPx"]?.jsonPrimitive?.doubleOrNull, imu,
+        )
+    }
+
     companion object {
         /** The id of a scenario's laptop: its pairing code's hub id would be random. */
         fun laptopId(index: Int) = "laptop$index"
@@ -327,7 +360,14 @@ class Scenarios(text: String) {
             whiteBalance = o.enum("whiteBalance", Measurements.WhiteBalance.entries) ?: base.whiteBalance,
             frameTiming = o.timing("frameTiming") ?: base.frameTiming,
             readoutMs = if ("readoutMs" in o) o.nullableNum("readoutMs") else base.readoutMs,
+            own = (o["own"] as? JsonObject)?.let(::own) ?: base.own,
         )
+
+        /** What the phone itself reports about the lens; each part null if it reports none. */
+        private fun own(o: JsonObject): OwnValues {
+            fun numbers(key: String) = (o[key] as? JsonArray)?.map { it.jsonPrimitive.double }
+            return OwnValues(numbers("intrinsics"), numbers("distortion"), (o["transform"] as? JsonArray)?.map { row -> row.jsonArray.map { it.jsonPrimitive.double } })
+        }
 
         /** The cameras of a device, as listed in the fixtures. */
         private fun cameras(a: kotlinx.serialization.json.JsonArray) = a.map { e ->

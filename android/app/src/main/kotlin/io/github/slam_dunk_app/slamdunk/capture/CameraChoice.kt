@@ -190,6 +190,25 @@ data class CameraChoice(
     }
 
     /**
+     * Rough intrinsics for a camera that reports none of its own (`LENS_INTRINSIC_CALIBRATION` is
+     * missing on many phones, the Galaxy S20 among them): a pinhole with the lens's focal length
+     * over the part of the sensor the stored images show, and the optical centre in the middle of
+     * the image. No more than a start for a backend, and no calibration. Null if the phone doesn't
+     * say enough for that either.
+     */
+    fun estimatedIntrinsics(): List<Double>? {
+        val c = characteristics
+        val focalMm = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()?.takeIf { it > 0f } ?: return null
+        val sensor = c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.takeIf { it.width > 0f && it.height > 0f } ?: return null
+        val pixels = c.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)?.takeIf { it.width > 0 && it.height > 0 }
+        val array = c.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+            ?: c.get(CameraCharacteristics.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE)
+        // The physical size is that of the whole pixel array; the images show a centred crop of the active array.
+        val shown = if (array != null && pixels != null) centredCrop(array, size).width().toDouble() / pixels.width else 1.0
+        return pinhole(focalMm.toDouble(), sensor.width * shown, size.width, size.height)
+    }
+
+    /**
      * T_imu_camera from the lens pose. Android gives the rotation from the phone's sensor axes to
      * the camera's axes (x along the image rows, y down, z along the optical axis), and the camera's
      * position, relative to the gyroscope or to the main camera. The translation is used only if
@@ -414,6 +433,16 @@ data class CameraChoice(
                 val top = array.top + (array.height() - h) / 2
                 Rect(array.left, top, array.right, top + h)
             }
+        }
+
+        /**
+         * fx, fy, cx, cy of a pinhole whose lens of [focalMm] throws an image [widthMm] of sensor
+         * wide onto [width] × [height] square pixels, centred. Null if the sizes aren't sizes.
+         */
+        fun pinhole(focalMm: Double, widthMm: Double, width: Int, height: Int): List<Double>? {
+            if (focalMm <= 0 || widthMm <= 0 || width <= 0 || height <= 0) return null
+            val focalPx = width * focalMm / widthMm
+            return listOf(focalPx, focalPx, (width - 1) / 2.0, (height - 1) / 2.0).map(::round4)
         }
 
         private fun round4(v: Double) = Math.round(v * 1e4) / 1e4

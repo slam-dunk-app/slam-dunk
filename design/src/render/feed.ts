@@ -36,11 +36,21 @@ export async function loadFeeds(
 
 /**
  * Where the photo lies on screen at time `now` (ms): covering it, plus the hand's drift. The photo
- * is what the widest camera sees; a narrower one sees its centre, `zoom` times larger.
+ * is what the widest camera sees; a narrower one sees its centre, `zoom` times larger. With
+ * `whole` (while calibrating) the whole photo, as large as fits, whatever the zoom.
  */
-export function feedRect(feed: Feed, v: Viewport, now: number, still: boolean, zoom = 1): Rect {
+export function feedRect(
+  feed: Feed,
+  v: Viewport,
+  now: number,
+  still: boolean,
+  zoom = 1,
+  whole = false,
+): Rect {
   const { naturalWidth: iw, naturalHeight: ih } = feed.image;
-  const scale = Math.max(v.width / iw, v.height / ih) * OVERSCAN * zoom;
+  const scale = whole
+    ? Math.min(v.width / iw, v.height / ih)
+    : Math.max(v.width / iw, v.height / ih) * OVERSCAN * zoom;
   const width = iw * scale;
   const height = ih * scale;
   const t = now / 1000;
