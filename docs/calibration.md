@@ -361,6 +361,64 @@ worse than the phone, **Against the phone's rotation** shows how far the two
 are apart, and a calibration of the camera alone leaves all of it to the
 phone.
 
+## Checked on simulated phones
+
+On a real phone nobody knows the true values, so the calibration is checked
+on simulated ones ([calibration_sim](../calibration_sim/README.md)). A
+simulated phone follows a scripted path over the board; its pictures are
+ray-traced through a lens with distortion, each image row at its own time,
+and its IMU's samples follow from the same path. The app's own
+`CalibrationSession` then works from the frames and the IMU's samples alone,
+and what it finds is compared with what was simulated. It gets a simulated
+phone's recording and nothing else: the benchmark locks the folders with the
+true values while it runs.
+
+Three phones are simulated (28 December 2026). Phone 1 is the ideal
+reference: an ordinary lens, no rolling shutter, an IMU that reads exactly
+what happens to it. Phone 2 is the same phone, moved in exactly the same way,
+with a rolling shutter of 25.8 ms and the noise of a smartphone's IMU (the
+Bosch BMI260's published 0.008 °/s/√Hz and 160 µg/√Hz, with assumed biases
+that drift). Phone 3 is another phone with the same rolling shutter and IMU
+noise: an ultra-wide, fisheye lens, the IMU 6.7 cm from the lens in place of
+2.3 cm, the clocks off the other way. No phone has sensor noise or motion
+blur in its pictures. Phones 2 and 3 are calibrated five times, each time
+with the IMU's noise drawn anew. `./benchmark.sh` in `calibration_sim/` runs
+all of it again and prints this table, the errors of what the app found: for
+Phones 2 and 3 the mean of the five draws, with the worst draw in brackets.
+
+| Phone | Lens model | Rolling shutter | IMU noise | Focal length (%) | IMU position (mm) | Rotation (°) | Time offset (ms) |
+|---|---|---|---|---|---|---|---|
+| Phone 1 | radial-tangential | no | no | 0.000 | 0.01 | 0.009 | 0.000 |
+| Phone 2 | radial-tangential | 25.8 ms | yes | +0.051 | 0.19 (0.28) | 0.015 (0.015) | -0.002 (-0.013) |
+| Phone 3 | fisheye | 25.8 ms | yes | +0.029 | 0.10 (0.15) | 0.026 (0.027) | -0.003 (-0.014) |
+
+The time offset is measured against the offset between the two clocks that
+was simulated. Every draw, with the optical centre and the lens error, is in
+[calibration_sim/results/2026-12-28.md](../calibration_sim/results/2026-12-28.md).
+
+Without noise or a rolling shutter the calibration finds what was simulated
+(Phone 1); what is left is what finding corners in pixels costs. With a
+rolling shutter and IMU noise it stays within 0.06 % in the focal length,
+0.3 mm in the IMU's position, 0.03° in the rotation and 0.02 ms in the time
+offset, on both lenses. On Phone 3 the app chose the fisheye model by itself.
+
+The focal length's error on Phone 2 is the rolling shutter's: the lens fit
+takes each view as taken at one instant, and a view is taken while the board
+may still move slowly (here up to 15 px/s, which shifts a corner by up to
+0.25 px). With exact corners that alone gives +0.025 % in the focal length
+and 0.19 px in the centre. The pictures have no noise, so the lens found is
+the same in all five draws; the IMU's noise moves the IMU's position by
+about 0.1 mm from draw to draw and the time offset by about 0.01 ms.
+Phone 3's rotation error is its optical centre's: a centre 0.28 px off looks
+like the camera turned by 0.029°, and the fit turns the camera to make up
+for it; 0.004° is left without that part.
+
+This shows that the method and its code are right. It doesn't show how
+accurate the calibration is on a particular real phone: not simulated are a
+print that isn't flat, noise and blur in the pictures, a hand's tremor,
+dropped frames, optical stabilisation, a lens that refocuses and temperature
+drift.
+
 ## Limits
 
 - The values hold for one phone. Another phone of the same model is close,
