@@ -5,6 +5,7 @@
 // viewer, where backends process it (viewer.ts); the card only shows what is processing.
 
 import { api, type BackendInfo, type RecordingInfo, type RunInfo } from "./api";
+import { startBoard } from "./board";
 import { openPairing, phones, startPhones } from "./phone";
 import { button, clock, dayLabel, duration, el, icon, mb, showMenu, toast, type MenuItem } from "./ui";
 
@@ -104,6 +105,7 @@ export function startLibrary(openRecording: (id: string) => void): void {
     for (const id of deleting) api.removeRecordingNow(id);
   });
 
+  startBoard();
   startPhones(() => {
     render();
     refreshSoon();

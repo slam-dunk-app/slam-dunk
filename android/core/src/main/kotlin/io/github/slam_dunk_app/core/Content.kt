@@ -334,7 +334,7 @@ object Text {
     const val DELETE_CALIBRATION_QUESTION = "Delete this calibration? Recordings made with it keep their values."
     const val KEEP = "Keep"
     val calibrationSteps = listOf(
-        "Open the calibration board on a laptop or PC screen.",
+        "On a laptop, click Calibration board in the hub. Without the hub, tap Print board and open the PDF there.",
         "Tap Camera, or Camera and IMU. Hold the phone about 30 cm from the board. Green dots mean the calibration tags are being detected.",
         "Hold still until the count goes up. Then move to a new spot.",
         "Repeat $CALIBRATION_VIEWS times: near and far, with the board at the picture's edges, and tilted. " +

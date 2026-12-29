@@ -19,6 +19,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 // The app's mark (design/app-icon) as the tab's icon and in the top bar.
 document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = favicon;
 for (const id of ["brand-mark", "empty-mark"]) $<HTMLImageElement>(id).src = mark;
+$("board-icon").replaceWith(icon("board"));
 $("import-icon").replaceWith(icon("import"));
 $("drop-icon").replaceWith(icon("import", "icon drop-icon"));
 

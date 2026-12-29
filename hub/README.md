@@ -41,6 +41,11 @@ the top right shows the phone's connection; click it for the details.
 5. **Compare.** In the same rows, the radio puts a result in focus and the eye
    shows or hides it. See [Comparing backends](#comparing-backends).
 
+**Calibrating the camera.** *Calibration board* at the top right fills the
+screen with the board the recording app calibrates the camera with, and keeps
+the screen on. The calibration itself runs on the phone:
+[docs/calibration.md](../docs/calibration.md).
+
 ## Settings
 
 | Variable | Default | |
@@ -121,8 +126,8 @@ browser ◄─the recording's viewer.mcap, once─┬─ hub
   recording's file for the viewer, a run's statistics).
 - `app/` is the web app: Vite, TypeScript and three.js, no UI framework.
   `src/library.ts` is the list of recordings and the upload, `src/phone.ts`
-  the phone card, `src/viewer.ts` the viewer with its backends, and
-  `src/data/align.ts` the alignment. The viewer reads a recording's images
+  the phone card, `src/board.ts` the calibration board, `src/viewer.ts` the
+  viewer with its backends, and `src/data/align.ts` the alignment. The viewer reads a recording's images
   from its file, and each run's [backend interface](../docs/backend-interface.md)
   topics from the run's output bag as the backend's recorder wrote it, both
   MCAP files decoded in the browser with the official libraries

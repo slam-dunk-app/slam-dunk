@@ -5,8 +5,8 @@ intrinsics and its distortion. Some phones report these themselves
 ([recorder](recorder.md#camera): "Parameters from the phone"); many don't, at
 least not for the ultra-wide, and what they report was measured at the
 factory for the model, not for this phone. So the recording app can measure
-them: print a board, show it to the camera, and the app works out the values
-on the phone. Nothing but the phone and a printer is needed.
+them: show the camera a board on a laptop's screen, and the app works out the
+values on the phone.
 
 As an option, chosen at the start, the same run goes on to measure how the
 camera sits to the IMU: the rotation between them, the offset between their
@@ -17,17 +17,20 @@ use typical values for phones.
 
 ## In the app
 
-1. **Settings → Calibrate → Print board.** The board goes to the
-   system's print dialog, which also saves it as a PDF. For the camera alone
-   any size works: the values don't depend on how large the board is, only
-   on its squares being square. Open the PDF full screen on a laptop or PC,
-   which is flat by itself, or fix the print on something flat; a board that
-   bends gives wrong values.
+1. **Show the board on a laptop or PC.** In the [hub](../hub/README.md),
+   click **Calibration board**: it fills the screen. A screen is flat by
+   itself; a board that bends gives wrong values. Without the hub, **Settings
+   → Calibrate → Print board** in the app opens the system's print dialog,
+   which also saves the board as a PDF. Open that full screen, or print it
+   and fix the print on something flat. For the camera alone any size works:
+   the values don't depend on how large the board is, only on its squares
+   being square.
 2. **Camera**, or **Camera and IMU**. The second is there only if the IMU can
    be used: it is on, the phone has one, motion sensors are allowed, and its
    timestamps are on the camera's clock. It needs the board's true size:
-   measure the side of one of the print's large black squares with a ruler
-   (printers scale a little; on A4 at its size it is 35 mm) and enter it
+   measure the side of one of the large black squares with a ruler, on the
+   screen or the print (printers scale a little; on A4 at its size it is
+   35 mm), and enter it
    under **Side of a large black square (mm)**. The app keeps it for the
    next time.
 3. **Show the board** to the camera from many sides: near and far, tilted,
@@ -100,8 +103,9 @@ Deleting a calibration asks first. Recordings made with it keep their values.
 - **The board** is a ChArUco board: a 5 × 7 chessboard with an ArUco marker
   (`DICT_4X4_50`) in each white square. The markers tell which part of the
   board is in view, so it needn't be seen whole; the chessboard's inner
-  corners are what is measured. The app draws the board itself, so the print
-  can't differ from what it looks for.
+  corners are what is measured. The app draws the board to print itself, so
+  the print can't differ from what it looks for; the hub draws the same board
+  (`hub/app/src/board.ts`), so a change to one needs the same in the other.
 - **Finding it.** OpenCV finds the markers and, between them, the corners.
   It refines each corner in a window large enough to take in the neighbouring
   markers, which pulls corners up to half a pixel off; the app refines them
