@@ -771,7 +771,7 @@ export function resultSummary(
  * from state.ts, which itself needs this module first.
  */
 export const calibrationSteps = (): string[] => [
-  "Open the calibration board on a laptop or PC screen.",
+  "On a laptop, click Calibration board in the hub. Without the hub, tap Print board and open the PDF there.",
   "Tap Camera, or Camera and IMU. Hold the phone about 30 cm from the board. Green dots mean the calibration tags are being detected.",
   "Hold still until the count goes up. Then move to a new spot.",
   `Repeat ${CALIBRATION_VIEWS} times: near and far, with the board at the picture's edges, and tilted. Look at the board from the left, the right, above and below, not only straight on.`,

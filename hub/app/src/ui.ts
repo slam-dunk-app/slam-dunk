@@ -47,6 +47,9 @@ const ICONS = {
   more: stroke('<circle cx="5.5" cy="12" r=".6"/><circle cx="12" cy="12" r=".6"/><circle cx="18.5" cy="12" r=".6"/>'),
   play: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></svg>`,
   plus: stroke('<path d="M12 5v14M5 12h14"/>'),
+  // The calibration board: a chessboard's corner.
+  board: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path fill="currentColor" stroke="none" d="M4 6.5A2.5 2.5 0 0 1 6.5 4H12v8H4zM12 12h8v5.5a2.5 2.5 0 0 1-2.5 2.5H12z"/></svg>`,
+  ruler: stroke('<rect x="2.5" y="7.5" width="19" height="9" rx="2"/><path d="M6.5 7.5v3.5M10.2 7.5v5M13.8 7.5v3.5M17.5 7.5v5"/>'),
   // Opening a recording: a play button, drawn like the other line icons.
   open: stroke('<path d="M8 5.5v13l10.5-6.5z"/>'),
   eye: stroke('<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'),

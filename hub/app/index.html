@@ -15,6 +15,9 @@
           <span>SLAM Dunk Hub</span>
         </a>
         <div class="top-actions">
+          <button type="button" class="chip" id="board-open" title="The board the app calibrates the camera with">
+            <span class="icon" id="board-icon" aria-hidden="true"></span><span>Calibration board</span>
+          </button>
           <button type="button" class="chip" id="import" aria-haspopup="menu">
             <span class="icon" id="import-icon" aria-hidden="true"></span><span>Import</span>
           </button>
@@ -60,6 +63,19 @@
           <div class="pairing-status" id="pairing-status"></div>
         </div>
       </div>
+    </div>
+
+    <div class="board" id="board" role="dialog" aria-modal="true" aria-labelledby="board-title" hidden>
+      <div class="board-space" id="board-space">
+        <canvas id="board-canvas" role="img" aria-label="Calibration board"></canvas>
+      </div>
+      <div class="board-side">
+        <h1 id="board-title">Calibrate your phone</h1>
+        <ol class="board-steps" id="board-steps"></ol>
+      </div>
+      <button type="button" class="icon-button board-close" id="board-close" title="Close" aria-label="Close">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
     </div>
 
     <div class="opening" id="opening" hidden>
