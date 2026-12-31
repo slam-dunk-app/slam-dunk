@@ -8,7 +8,7 @@
                        (see viewer_file.py)
     runs/<id>/
       run.json         what the hub knows about the run (see Run)
-      output/          the backend's output (bag/, result.json), see demo.launch.py
+      output/          the backend's output (bag/, result.json), see slam_dunk_bringup/launch/run.launch.py
       log.txt          the backend's log
 
 A recording comes in by upload or from a paired phone, and is checked once

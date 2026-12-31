@@ -61,5 +61,6 @@ local build if the registry image isn't reachable.
 ./scripts/run_tests.sh
 ```
 
-runs the tests of the ROS 2 packages (`slam_dunk_player`, `slam_dunk_openvins`) and of
-the hub inside the image, with the Python packages they actually use.
+runs the tests of the ROS 2 packages (`slam_dunk_player`, `slam_dunk_bringup`,
+`slam_dunk_openvins`, `slam_dunk_orbslam3`), the hub, and the comparison scripts
+inside the image, with the Python packages they actually use.

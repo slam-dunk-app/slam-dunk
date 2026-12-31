@@ -27,8 +27,9 @@ run unless --build is passed.
   --pull          pull the latest pre-built backend image before running
 
 Environment:
-  ROS_DOMAIN_ID   set to run several stacks on one host without crosstalk
-  SLAM_DUNK_IMAGE      Docker image to use (default ${SLAM_DUNK_IMAGE})
+  ROS_DOMAIN_ID      set to run several stacks on one host without crosstalk
+  SLAM_DUNK_BACKEND  default backend id if --backend is not passed (default: openvins)
+  SLAM_DUNK_IMAGE    Docker image to use (default ${SLAM_DUNK_IMAGE})
 
 Example:
   $0 ./datasets/2026-11-13_14-32-05 --backend orbslam3 --record
@@ -37,7 +38,7 @@ USAGE
 
 DATASET_ARG=""
 PLAYBACK_RATE="1.0"
-BACKEND="openvins"
+BACKEND="${SLAM_DUNK_BACKEND:-openvins}"
 RECORD=false
 RUN_NAME_OVERRIDE=""
 OUTPUT_DIR="${REPO_ROOT}/runs"
@@ -64,24 +65,9 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
-case "${BACKEND}" in
-  openvins)
-    export SLAM_DUNK_BACKEND_PKG="slam_dunk_openvins"
-    export SLAM_DUNK_BACKEND_LAUNCH="demo.launch.py"
-    ;;
-  orbslam3)
-    export SLAM_DUNK_BACKEND_PKG="slam_dunk_orbslam3"
-    export SLAM_DUNK_BACKEND_LAUNCH="demo.launch.py"
-    ;;
-  orbslam3-mono)
-    export SLAM_DUNK_BACKEND_PKG="slam_dunk_orbslam3"
-    export SLAM_DUNK_BACKEND_LAUNCH="demo_mono.launch.py"
-    ;;
-  *)
-    echo "Error: unknown backend '${BACKEND}' (expected: openvins, orbslam3, orbslam3-mono)."
-    exit 1
-    ;;
-esac
+BACKENDS_PY="${REPO_ROOT}/ros2_ws/src/slam_dunk_bringup/slam_dunk_bringup/backends.py"
+python3 "${BACKENDS_PY}" --check "${BACKEND}"
+export SLAM_DUNK_BACKEND="${BACKEND}"
 export SLAM_DUNK_BRIDGE="${BRIDGE}"
 
 if [ -z "${DATASET_ARG}" ]; then

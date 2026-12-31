@@ -112,7 +112,7 @@ For anything else, open the run's `output/bag/` in
 
 ```
 phone ──recordings──► hub (Python, in the backend's image) ◄──upload── browser
-                     ├─ ros2 launch <backend's launch file> record:=… exit_at_end:=true
+                     ├─ ros2 launch slam_dunk_bringup run.launch.py backend:=… record:=… exit_at_end:=true
                      │     dataset player ─► backend wrapper ─► recorder ─► output/bag/
                      └─ viewer_file.py: the recording's images ─► viewer/*.mcap
 browser ◄─the recording's viewer.mcap, once─┬─ hub
@@ -137,14 +137,14 @@ browser ◄─the recording's viewer.mcap, once─┬─ hub
 
 ### Adding a backend
 
-A backend is a ROS 2 package with a launch file that implements the backend
-interface and takes the arguments `scripts/run_demo.sh` passes (`dataset_dir`,
-`record`, `rate`, `bridge`, `exit_at_end`), installed in the backend's image.
-To offer it in the hub, add an entry to `KNOWN` in `slam_dunk_hub/backends.py`:
-an id, a name, a one-line description, whether it needs the IMU, and its
-package and launch file. The web app knows the backends only from
-`GET /api/backends`, so nothing else changes; the hub offers only backends
-whose launch file is installed.
+All backends are registered in one place: `KNOWN` in
+`ros2_ws/src/slam_dunk_bringup/slam_dunk_bringup/backends.py` (which
+`slam_dunk_hub/backends.py` re-exports). Adding a `Backend` entry there and
+installing its ROS 2 wrapper package in the Docker image exposes it in the hub,
+`scripts/run_demo.sh`, and `scripts/compare_backends.sh` automatically; the web
+app knows the backends only from `GET /api/backends`, and the hub only offers
+backends whose executable is installed. For the full checklist, see
+[docs/backend-interface.md](../docs/backend-interface.md#adding-a-backend).
 
 The library:
 

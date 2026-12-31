@@ -199,6 +199,7 @@ RUN . /opt/ros/humble/setup.sh && \
 
 WORKDIR /opt/slam_dunk_ws/src
 COPY ros2_ws/src/slam_dunk_player ./slam_dunk_player
+COPY ros2_ws/src/slam_dunk_bringup ./slam_dunk_bringup
 COPY ros2_ws/src/slam_dunk_openvins ./slam_dunk_openvins
 COPY ros2_ws/src/slam_dunk_orbslam3 ./slam_dunk_orbslam3
 COPY slam_dunk_dataset/src/slam_dunk_dataset/recording.schema.json ./slam_dunk_player/slam_dunk_player/recording.schema.json
@@ -207,7 +208,7 @@ WORKDIR /opt/slam_dunk_ws
 RUN . /opt/ros/humble/setup.sh && \
     . /opt/slam_dunk_ws/install/setup.sh && \
     colcon build \
-      --packages-select slam_dunk_player slam_dunk_openvins slam_dunk_orbslam3 \
+      --packages-select slam_dunk_player slam_dunk_bringup slam_dunk_openvins slam_dunk_orbslam3 \
       --cmake-args -DCMAKE_BUILD_TYPE=Release && \
     rm -rf /opt/slam_dunk_ws/build /opt/slam_dunk_ws/log /opt/slam_dunk_ws/src
 
@@ -268,8 +269,8 @@ RUN . /opt/ros/humble/setup.sh && \
         exit 1; \
       fi; \
     done && \
-    python3 -c "import cv2, jsonschema, numpy, pytest, rclpy, rosbag2_py, tf2_ros, yaml, slam_dunk_msgs.msg, slam_dunk_openvins, slam_dunk_orbslam3, slam_dunk_orbslam3.config_gen, slam_dunk_player; from slam_dunk_player.validation import _find_schema_path; assert _find_schema_path().is_file()" && \
-    PYTHONPATH="/opt/slam_dunk/hub:${PYTHONPATH}" python3 -c "import slam_dunk_hub.library, slam_dunk_hub.server, slam_dunk_hub.viewer_file"
+    python3 -c "import cv2, jsonschema, numpy, pytest, rclpy, rosbag2_py, tf2_ros, yaml, slam_dunk_msgs.msg, slam_dunk_bringup.backends, slam_dunk_openvins, slam_dunk_orbslam3, slam_dunk_orbslam3.config_gen, slam_dunk_player; from slam_dunk_player.validation import _find_schema_path; assert _find_schema_path().is_file(); assert [b.id for b in slam_dunk_bringup.backends.backends()] == [b.id for b in slam_dunk_bringup.backends.KNOWN]" && \
+    PYTHONPATH="/opt/slam_dunk/hub:${PYTHONPATH}" python3 -c "import slam_dunk_hub.backends, slam_dunk_hub.library, slam_dunk_hub.server, slam_dunk_hub.viewer_file; assert slam_dunk_hub.backends.backends()"
 
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["bash"]

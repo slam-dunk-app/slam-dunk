@@ -21,6 +21,7 @@
 
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>slam_dunk_bringup</exec_depend>
   <exec_depend>slam_dunk_player</exec_depend>
 
   <test_depend>pytest</test_depend>

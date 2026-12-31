@@ -1,7 +1,9 @@
 # Backend interface
 
-Draft. Implemented by the dataset player (`ros2_ws/src/slam_dunk_player`) and the
-OpenVINS wrapper (`ros2_ws/src/slam_dunk_openvins`); the hub's viewer reads it.
+Implemented by the dataset player (`ros2_ws/src/slam_dunk_player`), the shared
+launch pipeline (`ros2_ws/src/slam_dunk_bringup`), and the backend wrappers
+(`ros2_ws/src/slam_dunk_openvins`, `ros2_ws/src/slam_dunk_orbslam3`); the hub's
+viewer reads it.
 
 A backend is a SLAM or VIO system (OpenVINS, for example) wrapped so that it
 fits into our system. This document defines what a backend receives and what it
@@ -168,6 +170,64 @@ A run started with `scripts/run_demo.sh --record` (which the hub uses) saves
 `/slam/pose`, `/slam/features`, `/slam/landmarks` and `/recording/info` as an
 MCAP bag in `bag/`, and `result.json`, which says whether the backend
 processed the whole recording.
+
+## Adding a backend
+
+The shared launch pipeline (`ros2_ws/src/slam_dunk_bringup`), CLI scripts
+(`scripts/run_demo.sh`, `scripts/compare_backends.sh`), and hub (`hub/`) all
+read from a single registry:
+[`ros2_ws/src/slam_dunk_bringup/slam_dunk_bringup/backends.py`](../ros2_ws/src/slam_dunk_bringup/slam_dunk_bringup/backends.py).
+
+To plug in a new SLAM/VIO backend:
+
+1. **Create a ROS 2 wrapper package** under `ros2_ws/src/slam_dunk_<name>/`
+   (Python `ament_python` like `slam_dunk_openvins`, or C++ `ament_cmake` like
+   `slam_dunk_orbslam3`):
+   - Subscribe to `/recording/info` (`transient_local`, `reliable`) and
+     `/camera/image_raw` (plus `/imu/data_raw` if visual-inertial), configure
+     the estimator from `/recording/info`, and publish `/slam/pose` (plus
+     optional `/slam/landmarks`, `/slam/features`, and `/slam/path` +
+     `world -> camera` TF for Lichtblick).
+   - **Startup handshake:** `slam_dunk_player` publishes `/recording/info`
+     immediately, sends the first image once a subscriber connects to
+     `/camera/image_raw` (so a wrapper can learn the image dimensions before
+     starting its estimator), and starts full playback once every topic in
+     `wait_for_topics` that exists in the bag has a subscriber.
+2. **Support the run-completion contract** passed by
+   `slam_dunk_bringup/launch/run.launch.py` (used by `--record`,
+   `compare_backends.sh`, and the hub):
+   - `exit_when_done` (`bool`, default `false`): when `true`, watch for the
+     input publisher to disappear from `/camera/image_raw`, log a line
+     containing `"Input ended"` (the hub uses it to switch status from
+     *playing* to *finishing*), wait for the estimator to drain, and exit.
+   - `result_file` (`string`, default `""`): if non-empty, write JSON
+     `{"ok": bool, "message": str, "poses": int}` before exiting.
+3. **Register the backend in one place:** add a `Backend` entry to `KNOWN` in
+   `ros2_ws/src/slam_dunk_bringup/slam_dunk_bringup/backends.py`:
+   - Set `imu` to `"required"`, `"optional"`, or `"unused"` (controls IMU
+     checks in the hub and whether viewer alignment assumes z-up metres or
+     arbitrary scale/orientation).
+   - Set `wait_for_topics=("/camera/image_raw",)` for camera-only backends
+     that never subscribe to `/imu/data_raw`.
+   - Pass any backend-specific static ROS node parameters in `parameters`.
+4. **Build and install it in [`docker/Dockerfile`](../docker/Dockerfile):**
+   - Build the upstream library in its own multi-stage builder (following
+     `openvins-builder` / `orbslam3-builder`) so it compiles in parallel for
+     both `linux/amd64` and `linux/arm64`.
+   - Copy `ros2_ws/src/slam_dunk_<name>` into `slam-dunk-builder` and add
+     `slam_dunk_<name>` to `colcon build --packages-select ...`.
+   - Copy its runtime libraries/assets into `runtime` and include it in the
+     build verification check.
+5. **Verify:**
+   ```sh
+   ./scripts/run_tests.sh --build
+   ./scripts/run_demo.sh ./datasets/<recording> --backend <id> --record
+   ./scripts/compare_backends.sh ./datasets/<recording> --backends openvins,<id>
+   ```
+   Once registered and installed in the image, the backend is automatically
+   available in `run_demo.sh`, `compare_backends.sh`,
+   `ros2 launch slam_dunk_bringup run.launch.py backend:=<id> ...`, and the
+   Hub UI (the web app reads `GET /api/backends` and needs no changes).
 
 ## Not yet defined
 
