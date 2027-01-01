@@ -188,9 +188,9 @@ The code is in [`android/calibration`](../android/calibration). Its tests
 calibrate cameras with known values, find the board the app prints in
 pictures where its place is known, and move a phone with a known camera–IMU
 transform along a made-up path, with and without noise, to find the
-transform again. No code of Kalibr's was copied, so its licence doesn't
-apply; the papers are cited above and in
-[SOURCES_AND_LICENSES.md](../SOURCES_AND_LICENSES.md).
+transform again. The papers it follows are cited above; the licences of the
+libraries the app ships are in
+[THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md).
 
 ## The file
 
