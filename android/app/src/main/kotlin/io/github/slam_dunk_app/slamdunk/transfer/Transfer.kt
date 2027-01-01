@@ -91,6 +91,13 @@ object Transfer {
             if (on) setSending(null)
         }
 
+    /** Whether the user is calibrating the camera: connected laptops show the board meanwhile. */
+    var calibrating: Boolean
+        get() = server.calibrating
+        set(on) {
+            server.calibrating = on
+        }
+
     /** Keeps the laptop's key: paired once the laptop reaches the phone with it. */
     fun pair(code: Pairings.Code) {
         pairings.add(code, System.currentTimeMillis())

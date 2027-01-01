@@ -318,3 +318,46 @@ def test_a_failed_transfer_is_offered_again_after_pairing_again(lib: Library, ph
     hub._step()
     hub._step()
     assert [r["id"] for r in hub.status.get("older", [])] == ["2026-12-11_14-00-00"]
+
+
+def test_the_hub_hears_of_a_calibration_at_once(lib: Library, phone: FakePhone) -> None:
+    hub = _hub(lib, phone)
+    phone.scan(hub.pairing_code())
+    hub._step()
+    assert hub.status["calibrating"] is False
+
+    def calibrate() -> None:
+        phone.calibrating = True
+        phone.changed()
+
+    threading.Timer(0.2, calibrate).start()
+    start = time.monotonic()
+    hub._pause()
+    assert time.monotonic() - start < POLL_S / 2
+    hub._step()
+    assert hub.status["calibrating"] is True
+    phone.calibrating = False
+    hub._step()
+    assert hub.status["calibrating"] is False
+
+
+def test_the_hub_hears_of_a_calibration_during_a_transfer(lib: Library, phone: FakePhone, monkeypatch) -> None:
+    monkeypatch.setattr("slam_dunk_hub.library._describe", lambda path: {})
+    monkeypatch.setattr("slam_dunk_hub.phones.HEAR_S", 0.0)
+    hub = _hub(lib, phone)
+    phone.scan(hub.pairing_code())
+    hub._step()
+    phone.add_recording("new", _recording())
+    sha256 = Client.sha256
+    during = []
+
+    def spy(self: Client, recording: str, path: str) -> str:
+        during.append((hub.status["calibrating"], "transfer" in hub.status))
+        phone.calibrating = True
+        return sha256(self, recording, path)
+
+    monkeypatch.setattr(Client, "sha256", spy)
+    hub._step()
+    assert during[0] == (False, True)
+    assert during[-1] == (True, True)
+    assert [r.status for r in lib.recordings()] == ["ready"]

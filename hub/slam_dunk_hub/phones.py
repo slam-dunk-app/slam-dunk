@@ -45,6 +45,8 @@ PAIRING_LINK = "https://slam-dunk-app.github.io/pair#"
 # How often the hub looks for the phone, and how long it waits for an answer.
 POLL_S = 2.0
 TIMEOUT_S = 2.0
+# How often it asks during a transfer whether the phone is being calibrated.
+HEAR_S = 1.0
 # hub.sh writes the laptop's network every 2 s; older than this, it has stopped.
 NETWORK_STALE_S = 10.0
 CHUNK = 1 << 20
@@ -233,6 +235,8 @@ class Phones:
         # The connected phone's client, to wait at between rounds (see _pause).
         self._client: Client | None = None
         self._fetch_requests: set[tuple[str, str]] = set()
+        # Whether the connected phone is being calibrated, as it last said: the page shows the board.
+        self._calibrating = False
 
     # -- identity and pairing ---------------------------------------------------
 
@@ -397,7 +401,7 @@ class Phones:
         before = self.status
         same = before.get("phone", {}).get("id") == info.get("id")
         self._client = client
-        self.status = {"state": "connected", "gateway": ip, "phone": info,
+        self.status = {"state": "connected", "gateway": ip, "phone": info, "calibrating": self._calibrating,
                        **{k: before[k] for k in ("older", "transfer") if same and k in before}}
         try:
             self._sync(client, info)
@@ -410,7 +414,7 @@ class Phones:
             if exc.status != 503:
                 raise
             # Recording: the phone sends nothing meanwhile, and the rest comes after.
-            self.status = {"state": "busy", "gateway": ip, "phone": info}
+            self.status = {"state": "busy", "gateway": ip, "phone": info, "calibrating": self._calibrating}
 
     def _pair(self, ip: str, info: dict[str, Any]) -> Client | None:
         """A client with the key the phone accepts: its own, or the one on show."""
@@ -423,7 +427,8 @@ class Phones:
         for key in keys:
             client = Client(ip, self.port, hub.id, decode_key(key))
             try:
-                client.connect(hub.name)
+                # Older apps don't say.
+                self._calibrating = bool(client.connect(hub.name).get("calibrating"))
             except PhoneError as exc:
                 if exc.status == UNPAIRED and known is not None and key == known.key:
                     # The phone removed this laptop: forget it here too, and offer the code.
@@ -449,6 +454,14 @@ class Phones:
                 self._save()
             return client
         return None
+
+    def _hear(self, client: Client) -> None:
+        """During a transfer, which can take minutes: is the phone being calibrated now?"""
+        try:
+            self._calibrating = bool(client.connect(self.identity.name).get("calibrating"))
+        except (OSError, PhoneError, ValueError, http.client.HTTPException):
+            return  # the transfer itself finds out what's wrong
+        self.status = {**self.status, "calibrating": self._calibrating}
 
     def _sync(self, client: Client, info: dict[str, Any]) -> None:
         phone = self.phone(str(info["id"]))
@@ -516,6 +529,7 @@ class Phones:
         self.status = {**self.status, "transfer": transfer}
         done_before = 0
         last = 0.0
+        heard = time.monotonic()
         for f in files:
             dest = lib.upload_path(mine.id, f["path"])
             part = dest.with_name(dest.name + ".part")
@@ -524,12 +538,15 @@ class Phones:
                 continue
 
             def progress(have: int, before: int = done_before) -> None:
-                nonlocal last
+                nonlocal last, heard
                 transfer["done"] = before + have
                 now = time.monotonic()
                 if now - last > 0.5:
                     last = now
                     lib.update_recording(mine.id, progress=(before + have) / total)
+                if now - heard > HEAR_S:
+                    self._hear(client)
+                    heard = time.monotonic()
 
             digest = client.download(rec["id"], f["path"], part, progress)
             if part.stat().st_size != int(f["size"]):

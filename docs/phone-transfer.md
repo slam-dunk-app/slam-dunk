@@ -111,9 +111,9 @@ Errors are JSON `{"error": "<a sentence for the user>"}`.
 | Request | Answer |
 |---|---|
 | `GET /v1/hello` (not signed) | `{"app": "SLAM Dunk", "protocol": 2, "phone": {"id": "<stable, random>", "name": "Pixel 9a"}}` |
-| `POST /v1/connect` `{"hub_name": ...}` | `{"phone": {...}}`. The phone notes the laptop as connected and updates its name. The hub sends it every 2 s while connected. |
+| `POST /v1/connect` `{"hub_name": ...}` | `{"phone": {...}, "calibrating": true or false}`. The phone notes the laptop as connected and updates its name. The hub sends it every 2 s while connected, and every second during a transfer. `calibrating` says whether the user is calibrating the camera, from opening the calibration page until saving or giving up; the hub's page shows the board meanwhile. Apps before it leave it out. |
 | `DELETE /v1/pairing` | The phone forgets this laptop. |
-| `GET /v1/wait?s=<seconds>` | Answers `{"changed": true}` as soon as something changes on the phone (a recording starts or stops, a laptop is removed), or `{"changed": false}` after at most `s` seconds (up to 5). The hub waits here between rounds, so it hears of changes at once. |
+| `GET /v1/wait?s=<seconds>` | Answers `{"changed": true}` as soon as something changes on the phone (a recording or calibration starts or stops, a laptop is removed), or `{"changed": false}` after at most `s` seconds (up to 5). The hub waits here between rounds, so it hears of changes at once. |
 | `GET /v1/recordings` | `{"recordings": [{"id", "name", "created" (Unix s), "size" (bytes), "received" (by this laptop)}]}`. Only complete recordings, not one being recorded. |
 | `GET /v1/recordings/<id>/files` | `{"files": [{"path": "bag/x.mcap", "size": n}]}`, every file of the dataset folder. |
 | `GET /v1/recordings/<id>/files/<path>` | The file. Supports `Range: bytes=<from>-` (206 with `Content-Range`; 416 when `from` is the size or more). |

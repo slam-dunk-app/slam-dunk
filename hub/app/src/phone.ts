@@ -4,6 +4,7 @@
 
 import qrcode from "qrcode-generator";
 import { api, type PhonesInfo } from "./api";
+import { phoneCalibrates } from "./board";
 import { ago, button, el, icon, mb, toast, type IconName } from "./ui";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -32,9 +33,11 @@ export function startPhones(onChange: () => void): void {
       const before = key(info);
       info = await api.phones();
       render();
+      phoneCalibrates(info.status.calibrating);
       if (key(info) !== before) changed();
     } catch {
       // The library says that the hub can't be reached.
+      phoneCalibrates(undefined);
     }
     // Often: the hub is on this laptop, and pairing should show at once.
     setTimeout(poll, 500);

@@ -76,6 +76,8 @@ export interface PhonesInfo {
       | "interrupted"
       | "error";
     gateway?: string;
+    /** Only while connected: the user is calibrating the phone, and needs the board. */
+    calibrating?: boolean;
     phone?: { id: string; name: string };
     vpn?: boolean;
     hotspot?: boolean;
