@@ -44,6 +44,8 @@ class FakePhone:
         self._nonces: dict[str, float] = {}
         # Answer "busy" (503) to everything about recordings, as while recording.
         self.recording = False
+        # The user is calibrating the camera.
+        self.calibrating = False
         # Cut each file download off after this many bytes (to test resuming).
         self.cut_after: int | None = None
         self.server = ThreadingHTTPServer((host, port), self._handler())
@@ -157,7 +159,8 @@ class FakePhone:
                         return self._json({"error": "This phone removed the laptop."}, 410, key)
                     return self._json({"changed": changed}, key=key)
                 if path == "/v1/connect" and method == "POST":
-                    return self._json({"phone": {"id": phone.id, "name": phone.name}}, key=key)
+                    return self._json({"phone": {"id": phone.id, "name": phone.name},
+                                       "calibrating": phone.calibrating}, key=key)
                 if path == "/v1/pairing" and method == "DELETE":
                     phone.hubs.pop(hub, None)
                     return self._json({}, key=key)

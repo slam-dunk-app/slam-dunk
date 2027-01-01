@@ -63,12 +63,20 @@ class PhoneServer(
             changed()
         }
 
+    /** The user is calibrating the camera: laptops show the board for it meanwhile. */
+    @Volatile var calibrating = false
+        set(on) {
+            if (field == on) return
+            field = on
+            changed()
+        }
+
     /** Counts changes a waiting laptop should hear about at once (see /v1/wait). */
     private val changes = ReentrantLock()
     private val changeSignal = changes.newCondition()
     private var version = 0L
 
-    /** Something changed (a recording started or stopped, a laptop was removed): wake waiters. */
+    /** Something changed (a recording or calibration started or stopped, a laptop was removed): wake waiters. */
     fun changed() = changes.withLock {
         version++
         changeSignal.signalAll()
@@ -263,7 +271,12 @@ class PhoneServer(
         if (r.method == "POST" && r.path == "/v1/connect") {
             val name = runCatching { JSONObject(String(r.body)).optString("hub_name") }.getOrNull()
             pairings.seen(laptop.id, name, System.currentTimeMillis())
-            return answer(200, JSONObject().put("phone", JSONObject().put("id", pairings.phoneId).put("name", phoneName)))
+            return answer(
+                200,
+                JSONObject()
+                    .put("phone", JSONObject().put("id", pairings.phoneId).put("name", phoneName))
+                    .put("calibrating", calibrating),
+            )
         }
         if (r.method == "DELETE" && r.path == "/v1/pairing") {
             answer(200, JSONObject())

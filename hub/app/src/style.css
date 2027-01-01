@@ -1007,6 +1007,20 @@ li.done .step-icon {
   letter-spacing: -0.02em;
 }
 
+.board .board-full {
+  margin-bottom: 26px;
+  background: #000;
+  color: #fff;
+}
+
+.board .board-full:hover {
+  background: #2c2c2e;
+}
+
+.board-full:focus-visible {
+  outline-color: #000;
+}
+
 .board-steps {
   display: grid;
   gap: 20px;
@@ -1038,12 +1052,14 @@ li.done .step-icon {
 
 /* The text follows the board: the title first, then a step at a time. */
 .board-side h1,
+.board-full,
 .board-steps li,
 .board-close {
   opacity: 0;
 }
 
 .board.shown .board-side h1,
+.board.shown .board-full,
 .board.shown .board-steps li,
 .board.shown .board-close {
   opacity: 1;
@@ -1099,6 +1115,7 @@ li.done .step-icon {
 @media (prefers-reduced-motion: reduce) {
   .board,
   .board.shown .board-side h1,
+  .board.shown .board-full,
   .board.shown .board-steps li,
   .board.shown .board-close {
     animation: none;

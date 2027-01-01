@@ -45,6 +45,7 @@ import io.github.slam_dunk_app.core.Measurements
 import io.github.slam_dunk_app.core.OwnValues
 import io.github.slam_dunk_app.core.chosenCalibration
 import io.github.slam_dunk_app.core.NetworkAccess
+import io.github.slam_dunk_app.core.PageId
 import io.github.slam_dunk_app.core.Permissions
 import io.github.slam_dunk_app.core.Settings as AppSettings
 import io.github.slam_dunk_app.core.Timing
@@ -347,6 +348,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private fun effects(before: AppState, after: AppState) {
         // Nothing is sent while recording (behaviour.md, "Laptops").
         if ((before.recording == null) != (after.recording == null)) transfer.recording = after.recording != null
+        // From the page that starts a calibration until it is saved or given up: laptops show the board.
+        transfer.calibrating = after.page?.id == PageId.CALIBRATION || after.calibrating != null || after.calibrationResult != null
         for (gone in before.laptops.map { it.id } - after.laptops.map { it.id }.toSet()) transfer.remove(gone)
         // The state started pairing (with network access): the key the user tapped on goes to the
         // transfer. Never one seen later: another code with the same id could have replaced it.

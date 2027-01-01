@@ -43,7 +43,9 @@ the top right shows the phone's connection; click it for the details.
 
 **Calibrating the camera.** *Calibration board* at the top right fills the
 screen with the board the recording app calibrates the camera with, and keeps
-the screen on. The calibration itself runs on the phone:
+the screen on. With the phone connected and the list of recordings open, the
+board opens by itself when you open the calibration page in the app, and closes
+when you're done. The calibration itself runs on the phone:
 [docs/calibration.md](../docs/calibration.md).
 
 ## Settings

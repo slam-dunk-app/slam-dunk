@@ -18,7 +18,11 @@ use typical values for phones.
 ## In the app
 
 1. **Show the board on a laptop or PC.** In the [hub](../hub/README.md),
-   click **Calibration board**: it fills the screen. A screen is flat by
+   click **Calibration board**: it fills the screen. With the phone connected
+   to the hub, the board opens by itself when you open the calibration page in
+   the app, and closes when you're done (or a minute after losing the phone).
+   Click **Full screen** there before measuring a square: browsers allow that
+   only after a click. A screen is flat by
    itself; a board that bends gives wrong values. Without the hub, **Settings
    → Calibrate → Print board** in the app opens the system's print dialog,
    which also saves the board as a PDF. Open that full screen, or print it

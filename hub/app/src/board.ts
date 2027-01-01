@@ -23,9 +23,13 @@ const MARKERS = [
   0xb532, 0x0f9a, 0x332d, 0x9946, 0x549e, 0x79cd, 0x9e2e, 0xc4f2, 0xfeda, 0xcf56, 0xf991, 0x11a7, 0x0eb7, 0x2a0f, 0x24b1, 0x263e, 0x4665,
 ];
 
+const MEASURE = "To include the IMU, measure the side of a large black square with a ruler and enter it.";
+/** In a window the squares are smaller, and the app keeps the size entered for the next time. */
+const MEASURE_LATER = "To include the IMU, go full screen first. Then measure the side of a large black square with a ruler and enter it.";
+
 const STEPS: [IconName, string][] = [
   ["phone", "In SLAM Dunk, open Settings and tap Calibrate."],
-  ["ruler", "To include the IMU, measure the side of a large black square with a ruler and enter it."],
+  ["ruler", MEASURE],
   ["camera", "Point the phone at the board from about 30 cm, and follow its hints."],
 ];
 
@@ -141,10 +145,36 @@ async function keepAwake(): Promise<void> {
 const FADE_MS = 200;
 /** Whether it is open: while it fades out it still shows, but no longer counts. */
 let open = false;
+/** Whether the phone opened it: then the phone closes it too. */
+let byPhone = false;
+/** What had the focus before, to give it back. */
+let focused: Element | null = null;
+
+/** Whether the board has the whole screen: on its own, or with the browser (F11). */
+const isFull = () => !!document.fullscreenElement || matchMedia("(display-mode: fullscreen)").matches;
+
+/** Offers full screen where the board doesn't have it. */
+function renderFull(): void {
+  const full = isFull();
+  $("board-full").hidden = full;
+  const measure = document.getElementById("board-measure");
+  if (measure) measure.textContent = full ? MEASURE : MEASURE_LATER;
+}
+
+/** The steps left to do: with the phone calibrating already, not the one that gets there. */
+function renderSteps(): void {
+  $("board-steps").replaceChildren(
+    ...STEPS.slice(byPhone ? 1 : 0).map(([name, text]) =>
+      el("li", {}, el("span", { class: "step-icon" }, icon(name)), el("span", name === "ruler" ? { id: "board-measure" } : {}, text)),
+    ),
+  );
+}
 
 async function openBoard(): Promise<void> {
   if (open) return;
   open = true;
+  focused = document.activeElement;
+  renderSteps();
   const board = $("board");
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   board.classList.remove("shown", "leaving");
@@ -153,13 +183,16 @@ async function openBoard(): Promise<void> {
   draw(0);
   $("board-close").focus();
   keepAwake();
-  // Where the browser refuses, the board fills the window.
+  // Where the browser refuses, the board fills the window and offers full screen: browsers allow
+  // it only after a click, so not when the phone opens the board.
   await Promise.all([board.requestFullscreen?.().catch(() => undefined), settled()]);
   if (!open) {
     // Closed before the page went full screen: leave that too.
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
     return;
   }
+  renderFull();
+  if (!isFull()) $("board-full").focus();
   board.classList.add("shown");
   if (still) draw();
   else appear();
@@ -195,23 +228,54 @@ function closeBoard(): void {
     if (open) return;
     board.hidden = true;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
-    $("board-open").focus({ preventScroll: true });
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
   }, FADE_MS);
 }
 
+let calibrating = false;
+/** When the phone was last heard from, and how long it may be gone before its calibration counts as over, in ms. */
+let heardAt = 0;
+const GONE_MS = 60_000;
+
+/**
+ * The connected phone is being calibrated, or not any more: the board opens and closes with it.
+ * Closed here meanwhile, it stays closed until the next calibration; opened here, it stays open.
+ * `undefined` if no phone is connected: a connection lost for a moment changes nothing, but a
+ * phone that stays away (its app was closed, say) mustn't keep the board and the screen on.
+ */
+export function phoneCalibrates(now: boolean | undefined): void {
+  if (now !== undefined) heardAt = Date.now();
+  else if (calibrating && Date.now() - heardAt > GONE_MS) now = false;
+  if (now === undefined || now === calibrating) return;
+  calibrating = now;
+  if (now && !open) {
+    byPhone = true;
+    openBoard();
+  } else if (!now && open && byPhone) {
+    closeBoard();
+  }
+}
+
 export function startBoard(): void {
-  $("board-steps").replaceChildren(
-    ...STEPS.map(([name, text]) => el("li", {}, el("span", { class: "step-icon" }, icon(name)), el("span", {}, text))),
-  );
-  $("board-open").onclick = openBoard;
+  $("board-open").onclick = () => {
+    byPhone = false;
+    openBoard();
+  };
   $("board-close").onclick = closeBoard;
+  $("board-full").onclick = async () => {
+    await $("board").requestFullscreen?.().catch(() => undefined);
+    if (open && isFull()) $("board-close").focus();
+  };
   // While it appears, each step draws it at the size it has then.
   new ResizeObserver(() => {
-    if (open && !frame && $("board").classList.contains("shown")) draw();
+    if (!open || !$("board").classList.contains("shown")) return;
+    renderFull();
+    if (!frame) draw();
   }).observe($("board-space"));
   // Escape leaves full screen without a key event, and with it the board.
   document.addEventListener("fullscreenchange", () => {
-    if (!document.fullscreenElement) closeBoard();
+    if (document.fullscreenElement) renderFull();
+    else closeBoard();
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeBoard();
