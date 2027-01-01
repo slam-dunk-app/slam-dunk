@@ -99,14 +99,9 @@ if [ "${#BACKENDS[@]}" -eq 0 ]; then
   exit 1
 fi
 
+BACKENDS_PY="${REPO_ROOT}/ros2_ws/src/slam_dunk_bringup/slam_dunk_bringup/backends.py"
 for backend in "${BACKENDS[@]}"; do
-  case "${backend}" in
-    openvins|orbslam3|orbslam3-mono) ;;
-    *)
-      echo "Error: unknown backend '${backend}' (expected: openvins, orbslam3, orbslam3-mono)."
-      exit 1
-      ;;
-  esac
+  python3 "${BACKENDS_PY}" --check "${backend}"
 done
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -143,17 +138,11 @@ ensure_backend_image "${IMAGE_MODE}"
 SUCCEEDED=0
 DOMAIN_ID="${ROS_DOMAIN_ID:-10}"
 for backend in "${BACKENDS[@]}"; do
-  case "${backend}" in
-    openvins)      pkg="slam_dunk_openvins"; launch="demo.launch.py" ;;
-    orbslam3)      pkg="slam_dunk_orbslam3"; launch="demo.launch.py" ;;
-    orbslam3-mono) pkg="slam_dunk_orbslam3"; launch="demo_mono.launch.py" ;;
-  esac
-
   RUN_DIR="${OUTPUT_HOST_PATH}/${backend}"
   mkdir -p "${RUN_DIR}"
   LOG_FILE="${RUN_DIR}/log.txt"
   echo ""
-  echo ">>> Running ${backend} (${pkg} ${launch}) -> ${RUN_DIR}"
+  echo ">>> Running ${backend} -> ${RUN_DIR}"
 
   set +e
   docker run --rm \
@@ -164,7 +153,8 @@ for backend in "${BACKENDS[@]}"; do
     -v "${DATASET_HOST_PATH}:/dataset:ro" \
     -v "${OUTPUT_HOST_PATH}:/output" \
     "${SLAM_DUNK_IMAGE}" \
-    ros2 launch "${pkg}" "${launch}" \
+    ros2 launch slam_dunk_bringup run.launch.py \
+      backend:="${backend}" \
       dataset_dir:=/dataset \
       rate:="${PLAYBACK_RATE}" \
       loop:=false \

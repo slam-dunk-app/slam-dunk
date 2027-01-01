@@ -20,8 +20,9 @@ services:
     command:
       - ros2
       - launch
-      - ${SLAM_DUNK_BACKEND_PKG:-slam_dunk_openvins}
-      - ${SLAM_DUNK_BACKEND_LAUNCH:-demo.launch.py}
+      - slam_dunk_bringup
+      - run.launch.py
+      - backend:=${SLAM_DUNK_BACKEND:-openvins}
       - dataset_dir:=${DATASET_PATH:-/datasets/sample}
       - rate:=${PLAYBACK_RATE:-1.0}
       - loop:=${LOOP_DATASET:-false}

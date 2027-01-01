@@ -39,7 +39,7 @@ ensure_backend_image "${IMAGE_MODE}"
 docker run --rm \
   -v "${REPO_ROOT}:/repo:ro" -w /repo \
   -e PYTHONDONTWRITEBYTECODE=1 \
-  -e PYTHONPATH=ros2_ws/src/slam_dunk_player:ros2_ws/src/slam_dunk_openvins:ros2_ws/src/slam_dunk_orbslam3:hub:scripts \
+  -e PYTHONPATH=ros2_ws/src/slam_dunk_player:ros2_ws/src/slam_dunk_bringup:ros2_ws/src/slam_dunk_openvins:ros2_ws/src/slam_dunk_orbslam3:hub:scripts \
   --entrypoint python3 \
   "${SLAM_DUNK_IMAGE}" \
-  -m pytest -p no:cacheprovider ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"} ros2_ws/src/slam_dunk_player/test ros2_ws/src/slam_dunk_openvins/test ros2_ws/src/slam_dunk_orbslam3/test hub/test scripts/tests
+  -m pytest -p no:cacheprovider ${PYTEST_ARGS[@]+"${PYTEST_ARGS[@]}"} ros2_ws/src/slam_dunk_player/test ros2_ws/src/slam_dunk_bringup/test ros2_ws/src/slam_dunk_openvins/test ros2_ws/src/slam_dunk_orbslam3/test hub/test scripts/tests
