@@ -19,6 +19,7 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import javax.crypto.Mac
@@ -51,6 +52,12 @@ class PhoneServer(
         /** A laptop has the recording, checked. */
         fun onReceived(laptop: String, recording: String)
 
+        /**
+         * A laptop shows the calibration board: the side of its squares, [measured] or only
+         * guessed from a typical screen.
+         */
+        fun onBoard(squareMm: Double, measured: Boolean)
+
         /** A laptop unpaired itself. */
         fun onUnpaired(laptop: String)
     }
@@ -68,8 +75,12 @@ class PhoneServer(
         set(on) {
             if (field == on) return
             field = on
+            boardFrom.set(null)
             changed()
         }
+
+    /** The laptop whose board counts in this calibration: the first to show one. */
+    private val boardFrom = AtomicReference<String?>(null)
 
     /** Counts changes a waiting laptop should hear about at once (see /v1/wait). */
     private val changes = ReentrantLock()
@@ -269,13 +280,23 @@ class PhoneServer(
         }
 
         if (r.method == "POST" && r.path == "/v1/connect") {
-            val name = runCatching { JSONObject(String(r.body)).optString("hub_name") }.getOrNull()
-            pairings.seen(laptop.id, name, System.currentTimeMillis())
+            val body = runCatching { JSONObject(String(r.body)) }.getOrNull()
+            pairings.seen(laptop.id, body?.optString("hub_name"), System.currentTimeMillis())
+            // Only while calibrating: before, the size goes nowhere.
+            var takesBoard = false
+            val board = body?.optJSONObject("board")
+            val mm = board?.optDouble("square_mm") ?: Double.NaN
+            if (calibrating && board != null && mm.isFinite() && mm > 0) {
+                boardFrom.compareAndSet(null, laptop.id)
+                takesBoard = boardFrom.get() == laptop.id
+                if (takesBoard) listener.onBoard(mm, board.optBoolean("measured"))
+            }
             return answer(
                 200,
                 JSONObject()
                     .put("phone", JSONObject().put("id", pairings.phoneId).put("name", phoneName))
-                    .put("calibrating", calibrating),
+                    .put("calibrating", calibrating)
+                    .put("takes_board", takesBoard),
             )
         }
         if (r.method == "DELETE" && r.path == "/v1/pairing") {

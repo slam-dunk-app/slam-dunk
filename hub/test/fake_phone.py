@@ -46,6 +46,9 @@ class FakePhone:
         self.recording = False
         # The user is calibrating the camera.
         self.calibrating = False
+        # The board's size as the laptop last sent it; None for an app that can't take it.
+        self.takes_board = True
+        self.board: dict[str, Any] | None = None
         # Cut each file download off after this many bytes (to test resuming).
         self.cut_after: int | None = None
         self.server = ThreadingHTTPServer((host, port), self._handler())
@@ -122,7 +125,7 @@ class FakePhone:
                     return None
                 key = decode_key((entry or removed)["key"])
                 length = int(h.get("Content-Length") or 0)
-                body = self.rfile.read(length) if length else b""
+                body = self.body = self.rfile.read(length) if length else b""
                 if not hmac.compare_digest(mac, sign(key, method, self.path, hub, ts, nonce, body)):
                     self._json({"error": "Wrong key."}, 401)
                     return None
@@ -159,8 +162,11 @@ class FakePhone:
                         return self._json({"error": "This phone removed the laptop."}, 410, key)
                     return self._json({"changed": changed}, key=key)
                 if path == "/v1/connect" and method == "POST":
-                    return self._json({"phone": {"id": phone.id, "name": phone.name},
-                                       "calibrating": phone.calibrating}, key=key)
+                    answer = {"phone": {"id": phone.id, "name": phone.name}, "calibrating": phone.calibrating}
+                    if phone.takes_board:
+                        phone.board = json.loads(self.body or b"{}").get("board")
+                        answer["takes_board"] = phone.calibrating and phone.board is not None
+                    return self._json(answer, key=key)
                 if path == "/v1/pairing" and method == "DELETE":
                     phone.hubs.pop(hub, None)
                     return self._json({}, key=key)

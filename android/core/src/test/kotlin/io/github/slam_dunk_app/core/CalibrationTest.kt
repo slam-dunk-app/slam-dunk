@@ -433,4 +433,23 @@ class CalibrationTest {
         assertEquals("This phone reports none", ownValuesDetail(OwnValues()))
         assertEquals(emptyList(), ownValues(OwnValues()))
     }
+
+    @Test
+    fun `a laptop's guess of the square size never replaces what the user entered`() {
+        val s = Settings()
+        assertTrue(takesBoardSquare(s.boardSquareFrom, BoardSquareFrom.GUESS))
+        // Also when it is the print's size.
+        val entered = run(state(), 0 to Event.SetBoardSquare(BOARD_SQUARE_MM)).settings
+        assertFalse(takesBoardSquare(entered.boardSquareFrom, BoardSquareFrom.GUESS))
+        assertTrue(takesBoardSquare(entered.boardSquareFrom, BoardSquareFrom.SCREEN))
+        // Shown in another size, a board once measured is no longer that large.
+        assertTrue(takesBoardSquare(BoardSquareFrom.SCREEN, BoardSquareFrom.GUESS))
+    }
+
+    @Test
+    fun `an exact square size always shows a decimal`() {
+        assertEquals("28.0", boardSquareText(Settings(boardSquareMm = 28.0, boardSquareFrom = BoardSquareFrom.SCREEN)))
+        assertEquals("28", boardSquareText(Settings(boardSquareMm = 28.0)))
+        assertEquals("34.8", boardSquareText(Settings(boardSquareMm = 34.8, boardSquareFrom = BoardSquareFrom.USER)))
+    }
 }

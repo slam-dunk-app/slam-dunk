@@ -30,6 +30,8 @@ import io.github.slam_dunk_app.slamdunk.transfer.Pairings
 import io.github.slam_dunk_app.slamdunk.transfer.Transfer
 import io.github.slam_dunk_app.core.AppState
 import io.github.slam_dunk_app.core.BOARD_SQUARE_MM
+import io.github.slam_dunk_app.core.BoardSquareFrom
+import io.github.slam_dunk_app.core.takesBoardSquare
 import io.github.slam_dunk_app.core.Calibration
 import io.github.slam_dunk_app.core.CalibrationResult
 import io.github.slam_dunk_app.core.CalibrationValues
@@ -310,6 +312,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             losslessImages = prefs.getBoolean(KEY_LOSSLESS_IMAGES, false),
             calibration = prefs.getString(KEY_CALIBRATION, null),
             boardSquareMm = prefs.getString(KEY_BOARD_SQUARE, null)?.toDoubleOrNull() ?: BOARD_SQUARE_MM,
+            boardSquareFrom = loadBoardSquareFrom(),
         )
         mutableStateOf(
             AppState(
@@ -350,6 +353,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         if ((before.recording == null) != (after.recording == null)) transfer.recording = after.recording != null
         // From the page that starts a calibration until it is saved or given up: laptops show the board.
         transfer.calibrating = after.page?.id == PageId.CALIBRATION || after.calibrating != null || after.calibrationResult != null
+        if (!transfer.calibrating) hubBoard = null
         for (gone in before.laptops.map { it.id } - after.laptops.map { it.id }.toSet()) transfer.remove(gone)
         // The state started pairing (with network access): the key the user tapped on goes to the
         // transfer. Never one seen later: another code with the same id could have replaced it.
@@ -391,6 +395,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
                 }
                 putString(KEY_CALIBRATION, after.settings.calibration)
                 putString(KEY_BOARD_SQUARE, after.settings.boardSquareMm.toString())
+                putString(KEY_BOARD_FROM, after.settings.boardSquareFrom.name)
                 // The choice alone; the switch of earlier versions is folded into it (loadExposure).
                 remove(KEY_EXPOSURE_AUTO).putString(KEY_EXPOSURE_CHOICE, after.settings.exposure.key)
                 putString(KEY_GRID, (after.settings.grid as? GridSetting.Set)?.mainsHz?.toString() ?: "auto")
@@ -1086,7 +1091,29 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         override fun onSending(sending: Sending?) = dispatch(Event.SendingChanged(sending))
 
         override fun onReceived(laptop: String, recording: String) = dispatch(Event.RecordingFetched(recording, laptop))
+
+        override fun onBoard(squareMm: Double, measured: Boolean) {
+            // Once per size: the laptop repeats it, and what the user enters after stays.
+            val board = squareMm to measured
+            if (!transfer.calibrating || board == hubBoard) return
+            // While the phone is moved and after, the size it was moved with counts.
+            if (state.value.calibrating?.let { it.moving || it.computing } == true) return
+            hubBoard = board
+            val from = if (measured) BoardSquareFrom.SCREEN else BoardSquareFrom.GUESS
+            if (takesBoardSquare(state.value.settings.boardSquareFrom, from)) dispatch(Event.SetBoardSquare(squareMm, from))
+        }
     }
+
+    /** Before the app kept where the square size comes from, only the user could change it. */
+    private fun loadBoardSquareFrom(): BoardSquareFrom {
+        val kept = prefs.getString(KEY_BOARD_FROM, null)
+        val mm = prefs.getString(KEY_BOARD_SQUARE, null)?.toDoubleOrNull() ?: BOARD_SQUARE_MM
+        return BoardSquareFrom.entries.find { it.name == kept }
+            ?: if (mm == BOARD_SQUARE_MM) BoardSquareFrom.GUESS else BoardSquareFrom.USER
+    }
+
+    /** The board's square as a laptop last sent it during this calibration, and whether it was measured. */
+    private var hubBoard: Pair<Double, Boolean>? = null
 
     /** The code the user tapped Pair, Allow or Open settings on; paired once the state says so. */
     private var chosen: Pairings.Code? = null
@@ -1339,6 +1366,7 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         private const val FRAME_RATE_SHORTFALL = 0.95
         private const val KEY_CALIBRATION = "calibration"
         private const val KEY_BOARD_SQUARE = "boardSquareMm"
+        private const val KEY_BOARD_FROM = "boardSquareFrom"
 
         /** The longest exposure while the phone is moved about for a calibration: a third of the usual, for a third of the blur. */
         private const val MOVING_EXPOSURE_NS = 3_000_000L
