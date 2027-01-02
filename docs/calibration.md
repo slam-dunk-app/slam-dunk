@@ -132,7 +132,11 @@ Deleting a calibration asks first. Recordings made with it keep their values.
   It refines each corner in a window large enough to take in the neighbouring
   markers, which pulls corners up to half a pixel off; the app refines them
   again in a window that stays between the markers (to about 0.05 px on a
-  clean image). A board too small in the picture for that is ignored.
+  clean image). A board too small in the picture for that is ignored. A main
+  camera, focused far away, shows a board nearby blurred. So that its markers
+  can still be read, only the middle of each of their cells is looked at, and a
+  corner that the second refining moves by more than a pixel is dropped: it was
+  drawn to the edge of a blurred marker.
 - **Taking views.** A frame becomes a view if it shows at least 8 corners,
   the corners moved less than 2 % of the image's width per second since the
   frame before (phone cameras read a frame out row by row, so a moving board
