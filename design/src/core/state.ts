@@ -37,8 +37,11 @@ import {
 } from "./exposure.ts";
 import { gridInUse, type GridSetting, type MainsHz } from "./grid.ts";
 
-/** "calibration" opens from the settings page, not from a drop of its own. */
-export type PageId = "status" | "recordings" | "settings" | "calibration";
+/**
+ * "calibration" opens from the settings page and "newCalibration" from that one, not from drops of
+ * their own: see `parentPage`.
+ */
+export type PageId = "status" | "recordings" | "settings" | "calibration" | "newCalibration";
 export type DropId = "status" | "recordings" | "settings" | "shutter";
 export type CameraAccess = "granted" | "denied" | "busy";
 export type Access = "granted" | "denied";
@@ -66,9 +69,10 @@ export interface Permissions {
 }
 
 /**
- * What the user turned on and chose. The camera is always recorded. `calibration` is the saved
- * calibration recordings carry, or null for the phone's own values. `boardSquareMm` is the board's
- * square as measured on the print, for calibrating the camera and the IMU.
+ * What the user turned on and chose. The camera is always recorded. `calibrations` is the saved
+ * calibration chosen for each camera, by the camera's id, so that switching cameras and back keeps
+ * it; a camera without one goes by its factory calibration. `boardSquareMm` is the board's
+ * square, for calibrating the camera and the IMU.
  */
 export interface Settings {
   /** What the user asked for; the camera in use may differ (see cameras.ts). */
@@ -85,8 +89,11 @@ export interface Settings {
   readonly grid: GridSetting;
   /** Images as the camera delivered them, rather than as JPEG (about 6 times smaller). */
   readonly losslessImages: boolean;
-  readonly calibration: string | null;
+  readonly calibrations: Readonly<Record<string, string>>;
   readonly boardSquareMm: number;
+  readonly boardSquareFrom: BoardSquareFrom;
+  /** What a new calibration measures: the camera and the IMU, or the camera alone. Kept for the next one. */
+  readonly calibrationWithImu: boolean;
 }
 
 /** The settings that are switches. */
@@ -177,7 +184,7 @@ export interface Measurements {
   readonly mainsHz: MainsHz;
 }
 
-/** What the phone itself reports about the lens that records; each part null if it reports none. */
+/** The factory calibration, as the phone reports it for a camera; each part null if it reports none. */
 export interface OwnValues {
   /** fx, fy, cx, cy, in pixels. Without them a recording needs a calibration. */
   readonly intrinsics: readonly number[] | null;
@@ -191,8 +198,8 @@ export interface OwnValues {
 export interface ImuValues {
   /** T_imu_camera, 4 × 4 by rows: p_imu = T · p_camera. Its translation is zero unless `distanceMeasured`. */
   readonly transform: readonly (readonly number[])[];
-  /** The offset between the camera's clock and the IMU's, in ms. */
-  readonly timeOffsetMs: number;
+  /** The offset between the camera's clock and the IMU's, in ms; null in an imported factory calibration. */
+  readonly timeOffsetMs: number | null;
   /** False if the motion told the rotation but not the distance. */
   readonly distanceMeasured: boolean;
   /** The size of the board's squares as measured on the print, in metres. */
@@ -211,7 +218,7 @@ export interface CalibrationValues {
   /** fx, fy, cx, cy, in pixels. */
   readonly intrinsics: readonly number[];
   readonly distortion: readonly number[];
-  /** The number of views taken for it. */
+  /** The number of views taken for it; 0 for an imported factory calibration. */
   readonly views: number;
   /** Of those, the views kept out of the fit, on which its error is measured; 0 if none were. */
   readonly testViews: number;
@@ -221,14 +228,21 @@ export interface CalibrationValues {
   readonly imu: ImuValues | null;
 }
 
-/** A saved calibration of the camera that records. */
+/** A saved calibration. It holds for one camera only. */
 export interface Calibration {
   readonly id: string;
+  /** The id of its camera. */
+  readonly camera: string;
   readonly name: string;
   /** Wall-clock time it was made, ms since the epoch. */
   readonly createdAt: number;
-  /** Its reprojection error, in pixels: on the views kept out of the fit, if any were. */
-  readonly errorPx: number;
+  /**
+   * Its reprojection error, in pixels: on the views kept out of the fit, if any were;
+   * null for an imported factory calibration, which was measured on no views.
+   */
+  readonly errorPx: number | null;
+  /** The error of the factory calibration on the same views, if the phone reports one. */
+  readonly ownErrorPx: number | null;
   readonly values: CalibrationValues;
 }
 
@@ -260,7 +274,7 @@ export type ImuProblem = "fewFrames" | "littleTurning" | "noMatch";
 /** A calibration worked out and waiting to be named and saved. */
 export interface CalibrationResult {
   readonly errorPx: number;
-  /** The error of the phone's own values on the same views, if it reports any. */
+  /** The error of the factory calibration on the same views, if the phone reports one. */
   readonly ownErrorPx: number | null;
   readonly values: CalibrationValues;
   /** The phone was moved about to find how the camera sits to the IMU. */
@@ -333,11 +347,19 @@ export interface Page {
   readonly phase: "open" | "closing";
   readonly since: number;
   /**
-   * On the recordings page, the recording whose actions are shown; on the settings page, the
-   * calibration whose deletion is asked about.
+   * On the recordings page, the recording whose actions are shown; on the calibration pages, what
+   * shows its details: a saved calibration, a camera's factory calibration (`factoryId`) or RESULT.
    */
   readonly selected: string | null;
+  /** On the calibration page, the camera shown in full besides the one in use. */
+  readonly camera: string | null;
+  /** The selected calibration's deletion is asked about. */
+  readonly confirming: boolean;
 }
+
+/** `Page.selected` for a camera's factory calibration, and for a result that isn't saved yet. */
+export const factoryId = (cameraId: string): string => `own:${cameraId}`;
+export const RESULT = "result";
 
 export interface ActiveRecording {
   readonly startedAt: number;
@@ -367,8 +389,13 @@ export interface AppState {
   readonly measurements: Measurements;
   readonly recordings: readonly Recording[];
   readonly recording: ActiveRecording | null;
-  /** Saved calibrations that fit the camera, newest first. */
+  /** Saved calibrations of all the phone's cameras, newest first; see `savedCalibrations`. */
   readonly calibrations: readonly Calibration[];
+  /**
+   * The camera being calibrated, from the new calibration page until its result is saved or
+   * dropped. Meanwhile it stands in for the one the settings give (see `camera`).
+   */
+  readonly calibrationCamera: string | null;
   readonly calibrating: Calibrating | null;
   readonly calibrationResult: CalibrationResult | null;
   readonly page: Page | null;
@@ -398,7 +425,7 @@ export interface PendingPair {
 
 export type AppEvent =
   /** Tap on a drop on the main screen, or on the close button it became. */
-  | { readonly type: "tapDrop"; readonly drop: PageId }
+  | { readonly type: "tapDrop"; readonly drop: Exclude<DropId, "shutter"> }
   | { readonly type: "tapShutter" }
   /** A fix that leads to another page: the open page gives way to it. */
   | { readonly type: "openPage"; readonly page: PageId }
@@ -425,17 +452,32 @@ export type AppEvent =
   | { readonly type: "deleteRecording"; readonly id: string }
   /** Bring back the recording deleted last, while its undo card is up. */
   | { readonly type: "undoDelete" }
-  /** Use this saved calibration for recordings, or with null the phone's own values. */
-  | { readonly type: "chooseCalibration"; readonly id: string | null }
-  /** The trash on a calibration: asks before deleting; again, takes the question back. */
+  /** Use this saved calibration for recordings with its camera. */
+  | { readonly type: "chooseCalibration"; readonly id: string }
+  /** Use the factory calibration for recordings with this camera. */
+  | { readonly type: "chooseFactoryCalibration"; readonly camera: string }
+  /** Tap on a camera that isn't in use: shows its calibrations, or hides them again. */
+  | { readonly type: "toggleCalibrationCamera"; readonly camera: string }
+  /** The chevron of a calibration (or `factoryId`, RESULT): shows its details, or hides them again. */
+  | { readonly type: "toggleDetails"; readonly id: string }
+  /** Delete in a calibration's details: asks before deleting; again (Keep), takes the question back. */
   | { readonly type: "askDeleteCalibration"; readonly id: string }
   | { readonly type: "deleteCalibration"; readonly id: string }
-  /** "Calibrate" on the settings page: opens the calibration page. */
-  | { readonly type: "newCalibration" }
-  /** "Camera" or "Camera and IMU" on the calibration page: the page closes and views are collected. */
+  /** "Calibrate" below a camera on the calibration page: opens the page that starts one. */
+  | { readonly type: "newCalibration"; readonly camera: string }
+  /** Tap on a segment of the control on the new calibration page: what to calibrate. */
+  | { readonly type: "pickCalibrationKind"; readonly withImu: boolean }
+  /** "Start" on the new calibration page: the page closes and views are collected. */
   | { readonly type: "startCalibration"; readonly withImu: boolean }
-  /** The square size field on the calibration page holds a size, in mm. */
-  | { readonly type: "setBoardSquare"; readonly mm: number }
+  /** "Try again" on a poor result: it is dropped, and the page is as before the start. */
+  | { readonly type: "tryAgain" }
+  /** The square size field on the new calibration page holds a size, in mm. */
+  | {
+      readonly type: "setBoardSquare";
+      readonly mm: number;
+      /** Default "user". */
+      readonly from?: BoardSquareFrom;
+    }
   /** "Move again" on a result: only the moving about is done again, with the views as they are. */
   | { readonly type: "moveAgain" }
   /** The camera's latest frame: how many views are taken, and what it shows of the board. */
@@ -444,7 +486,7 @@ export type AppEvent =
   | { readonly type: "calibrationComputed"; readonly result: CalibrationResult | null }
   /** A calibration was saved or imported: it is listed and chosen. */
   | { readonly type: "calibrationSaved"; readonly calibration: Calibration }
-  /** The file picked to import isn't a calibration of this camera. */
+  /** The file picked to import isn't a calibration of a camera of this phone. */
   | { readonly type: "importFailed" }
   | { readonly type: "dismissCard" }
   /** Something outside the app changed: permissions in system settings, the camera got busy. */
@@ -526,12 +568,15 @@ export const cameraUsable = (s: AppState): boolean => {
 
 /**
  * The camera that records now (see cameras.ts): during a recording the one it started with, else
- * the one the setting and the cameras give. Null on a device without one.
+ * the one being calibrated, else the one the setting and the cameras give. Null on a device
+ * without one.
  */
 export function camera(s: AppState): Camera | null {
+  const all = s.measurements.cameras;
   const id = s.recording?.cameraId;
-  const kept = id === undefined ? undefined : s.measurements.cameras.find((c) => c.id === id);
-  return kept ?? cameraInUse(s.settings.camera, s.measurements.cameras);
+  const kept = id === undefined ? undefined : all.find((c) => c.id === id);
+  const calibrated = all.find((c) => c.id === s.calibrationCamera && usable(c));
+  return kept ?? calibrated ?? cameraInUse(s.settings.camera, all);
 }
 
 /** The capabilities of the camera in use: what all cameras have, with its own differences. */
@@ -575,9 +620,26 @@ export const shutterEnabled = (s: AppState): boolean => s.calibrating !== null |
 /** Whether the platform's back does something here; if not, it leaves the app as usual. */
 export const handlesBack = (s: AppState): boolean => pageOpen(s) || s.calibrating !== null;
 
-/** The saved calibration recordings carry, or null for the phone's own values. */
-export const chosenCalibration = (s: AppState): Calibration | null =>
-  s.calibrations.find((c) => c.id === s.settings.calibration) ?? null;
+/** The saved calibrations of a camera, by default the one in use, newest first. */
+export const savedCalibrations = (s: AppState, of = camera(s)): readonly Calibration[] =>
+  s.calibrations.filter((c) => c.camera === of?.id);
+
+/** The saved calibration recordings carry, or null for the factory calibration. */
+export const chosenCalibration = (s: AppState, of = camera(s)): Calibration | null => {
+  const chosen = s.settings.calibrations[of?.id ?? ""];
+  return savedCalibrations(s, of).find((c) => c.id === chosen) ?? null;
+};
+
+/** The factory calibration of a camera, by default the one in use. */
+export const factoryValues = (s: AppState, of = camera(s)): OwnValues =>
+  of?.own ?? s.measurements.camera.own;
+
+/** With `id` chosen for a camera, or with null its factory calibration. */
+function withChosen(s: AppState, cameraId: string, id: string | null): AppState {
+  const others = Object.entries(s.settings.calibrations).filter(([c]) => c !== cameraId);
+  const calibrations = Object.fromEntries(id === null ? others : [...others, [cameraId, id]]);
+  return { ...s, settings: { ...s.settings, calibrations } };
+}
 
 /** Views a calibration is worked out from: it ends by itself at this many. */
 export const CALIBRATION_VIEWS = 30;
@@ -594,6 +656,16 @@ export const CALIBRATION_STILL_MS = 3_000;
 /** The board's squares as printed on A4 at their size, in mm, until measured. */
 export const BOARD_SQUARE_MM = 35;
 
+/**
+ * Where the square size comes from: a guess (the print's size, or a typical laptop's from one that
+ * doesn't know its screen's size), the user, or a laptop that knows its screen's size.
+ */
+export type BoardSquareFrom = "guess" | "user" | "screen";
+
+/** Whether a square size a laptop sends replaces the one there: a guess never what the user entered. */
+export const takesBoardSquare = (there: BoardSquareFrom, sent: BoardSquareFrom): boolean =>
+  sent === "screen" || there !== "user";
+
 /** The IMU's samples can be set against the camera's frames: it is on, there, allowed, and on the camera's clock. */
 export const imuUsable = (s: AppState): boolean =>
   s.settings.imu &&
@@ -603,11 +675,50 @@ export const imuUsable = (s: AppState): boolean =>
 
 /** The drop a page belongs to: it becomes the page's close button. */
 export const pageDrop = (id: PageId): Exclude<DropId, "shutter"> =>
-  id === "calibration" ? "settings" : id;
+  id === "calibration" || id === "newCalibration" ? "settings" : id;
+
+/** The page a submenu belongs to, where its back button leads; null for a page a drop opens. */
+export const parentPage = (id: PageId): PageId | null =>
+  id === "newCalibration" ? "calibration" : id === "calibration" ? "settings" : null;
+
+const openedPage = (id: PageId, since: number): Page => ({
+  id,
+  phase: "open",
+  since,
+  selected: null,
+  camera: null,
+  confirming: false,
+});
 
 export function update(s: AppState, e: AppEvent, ctx: Context): AppState {
   const next = apply(s, e, ctx);
-  return next === s ? s : announce(s, retime(next), ctx);
+  return next === s ? s : announce(s, retime(settleCalibration(next, ctx)), ctx);
+}
+
+/**
+ * The camera being calibrated steps back once its calibration is over. If it has gone, or can't
+ * record any more, what was done with it goes too, and the page that would start one.
+ */
+function settleCalibration(s: AppState, ctx: Context): AppState {
+  if (s.calibrationCamera === null) return s;
+  const calibrationCamera = null;
+  // Not while the page closes: the record button works again, and records with the camera in use.
+  const onPage = pageOpen(s) && s.page?.id === "newCalibration";
+  if (!onPage && !s.calibrating) return { ...s, calibrationCamera };
+  if (s.measurements.cameras.some((c) => c.id === s.calibrationCamera && usable(c))) return s;
+  return {
+    ...s,
+    calibrationCamera,
+    calibrating: null,
+    calibrationResult: null,
+    page: onPage ? openedPage("calibration", ctx.now) : s.page,
+  };
+}
+
+/** The calibration page, with this camera's calibrations shown, in use or not. */
+function calibrationPage(s: AppState, cameraId: string | null, now: number): Page {
+  const inUse = camera({ ...s, calibrationCamera: null })?.id;
+  return { ...openedPage("calibration", now), camera: cameraId === inUse ? null : cameraId };
 }
 
 /** The rate the camera records at now. */
@@ -642,7 +753,9 @@ function announce(before: AppState, after: AppState, ctx: Context): AppState {
   // A problem that got worse (storage: low, then full) counts as new, and so does another
   // problem of the same sensor (the camera: a manual rate, then a chosen camera that's gone).
   const key = (i: { id: string; level: Level; title: string }) => `${i.id}:${i.level}:${i.title}`;
-  const known = new Set(issues(before).map(key));
+  // Back from calibrating another camera, the problems of the one in use aren't new.
+  const same = { ...before, calibrationCamera: after.calibrationCamera };
+  const known = new Set(issues(same).map(key));
   const fresh = issues(after).find((i) => !known.has(key(i)) && i.card);
   // Errors stay until dismissed; warnings go on their own.
   return fresh?.card
@@ -654,24 +767,26 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
   switch (e.type) {
     case "tapDrop":
       if (s.recording || s.calibrating) return s;
-      if (s.page?.phase === "open") return close(s, ctx);
+      if (s.page?.phase === "open") return goBack(s, ctx);
       return {
         ...s,
         card: null,
-        page: { id: e.drop, phase: "open", since: ctx.now, selected: null },
+        page: openedPage(e.drop, ctx.now),
       };
 
     case "back":
-      return pageOpen(s) ? close(s, ctx) : stopCalibrating(s, ctx);
+      return pageOpen(s) ? goBack(s, ctx) : stopCalibrating(s, ctx);
 
     case "openPage":
-      // From one page straight to another: no stack, so closing it leads to the main screen.
+      // From one page straight to another: no stack, so closing it leads to the main screen, and
+      // from a submenu to the page it belongs to.
       if (s.recording || s.calibrating || s.page?.id === e.page) return s;
       return {
         ...forget(s),
+        calibrationCamera: e.page === "newCalibration" ? (camera(s)?.id ?? null) : null,
         calibrationResult: null,
         card: null,
-        page: { id: e.page, phase: "open", since: ctx.now, selected: null },
+        page: openedPage(e.page, ctx.now),
       };
 
     case "tapShutter":
@@ -826,15 +941,29 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       return { ...s, recordings, deleted: null };
     }
 
-    case "chooseCalibration":
-      return e.id !== null && !s.calibrations.some((c) => c.id === e.id)
-        ? s
-        : { ...s, settings: { ...s.settings, calibration: e.id } };
+    case "chooseCalibration": {
+      const chosen = s.calibrations.find((c) => c.id === e.id);
+      return chosen ? withChosen(s, chosen.camera, chosen.id) : s;
+    }
+
+    case "chooseFactoryCalibration":
+      return withChosen(s, e.camera, null);
+
+    case "toggleCalibrationCamera": {
+      if (s.page?.id !== "calibration") return s;
+      const shown = s.page.camera === e.camera ? null : e.camera;
+      return { ...s, page: { ...s.page, camera: shown, selected: null, confirming: false } };
+    }
+
+    case "toggleDetails": {
+      if (s.page?.id !== (e.id === RESULT ? "newCalibration" : "calibration")) return s;
+      const selected = s.page.selected === e.id ? null : e.id;
+      return { ...s, page: { ...s.page, selected, confirming: false } };
+    }
 
     case "askDeleteCalibration": {
-      if (s.page?.id !== "settings") return s;
-      const selected = s.page.selected === e.id ? null : e.id;
-      return { ...s, page: { ...s.page, selected } };
+      if (s.page?.id !== "calibration" || s.page.selected !== e.id) return s;
+      return { ...s, page: { ...s.page, confirming: !s.page.confirming } };
     }
 
     case "deleteCalibration":
@@ -844,13 +973,23 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       );
 
     case "newCalibration":
-      return pageOpen(s) && s.page?.id === "settings"
-        ? { ...s, page: { id: "calibration", phase: "open", since: ctx.now, selected: null } }
+      return pageOpen(s) && s.page?.id === "calibration"
+        ? { ...s, calibrationCamera: e.camera, page: openedPage("newCalibration", ctx.now) }
+        : s;
+
+    case "pickCalibrationKind":
+      return s.settings.calibrationWithImu === e.withImu
+        ? s
+        : { ...s, settings: { ...s.settings, calibrationWithImu: e.withImu } };
+
+    case "tryAgain":
+      return pageOpen(s) && s.calibrationResult
+        ? { ...s, calibrationResult: null, page: openedPage("newCalibration", ctx.now) }
         : s;
 
     case "startCalibration":
       return pageOpen(s) &&
-        s.page?.id === "calibration" &&
+        s.page?.id === "newCalibration" &&
         !s.calibrationResult &&
         s.permissions.camera === "granted"
         ? {
@@ -870,12 +1009,16 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
 
     case "setBoardSquare":
       return e.mm > 0 && Number.isFinite(e.mm)
-        ? { ...s, settings: { ...s.settings, boardSquareMm: e.mm } }
+        ? {
+            ...s,
+            settings: { ...s.settings, boardSquareMm: e.mm, boardSquareFrom: e.from ?? "user" },
+          }
         : s;
 
     case "moveAgain": {
       const result = s.calibrationResult;
-      if (!pageOpen(s) || s.page?.id !== "calibration" || !result?.moved || !imuUsable(s)) return s;
+      if (!pageOpen(s) || s.page?.id !== "newCalibration" || !result?.moved || !imuUsable(s))
+        return s;
       return {
         ...close(s, ctx),
         calibrating: {
@@ -917,7 +1060,7 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
         calibrating: null,
         calibrationResult: e.result,
         card: null,
-        page: { id: "calibration", phase: "open", since: ctx.now, selected: null },
+        page: openedPage("newCalibration", ctx.now),
       };
 
     case "calibrationSaved": {
@@ -927,13 +1070,10 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
       ];
       calibrations.sort((a, b) => b.createdAt - a.createdAt);
       return {
-        ...s,
+        ...withChosen(s, e.calibration.camera, e.calibration.id),
         calibrations,
-        settings: { ...s.settings, calibration: e.calibration.id },
         calibrationResult: null,
-        page: pageOpen(s)
-          ? { id: "settings", phase: "open", since: ctx.now, selected: null }
-          : s.page,
+        page: pageOpen(s) ? calibrationPage(s, e.calibration.camera, ctx.now) : s.page,
       };
     }
 
@@ -1236,7 +1376,7 @@ function stopCalibrating(s: AppState, ctx: Context): AppState {
     calibrating: null,
     calibrationResult: result,
     card: null,
-    page: { id: "calibration", phase: "open", since: ctx.now, selected: null },
+    page: openedPage("newCalibration", ctx.now),
   };
 }
 
@@ -1253,14 +1393,32 @@ function nextStage(s: AppState, c: Calibrating, ctx: Context): AppState {
     : { ...s, calibrating: { ...c, computing: true, still: false } };
 }
 
-/** The saved calibrations changed: one that is gone can't stay chosen, nor be asked about. */
+/**
+ * The back button, the close button and the platform's back: from a submenu to the page it belongs
+ * to, from any other page to the main screen. A calibration's result that wasn't saved is dropped.
+ */
+function goBack(s: AppState, ctx: Context): AppState {
+  const parent = s.page && parentPage(s.page.id);
+  if (!parent) return close(s, ctx);
+  const page =
+    parent === "calibration"
+      ? calibrationPage(s, s.calibrationCamera, ctx.now)
+      : openedPage(parent, ctx.now);
+  return { ...s, calibrationResult: null, page };
+}
+
+/** The saved calibrations changed: one that is gone can't stay chosen, nor show details. */
 function withCalibrations(s: AppState, calibrations: readonly Calibration[]): AppState {
-  const kept = (id: string | null) => (calibrations.some((c) => c.id === id) ? id : null);
+  const has = (id: string | null) => calibrations.some((c) => c.id === id);
+  const chosen = Object.entries(s.settings.calibrations).filter(([, id]) => has(id));
   return {
     ...s,
     calibrations,
-    settings: { ...s.settings, calibration: kept(s.settings.calibration) },
-    page: s.page?.id === "settings" ? { ...s.page, selected: kept(s.page.selected) } : s.page,
+    settings: { ...s.settings, calibrations: Object.fromEntries(chosen) },
+    page:
+      s.page?.id === "calibration" && !s.page.selected?.startsWith(factoryId(""))
+        ? { ...s.page, selected: has(s.page.selected) ? s.page.selected : null, confirming: false }
+        : s.page,
   };
 }
 

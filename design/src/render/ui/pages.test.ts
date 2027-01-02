@@ -417,7 +417,9 @@ describe("settings page, camera", () => {
     const el = render("settings", { web: {}, profile: "laptop" });
     expect(group(el)).toBeNull();
     expect(el.querySelector('[data-switch="autoCamera"]')).toBeNull();
-    expect(el.querySelector(".rows > .row small")?.textContent).toBe("Front camera · the only one");
+    expect(el.querySelector(".rows > div.row small")?.textContent).toBe(
+      "Front camera · the only one",
+    );
   });
 
   it("says where the cameras are without camera access", () => {
@@ -431,41 +433,92 @@ describe("settings page, camera", () => {
 });
 
 describe("calibration", () => {
-  it("is chosen on the settings page, with a trash on each saved one and the ways to more", () => {
-    const el = render("settings");
-    const choices = [...el.querySelectorAll('.choice-button[role="radio"]')];
-    expect(choices.map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
-    expect(actions(el).filter((a) => a?.startsWith("ask-delete:"))).toEqual([
-      "ask-delete:c0",
-      "ask-delete:c1",
-    ]);
-    expect(actions(el)).toEqual(expect.arrayContaining(["new-calibration", "import"]));
-    // Nothing deletes before the question.
-    expect(actions(el).some((a) => a?.startsWith("delete-calibration:"))).toBe(false);
+  it("is the first row of the settings, which says what is in use", () => {
+    const row = (spec: StateSpec) => render("settings", spec).querySelector(".rows > *");
+    expect(row({})?.textContent).toContain("CalibrationFactory calibration");
+    expect(row({})?.getAttribute("data-action")).toBe("open:calibration");
+    expect(row({ calibration: 0 })?.textContent).toContain("Pixel 9 Pro, desk · 0.21 px");
+    const none = row({ profile: "no-own-values", calibrations: "none" });
+    expect(none?.querySelector(".setting-note-warning")).not.toBeNull();
   });
 
-  it("shows what the chosen one found or reports, and only that one's", () => {
-    // Nothing chosen: the phone's own values.
-    const own = render("settings").querySelectorAll(".facts");
-    expect(own).toHaveLength(1);
-    expect(own[0]?.textContent).toContain("Focal length: 347.5 × 347.4 px");
-    const facts = render("settings", { calibration: 0 }).querySelectorAll(".facts");
-    expect(facts).toHaveLength(1);
-    expect(facts[0]?.textContent).toContain("Focal length: 358.2 × 357.9 px");
-    expect(facts[0]?.textContent).toContain("Board squares: 35.1 mm");
-  });
-
-  it("starts from a page with the steps, the board to print, the square size and two options", () => {
+  it("is chosen on its page, with details for each and the ways to more", () => {
     const el = render("calibration");
-    expect(el.querySelectorAll(".step")).toHaveLength(7);
+    const choices = [...el.querySelectorAll('.choice-button[role="radio"]')];
+    expect(choices.map((c) => c.getAttribute("aria-checked"))).toEqual(["false", "false", "true"]);
+    expect(actions(el).filter((a) => !a?.startsWith("choose"))).toEqual([
+      "new-calibration:0/3",
+      "import:0/3",
+      "details:c0",
+      "details:c1",
+      "details:own:0/3",
+      "calibration-camera:0",
+      "calibration-camera:1",
+    ]);
+    expect(el.querySelector(".facts")).toBeNull();
+  });
+
+  it("shows the other cameras as a row with what each goes by, one opened at a time", () => {
+    const others = (spec: StateSpec) =>
+      [...render("calibration", spec).querySelectorAll(".other-camera")].map((e) =>
+        e.textContent.trim(),
+      );
+    expect(others({ calibration: [0, 2] })).toEqual([
+      "MainMain, desk · 0.27 px",
+      "FrontFactory calibration",
+    ]);
+    expect(others({ profile: "no-own-values", calibrations: "none" })[0]).toBe("MainNone yet");
+    const open = render("calibration", { calibrationCamera: "0" });
+    expect(actions(open)).toContain("new-calibration:0");
+    expect(actions(open)).toContain("choose:c2");
+    // The camera in use keeps the page's one white pill.
+    expect(open.querySelectorAll(".action")).toHaveLength(1);
+  });
+
+  it("is one section on a device with one camera", () => {
+    const el = render("calibration", { web: {}, profile: "laptop" });
+    expect(el.querySelector(".other-cameras")).toBeNull();
+    expect(el.textContent).not.toContain("In use");
+  });
+
+  it("shows details and Delete for the one opened, and asks before deleting", () => {
+    const el = render("calibration", { details: 0 });
+    expect(el.querySelectorAll(".facts")).toHaveLength(1);
+    expect(el.querySelector(".facts")?.textContent).toContain("358.2 × 357.9347.5 × 347.4");
+    expect(actions(el)).toContain("share-calibration:c0");
+    expect(actions(el)).toContain("ask-delete:c0");
+    expect(actions(el).some((a) => a?.startsWith("delete-calibration:"))).toBe(false);
+    // The factory calibration can't be deleted.
+    const own = render("calibration", { details: "own" });
+    expect(own.querySelector(".facts")?.textContent).toContain("347.5 × 347.4");
+    expect(actions(own).some((a) => a?.startsWith("ask-delete:"))).toBe(false);
+    expect(actions(own)).toContain("share-calibration:own:0/3");
+  });
+
+  it("starts from a page with the steps for what is calibrated", () => {
+    const el = render("newCalibration");
+    expect(el.querySelectorAll(".step")).toHaveLength(5);
     expect(el.querySelector<HTMLInputElement>('[data-key="board-square"]')?.value).toBe("35");
-    expect(actions(el)).toEqual(["print", "start-calibration:camera", "start-calibration:imu"]);
+    expect(actions(el)).toEqual(["kind:camera", "kind:imu", "print", "start-calibration:imu"]);
+    const camera = render("newCalibration", { calibrationWithImu: false });
+    expect(camera.querySelectorAll(".step")).toHaveLength(3);
+    expect(camera.querySelector('[data-key="board-square"]')).toBeNull();
+    expect(actions(camera).at(-1)).toBe("start-calibration:camera");
   });
 
   it("offers the camera alone without a usable IMU", () => {
-    const el = render("calibration", { motion: "denied" });
-    expect(el.querySelector('[data-key="board-square"]')).toBeNull();
+    const el = render("newCalibration", { motion: "denied" });
     expect(actions(el)).toEqual(["print", "start-calibration:camera"]);
+  });
+
+  it("ends with the verdict, and after a poor one offers to try again first", () => {
+    const good = render("newCalibration", { result: { errorPx: 0.31, imu: "found" } });
+    expect(good.querySelector("h2")?.textContent).toBe("Good calibration");
+    expect(actions(good)).toEqual(["details:result", "save-calibration", "discard"]);
+    const missing = render("newCalibration", { result: { errorPx: 0.31, imu: "noMatch" } });
+    expect(actions(missing)[0]).toBe("move-again");
+    const poor = render("newCalibration", { result: { errorPx: 1.8 } });
+    expect(actions(poor)).toEqual(["details:result", "try-again", "save-calibration"]);
   });
 });
 

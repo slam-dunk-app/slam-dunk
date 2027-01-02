@@ -11,6 +11,7 @@ import {
   phrase,
   unavailableCamera,
   usable,
+  type Camera,
 } from "./cameras.ts";
 import { FRAME_RATES, unavailableChoice } from "./frame-rate.ts";
 import {
@@ -25,17 +26,18 @@ import {
 import type { MainsHz } from "./grid.ts";
 import {
   CALIBRATION_MOTION_MS,
-  CALIBRATION_STILL_MS,
   CALIBRATION_VIEWS,
   camera,
   cameraCapabilities,
   cameraRates,
   chosenCalibration,
   exposureFits,
+  factoryValues,
   frameRate,
   grid,
   possibleRates,
   type AppState,
+  type BoardSquareFrom,
   type Calibrating,
   type Calibration,
   type CalibrationResult,
@@ -47,13 +49,16 @@ import {
   type PageId,
   type Recording,
   type Sensor,
+  type Settings,
 } from "./state.ts";
 
 export type IconName =
   | "alert"
+  | "back"
   | "camera"
   | "camera-off"
   | "check"
+  | "chevron"
   | "globe"
   | "help"
   | "close"
@@ -172,13 +177,14 @@ export function issues(s: AppState): Issue[] {
       card: `${chosen} fps not available – recording at ${rate} fps`,
     });
   }
-  if (p.camera === "granted" && !m.camera.own.intrinsics && !chosenCalibration(s)) {
+  if (p.camera === "granted" && !factoryValues(s).intrinsics && !chosenCalibration(s)) {
     list.push({
       id: "camera",
       level: "warning",
       title: "Camera not calibrated",
-      detail: "SLAM needs a calibration. Make one in Settings.",
-      action: null,
+      detail: "SLAM needs a calibration.",
+      action: "Calibrate",
+      opens: "calibration",
       card: "Camera not calibrated – see Settings",
     });
   }
@@ -580,124 +586,224 @@ export function feedMessage(s: AppState): FeedMessage | null {
 /** "0.31 px": a reprojection error. */
 export const formatError = (px: number): string => `${px.toFixed(2)} px`;
 
-/** "Today, 14:32 · 0.31 px · with IMU": a saved calibration, on the settings page. */
+/** "Today, 14:32 · 0.31 px · with IMU": a saved calibration, on the calibration page. */
 export const calibrationDetail = (c: Calibration, now: number): string =>
-  `${formatWhen(c.createdAt, now)} · ${formatError(c.errorPx)}${c.values.imu ? " · with IMU" : ""}`;
+  [
+    formatWhen(c.createdAt, now),
+    ...(c.errorPx === null ? [] : [formatError(c.errorPx)]),
+    ...(c.values.imu ? ["with IMU"] : []),
+  ].join(" · ");
 
 /** What a phone that reports nothing of its own gives. */
 const NOTHING_OWN: OwnValues = { intrinsics: null, distortion: null, transform: null };
 
-function lensLines(intrinsics: readonly number[]): string[] {
-  const [fx = 0, fy = 0, cx = 0, cy = 0] = intrinsics;
-  return [
-    `Focal length: ${fx.toFixed(1)} × ${fy.toFixed(1)} px`,
-    `Optical centre: ${cx.toFixed(1)}, ${cy.toFixed(1)} px`,
-  ];
+/**
+ * A row of a calibration's details: its value and, beside it, the factory calibration's. Each is
+ * a list of lines; null where there is nothing to compare with.
+ */
+export interface Fact {
+  readonly label: string;
+  readonly value: readonly string[];
+  readonly factory: readonly string[] | null;
 }
 
-const distortionLine = (values: readonly number[]): string =>
-  `Distortion: ${values.map((d) => d.toFixed(4)).join(", ")}`;
+const fact = (
+  label: string,
+  value: string | readonly string[],
+  factory: string | readonly string[] | null = null,
+): Fact => ({
+  label,
+  value: typeof value === "string" ? [value] : value,
+  factory: typeof factory === "string" ? [factory] : factory,
+});
+
+const focalLength = (k: readonly number[]): string =>
+  `${(k[0] ?? 0).toFixed(1)} × ${(k[1] ?? 0).toFixed(1)}`;
+const opticalCentre = (k: readonly number[]): string =>
+  `${(k[2] ?? 0).toFixed(1)}, ${(k[3] ?? 0).toFixed(1)}`;
+/** A coefficient per line, named: the models' third and fourth mean different things. */
+const distortion = (model: string, values: readonly number[]): string[] => {
+  const names = model === "radtan" ? ["k1", "k2", "p1", "p2", "k3"] : ["k1", "k2", "k3", "k4"];
+  return values.map((d, i) => `${names[i] ?? ""} ${d.toFixed(4)}`);
+};
+
+/** What phones report distortion in. */
+const FACTORY_MODEL = "radtan";
 
 /**
- * The camera's axes, named by the IMU's they lie along, with how far they are off them: camera
+ * The camera's axes, named by the IMU's they lie along, and how far they are off them: camera
  * and IMU are both mounted square to the phone, so a calibration that isn't nearly square is wrong.
  */
-function axesLine(transform: readonly (readonly number[])[]): string {
+function axes(transform: readonly (readonly number[])[]): { along: string[]; off: string } {
   const at = (row: number, column: number) => transform[row]?.[column] ?? 0;
   const xyz = ["x", "y", "z"] as const;
   // Column c of the rotation is the camera's axis c in the IMU's frame.
-  const along = xyz.map((_, c) =>
+  const nearest = xyz.map((_, c) =>
     [0, 1, 2].reduce((best, r) => (Math.abs(at(r, c)) > Math.abs(at(best, c)) ? r : best), 0),
   );
-  const axes = xyz.map((name, c) => {
-    const r = along[c] ?? 0;
+  const along = xyz.map((name, c) => {
+    const r = nearest[c] ?? 0;
     return `${name} = ${at(r, c) < 0 ? "-" : ""}${xyz[r] ?? ""}`;
   });
-  const square = along.reduce((sum, r, c) => sum + Math.abs(at(r, c)), 0);
+  const square = nearest.reduce((sum, r, c) => sum + Math.abs(at(r, c)), 0);
   const off = (Math.acos(Math.min(1, Math.max(-1, (square - 1) / 2))) * 180) / Math.PI;
-  return `Camera axes along the IMU's: ${axes.join(", ")} (${off.toFixed(1)}° off)`;
+  return { along, off: `${off.toFixed(1)}°` };
 }
 
-/** What a calibration found, a line each: the lens, then how the camera sits to the IMU. */
-export function calibrationValues(v: CalibrationValues, own: OwnValues = NOTHING_OWN): string[] {
-  // Beside each value, what the phone reports for it: a rough check that the calibration isn't far off.
-  const reports = !reportsNothing(own);
-  const phone = (value: string | null) => (reports ? ` (phone: ${value ?? "not reported"})` : "");
-  const [fx = 0, fy = 0, cx = 0, cy = 0] = v.intrinsics;
+/** The camera's place from the IMU, in cm; null if it is zero, which stands for not known. */
+function place(transform: readonly (readonly number[])[]): string | null {
+  const cm = [0, 1, 2].map((r) => (transform[r]?.[3] ?? 0) * 100);
+  return cm.every((v) => v === 0) ? null : cm.map((v) => v.toFixed(1)).join(", ");
+}
+
+/**
+ * What a calibration found: the lens, then how the camera sits to the IMU, then how it was made.
+ * Beside a value is the factory calibration's, if the phone reports one: a check that the
+ * calibration isn't far off. `errors` are both calibrations' errors on the same views.
+ */
+export function calibrationValues(
+  v: CalibrationValues,
+  own: OwnValues = NOTHING_OWN,
+  errors: { readonly errorPx: number | null; readonly ownErrorPx: number | null } | null = null,
+): Fact[] {
   const k = own.intrinsics;
-  const lines = [
-    `Lens model: ${v.model === "equidistant" ? "fisheye (equidistant)" : "standard (radtan)"}`,
-    `Focal length: ${fx.toFixed(1)} × ${fy.toFixed(1)} px` +
-      phone(k ? `${(k[0] ?? 0).toFixed(1)} × ${(k[1] ?? 0).toFixed(1)}` : null),
-    `Optical centre: ${cx.toFixed(1)}, ${cy.toFixed(1)} px` +
-      phone(
-        k
-          ? `${(k[2] ?? 0).toFixed(1)}, ${(k[3] ?? 0).toFixed(1)}, ${Math.hypot(cx - (k[2] ?? 0), cy - (k[3] ?? 0)).toFixed(1)} px apart`
-          : null,
-      ),
-    distortionLine(v.distortion) +
-      phone(own.distortion ? own.distortion.map((d) => d.toFixed(4)).join(", ") : null),
-    v.testViews > 0
-      ? `Views: ${v.views - v.testViews} to calibrate, ${v.testViews} to test`
-      : `Views: ${v.views}`,
-  ];
-  if (v.testViews > 0 && v.fitErrorPx !== null) {
-    lines.push(`Fit to the views calibrated with: ${formatError(v.fitErrorPx)}`);
+  const facts: Fact[] = [];
+  if (errors?.errorPx != null && errors.ownErrorPx !== null) {
+    facts.push(fact("Error", formatError(errors.errorPx), formatError(errors.ownErrorPx)));
   }
-  const imu = v.imu;
-  if (!imu) return lines;
-  lines.push(axesLine(imu.transform));
-  if (imu.phoneDiffDeg !== null) {
-    lines.push(`Against the phone's rotation: ${imu.phoneDiffDeg.toFixed(1)}° apart`);
-  } else if (reports && !own.transform) {
-    lines.push("Against the phone's rotation: not reported");
-  }
-  const ownCm = own.transform ? placeCm(own.transform) : null;
-  const ownPlace = ownCm?.some((v) => v !== 0)
-    ? `${ownCm.map((v) => v.toFixed(1)).join(", ")} cm`
-    : null;
-  lines.push(
-    (imu.distanceMeasured
-      ? placeLine(imu.transform)
-      : "Camera from IMU: distance not found – shift the phone further, to and fro") +
-      phone(ownPlace),
-    `Time offset: ${imu.timeOffsetMs.toFixed(1)} ms` + phone(null),
+  facts.push(
+    fact("Focal length (px)", focalLength(v.intrinsics), k && focalLength(k)),
+    fact("Optical centre (px)", opticalCentre(v.intrinsics), k && opticalCentre(k)),
+    fact("Lens model", v.model, own.distortion && FACTORY_MODEL),
+    fact(
+      "Distortion",
+      distortion(v.model, v.distortion),
+      own.distortion && distortion(FACTORY_MODEL, own.distortion),
+    ),
   );
-  if (imu.squareM !== null) lines.push(`Board squares: ${(imu.squareM * 1000).toFixed(1)} mm`);
-  return lines;
+  const imu = v.imu;
+  if (imu) {
+    const found = axes(imu.transform);
+    const factory = own.transform && axes(own.transform);
+    facts.push(
+      fact("Camera axes in IMU's", found.along, factory?.along ?? null),
+      fact("Off square", found.off, factory?.off ?? null),
+    );
+    if (imu.phoneDiffDeg !== null) {
+      facts.push(fact("Rotation from factory's", `${imu.phoneDiffDeg.toFixed(1)}°`));
+    }
+    facts.push(
+      fact(
+        "Camera from IMU (cm)",
+        imu.distanceMeasured ? (place(imu.transform) ?? "0") : "not found",
+        own.transform && place(own.transform),
+      ),
+    );
+    if (imu.timeOffsetMs !== null) {
+      facts.push(fact("Time offset", `${imu.timeOffsetMs.toFixed(1)} ms`));
+    }
+  }
+  if (v.views > 0) {
+    facts.push(
+      fact(
+        "Views",
+        v.testViews > 0 ? `${v.views - v.testViews} + ${v.testViews} to test` : `${v.views}`,
+      ),
+    );
+  }
+  if (v.testViews > 0 && v.fitErrorPx !== null) {
+    facts.push(fact("Error on the other views", formatError(v.fitErrorPx)));
+  }
+  if (imu && imu.squareM !== null) {
+    facts.push(fact("Board squares", `${(imu.squareM * 1000).toFixed(1)} mm`));
+  }
+  return facts;
 }
-
-/** The camera's place from the IMU, in cm. */
-const placeCm = (transform: readonly (readonly number[])[]): number[] =>
-  [0, 1, 2].map((r) => (transform[r]?.[3] ?? 0) * 100);
-
-const placeLine = (transform: readonly (readonly number[])[]): string =>
-  `Camera from IMU: ${placeCm(transform)
-    .map((v) => v.toFixed(1))
-    .join(", ")} cm`;
-
-/** The camera's place from the IMU as the phone reports it; zero if it doesn't (or not from the IMU). */
-const distanceLine = (transform: readonly (readonly number[])[]): string =>
-  placeCm(transform).every((v) => v === 0) ? "Camera from IMU: not reported" : placeLine(transform);
 
 const reportsNothing = (o: OwnValues): boolean => !o.intrinsics && !o.distortion && !o.transform;
 
-/** What the phone itself reports, a line each; what it doesn't report is named too. Nothing if it reports nothing. */
-export function ownValues(o: OwnValues): string[] {
+/** The factory calibration; what the phone doesn't report is named too. Empty if it reports nothing. */
+export function ownValues(o: OwnValues): Fact[] {
   if (reportsNothing(o)) return [];
+  const missing = "not reported";
+  const turned = o.transform && axes(o.transform);
   return [
-    ...(o.intrinsics ? lensLines(o.intrinsics) : ["Intrinsics: not reported"]),
-    o.distortion ? distortionLine(o.distortion) : "Distortion: not reported",
-    ...(o.transform
-      ? [axesLine(o.transform), distanceLine(o.transform)]
-      : ["Camera to IMU: not reported"]),
+    fact("Focal length (px)", o.intrinsics ? focalLength(o.intrinsics) : missing),
+    fact("Optical centre (px)", o.intrinsics ? opticalCentre(o.intrinsics) : missing),
+    ...(o.distortion ? [fact("Lens model", FACTORY_MODEL)] : []),
+    fact("Distortion", o.distortion ? distortion(FACTORY_MODEL, o.distortion) : missing),
+    ...(turned ? [fact("Camera axes in IMU's", turned.along), fact("Off square", turned.off)] : []),
+    fact("Camera from IMU (cm)", (o.transform && place(o.transform)) ?? missing),
   ];
 }
 
-/** Below "Phone's own values" on the settings page: whether recordings can do with them. */
+/** The factory calibration can be passed on: a calibration file holds a whole lens, or it isn't one. */
+export const canShareOwnValues = (o: OwnValues): boolean =>
+  o.intrinsics !== null && o.distortion !== null;
+
+/** Below "Factory calibration" on the calibration page: whether recordings can do with them. */
 export function ownValuesDetail(o: OwnValues): string {
   if (o.intrinsics) return TEXT.ownValuesDetail;
   return reportsNothing(o) ? TEXT.noOwnValues : TEXT.noOwnIntrinsics;
+}
+
+/** What recordings with a camera carry: "Desk · 0.31 px", "Factory calibration"; null for nothing. */
+function calibrationOf(s: AppState, of: Camera | null): string | null {
+  const chosen = chosenCalibration(s, of);
+  if (chosen) {
+    return chosen.errorPx === null
+      ? chosen.name
+      : `${chosen.name} · ${formatError(chosen.errorPx)}`;
+  }
+  return factoryValues(s, of).intrinsics ? TEXT.ownValues : null;
+}
+
+/** Below "Calibration" at the top of the settings: what recordings carry; a warning if nothing. */
+export function calibrationInUse(s: AppState): Note {
+  const text = calibrationOf(s, camera(s));
+  if (text !== null) return { text, level: "info" };
+  return {
+    text: TEXT.notCalibrated,
+    level: s.permissions.camera === "granted" ? "warning" : "info",
+  };
+}
+
+/** A camera on the calibration page. */
+export interface CalibrationCamera {
+  readonly camera: Camera;
+  readonly name: string;
+  /** Below the name while its calibrations aren't shown: what recordings with it carry. */
+  readonly detail: string;
+}
+
+/**
+ * The calibration page's cameras: the one in use, and the others that can record, in the order of
+ * the settings.
+ */
+export function calibrationCameras(s: AppState): {
+  readonly inUse: CalibrationCamera | null;
+  readonly others: readonly CalibrationCamera[];
+} {
+  const all = s.measurements.cameras;
+  const names = cameraNames(all);
+  const used = camera(s);
+  const shown = (c: Camera): CalibrationCamera => ({
+    camera: c,
+    name: names.get(c.id) ?? c.id,
+    detail: calibrationOf(s, c) ?? TEXT.noneYet,
+  });
+  return {
+    inUse: used && shown(used),
+    others: orderCameras(all)
+      .filter((c) => c.id !== used?.id && usable(c))
+      .map(shown),
+  };
+}
+
+/** Under the new calibration page's title: which camera it is for. */
+export function newCalibrationIntro(s: AppState): string | null {
+  const name = cameraName(s);
+  return name && `For ${phrase(name)}.`;
 }
 
 /** In place of the timer: "12 / 30", the views taken; then "00:14", how long to keep moving. */
@@ -713,6 +819,10 @@ export function calibrationHint(c: Calibrating): string {
   if (c.still) return TEXT.holdStill;
   return c.sight === "none" ? TEXT.keepInView : TEXT.keepMoving;
 }
+
+/** The square size as the new calibration page shows it: an exact one always with a decimal, "28.0". */
+export const boardSquareText = (s: Settings): string =>
+  s.boardSquareFrom === "screen" ? s.boardSquareMm.toFixed(1) : String(s.boardSquareMm);
 
 /** The square size typed on the calibration page, in mm, with a point or a comma; null if it isn't one. */
 export function boardSquareMm(text: string): number | null {
@@ -734,51 +844,118 @@ export function calibrationName(r: CalibrationResult, now: number): string {
 
 /**
  * Above the record button while recording: which calibration the recording carries, the chosen
- * one or the phone's own values, or none if the phone reports no lens values either.
+ * one or the factory calibration, or none if the phone reports no lens values either.
  */
 export function recordingCalibration(s: AppState): string {
   const chosen = chosenCalibration(s);
   if (chosen) return `Calibration: ${chosen.name}`;
-  return `Calibration: ${s.measurements.camera.own.intrinsics ? "phone's own values" : "none"}`;
+  return `Calibration: ${factoryValues(s).intrinsics ? "factory" : "none"}`;
 }
 
 /** Below this error a calibration is good; up to USABLE_ERROR_PX it will do. */
 export const GOOD_ERROR_PX = 0.5;
 export const USABLE_ERROR_PX = 1;
 
-/** A calibration that was worked out, in a headline and what is known about it. */
-export function resultSummary(
-  r: CalibrationResult,
-  own: OwnValues = NOTHING_OWN,
-): { verdict: string; facts: string[] } {
-  const verdict =
-    r.errorPx < GOOD_ERROR_PX
-      ? "Good calibration"
-      : r.errorPx < USABLE_ERROR_PX
-        ? "Usable calibration"
-        : "Poor calibration – better try again";
-  const on = r.values.testViews > 0 ? " on the test views" : "";
-  const facts = [`Accuracy: ${formatError(r.errorPx)}${on} (below ${GOOD_ERROR_PX} is good)`];
-  if (r.ownErrorPx !== null)
-    facts.push(`With the phone's own values: ${formatError(r.ownErrorPx)}`);
-  facts.push(...calibrationValues(r.values, own));
-  if (r.imuProblem) facts.push(TEXT.imuProblem[r.imuProblem]);
-  return { verdict, facts };
+/** How a calibration that was worked out came out, for the page that offers to save it. */
+export interface ResultSummary {
+  readonly level: "ok" | Level;
+  /** The page's title. */
+  readonly verdict: string;
+  /** "0.31 px", in large type. */
+  readonly error: string;
+  /** What that number is, and how to read it. */
+  readonly lines: readonly string[];
+  /** What is missing of the IMU and what to do about it, if the phone was moved about for it. */
+  readonly missing: { readonly title: string; readonly detail: string } | null;
+  readonly facts: readonly Fact[];
+}
+
+export function resultSummary(r: CalibrationResult, own: OwnValues = NOTHING_OWN): ResultSummary {
+  const level =
+    r.errorPx < GOOD_ERROR_PX ? "ok" : r.errorPx < USABLE_ERROR_PX ? "warning" : "error";
+  const lines = [
+    `Error on ${r.values.testViews > 0 ? "views kept for testing" : "the views"}. Below ${GOOD_ERROR_PX} px is good.`,
+  ];
+  if (r.ownErrorPx !== null) lines.push(`${TEXT.ownValues}: ${formatError(r.ownErrorPx)}.`);
+  if (level === "error") lines.push(TEXT.poorAdvice);
+  const missing = r.imuProblem
+    ? { title: TEXT.imuNotFound, detail: TEXT.imuProblem[r.imuProblem] }
+    : r.values.imu && !r.values.imu.distanceMeasured
+      ? { title: TEXT.distanceNotFound, detail: TEXT.distanceAdvice }
+      : null;
+  return {
+    level,
+    verdict: TEXT.verdict[level],
+    error: formatError(r.errorPx),
+    lines,
+    missing,
+    facts: calibrationValues(r.values, own, r),
+  };
+}
+
+/** A step on the new calibration page. "square" has the field for the board's squares. */
+export interface Step {
+  readonly id: "board" | "square" | "point" | "views" | "move";
+  readonly name: string;
+  readonly detail: string;
 }
 
 /**
- * What to do, on the calibration page. A function, not part of TEXT, because it names numbers
- * from state.ts, which itself needs this module first.
+ * What to do, on the new calibration page: only what the kind of calibration chosen needs. What
+ * to do when is said again while calibrating (calibrationHint). A square size that a laptop worked
+ * out from its screen needs no ruler. A function, not part of TEXT,
+ * because it names numbers from state.ts, which itself needs this module first.
  */
-export const calibrationSteps = (): string[] => [
-  "On a laptop, click Calibration board in the hub. Without the hub, tap Print board and open the PDF there.",
-  "Tap Camera, or Camera and IMU. Hold the phone about 30 cm from the board. Green dots mean the calibration tags are being detected.",
-  "Hold still until the count goes up. Then move to a new spot.",
-  `Repeat ${CALIBRATION_VIEWS} times: near and far, with the board at the picture's edges, and tilted. Look at the board from the left, the right, above and below, not only straight on.`,
-  "Camera and IMU only, before you start: measure the side of one of the board's large black squares with a ruler and enter it below.",
-  `Camera and IMU only, after the views: a ${CALIBRATION_MOTION_MS / 1000}-second countdown starts. Hold still for the first ${CALIBRATION_STILL_MS / 1000} seconds. Then keep moving with the board in view: tilt the phone, swing it and twist it, and shift it sideways, up and down, and to and fro. Briskly but smoothly: if the green dots go, slow down.`,
-  "Name the calibration and tap Save.",
-];
+export function calibrationSteps(withImu: boolean, squareFrom: BoardSquareFrom): Step[] {
+  const steps: Step[] = [
+    {
+      id: "board",
+      name: "Show the board on a laptop",
+      detail: "In the hub, click Calibration board.",
+    },
+    {
+      id: "square",
+      ...(squareFrom === "screen"
+        ? {
+            name: "Check square size",
+            detail: "Worked out from the laptop's screen. Measure it if it looks wrong.",
+          }
+        : {
+            name: "Measure square size",
+            detail: "With a ruler: one side of a large black square.",
+          }),
+    },
+    {
+      id: "point",
+      name: "Point the camera at the board",
+      detail: "From about 30 cm. Green dots show it's detected.",
+    },
+    {
+      id: "views",
+      name: `Take ${CALIBRATION_VIEWS} different views`,
+      detail:
+        "Near, far, tilted, and with the board at the picture's edges. Hold still for each: it's taken by itself.",
+    },
+    {
+      id: "move",
+      name: `Move the phone for ${CALIBRATION_MOTION_MS / 1000} seconds`,
+      detail: "Turn and shift the phone each way, smoothly, with the board in view.",
+    },
+  ];
+  return withImu ? steps : steps.filter((s) => s.id !== "square" && s.id !== "move");
+}
+
+const LENS_FOUND = "Lens: focal length, optical centre, distortion";
+
+/** What the new calibration page offers to calibrate, with what that finds, a line each. */
+export const CALIBRATION_KINDS = [
+  { withImu: false, text: "Camera", finds: [LENS_FOUND] },
+  {
+    withImu: true,
+    text: "Camera and IMU",
+    finds: [LENS_FOUND, "Camera to IMU: rotation, distance, time offset"],
+  },
+] as const;
 
 /** Safari's message, which takes the whole screen: the app doesn't run there (yet). */
 export function unsupportedMessage(
@@ -924,7 +1101,7 @@ export type CameraChoice =
 
 export function cameraChoice(s: AppState): CameraChoice {
   if (s.permissions.camera === "denied") {
-    return { kind: "noAccess", note: "The cameras show here once the app may use the camera." };
+    return { kind: "noAccess", note: TEXT.camerasLater };
   }
   const options = cameraOptions(s);
   if (options.length > 1) return { kind: "list" };
@@ -1058,7 +1235,8 @@ export const TEXT = {
     status: "Status",
     settings: "Settings",
     recordings: "Recordings",
-    calibration: "New calibration",
+    calibration: "Calibration",
+    newCalibration: "New calibration",
   },
   frameRateGroup: "Frame rate",
   exposureGroup: "Exposure",
@@ -1091,22 +1269,32 @@ export const TEXT = {
   },
   noLaptop: { name: "No laptop yet", detail: "Point the camera at the code on the hub's page." },
   close: "Close",
+  back: "Back",
   startRecording: "Start recording",
   stopRecording: "Stop recording",
-  calibration: "Camera calibration",
-  ownValues: "Phone's own values",
-  ownValuesDetail: "As the phone reports them",
+  calibration: "Calibration",
+  inUse: "In use",
+  otherCameras: "Other cameras",
+  camerasLater: "The cameras show here once the app may use the camera.",
+  noneYet: "None yet",
+  measured: "Measured",
+  factory: "Factory",
+  notCalibrated: "None yet – SLAM needs one",
+  ownValues: "Factory calibration",
+  ownValuesDetail: "Reported by the phone",
   noOwnValues: "This phone reports none",
-  noOwnIntrinsics: "This phone reports no intrinsics",
+  noOwnIntrinsics: "This phone reports no lens values",
   newCalibration: "Calibrate",
   import: "Import",
-  deleteCalibration: "Delete calibration",
   deleteCalibrationQuestion: "Delete this calibration? Recordings made with it keep their values.",
   keep: "Keep",
-  printBoard: "Print board",
-  startCamera: "Camera",
-  startCameraAndImu: "Camera and IMU",
-  boardSquare: "Side of a large black square (mm)",
+  details: "Details",
+  detailsOf: "Details of",
+  calibrationKind: "What to calibrate",
+  printBoard: "Print it instead",
+  start: "Start",
+  boardSquare: "Side of a large black square in mm",
+  mm: "mm",
   finishCalibration: "Finish calibration",
   boardSight: {
     none: "Point the camera at the board",
@@ -1114,23 +1302,26 @@ export const TEXT = {
     seen: "Now another place or angle",
   },
   holdStill: "Hold still",
-  keepMoving: "Keep moving: turn and shift the phone",
-  keepInView: "Board lost: slow down, keep it in view",
+  keepMoving: "Keep turning and shifting",
+  keepInView: "Board lost – slow down",
   moveAgain: "Move again",
+  verdict: { ok: "Good calibration", warning: "Usable calibration", error: "Poor calibration" },
+  poorAdvice: "Better try again, with more varied views.",
+  tryAgain: "Try again",
+  imuNotFound: "Position to the IMU not found",
+  distanceNotFound: "Distance to the IMU not found",
+  distanceAdvice: "Shift the phone further, to and fro.",
   imuProblem: {
-    fewFrames:
-      "Camera to IMU: not found. The board was seen in too few frames: move slower and keep it in view.",
-    littleTurning:
-      "Camera to IMU: not found. Turn the phone more, each way: tilt it, swing it and twist it.",
-    noMatch:
-      "Camera to IMU: not found. The camera and the motion sensors didn't agree: move more smoothly.",
+    fewFrames: "The board was seen in too few frames. Move slower and keep it in view.",
+    littleTurning: "Turn the phone more, each way: tilt it, swing it and twist it.",
+    noMatch: "The camera and the motion sensors didn't agree. Move more smoothly.",
   },
   computing: "Working it out…",
   calibrationName: "Name",
   save: "Save",
   discard: "Discard",
   calibrationFailed: "Calibration failed – try again with more varied views",
-  importFailed: "That file isn't a calibration of this camera",
+  importFailed: "That file isn't a calibration for this phone",
   status: {
     ok: "Status: all fine",
     warning: "Status: recording degraded",

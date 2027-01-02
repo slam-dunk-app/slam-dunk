@@ -16,8 +16,11 @@ package io.github.slam_dunk_app.core
  *   [Event.CalibrationsChanged]. The views and the result of a calibration, which the mock makes
  *   up, come from the camera.
  */
-/** [CALIBRATION] opens from the settings page, not from a drop of its own. */
-enum class PageId { STATUS, RECORDINGS, SETTINGS, CALIBRATION }
+/**
+ * [CALIBRATION] opens from the settings page and [NEW_CALIBRATION] from that one, not from drops
+ * of their own: see [parent].
+ */
+enum class PageId { STATUS, RECORDINGS, SETTINGS, CALIBRATION, NEW_CALIBRATION }
 
 enum class DropId { STATUS, RECORDINGS, SHUTTER, SETTINGS }
 
@@ -55,8 +58,9 @@ data class Permissions(
 )
 
 /**
- * What the user turned on and chose. The camera is always recorded. [calibration] is the saved
- * calibration recordings carry, or null for the phone's own values. [boardSquareMm] is the board's
+ * What the user turned on and chose. The camera is always recorded. [calibrations] is the saved
+ * calibration chosen for each camera, by the camera's id, so that switching cameras and back keeps
+ * it; a camera without one goes by its factory calibration. [boardSquareMm] is the board's
  * square as measured on the print, for calibrating the camera and the IMU.
  */
 data class Settings(
@@ -74,8 +78,10 @@ data class Settings(
     val grid: GridSetting = GridSetting.Auto,
     /** Images as the camera delivered them, rather than as JPEG (about 6 times smaller). */
     val losslessImages: Boolean = false,
-    val calibration: String? = null,
+    val calibrations: Map<String, String> = emptyMap(),
     val boardSquareMm: Double = BOARD_SQUARE_MM,
+    /** What a new calibration measures: the camera and the IMU, or the camera alone. Kept for the next one. */
+    val calibrationWithImu: Boolean = true,
     val boardSquareFrom: BoardSquareFrom = BoardSquareFrom.GUESS,
 ) {
     /** Whether a switch is on. */
@@ -169,13 +175,9 @@ data class Measurements(
         val frameTiming: Timing = Timing.SAMPLE,
         /** The rolling shutter's readout time the frames report, or null if they don't. */
         val readoutMs: Double? = null,
-        /** What the phone itself reports about this lens. */
+        /** The factory calibration of every camera that doesn't have its own ([DeviceCamera.own]). */
         val own: OwnValues = OwnValues(),
-    ) {
-        /** The phone reports intrinsics of its own for this lens: without them a recording needs a calibration. */
-        val ownCalibration: Boolean
-            get() = own.intrinsics != null
-    }
+    )
 
     enum class Focus { LOCKED, FIXED, AUTOMATIC, UNKNOWN }
 
@@ -212,9 +214,9 @@ data class Measurements(
     data class Gps(val accuracyM: Double? = null, val intervalS: Int = 1)
 }
 
-/** What the phone itself reports about the lens that records; each part null if it reports none. */
+/** The factory calibration, as the phone reports it for a camera; each part null if it reports none. */
 data class OwnValues(
-    /** fx, fy, cx, cy, in pixels. */
+    /** fx, fy, cx, cy, in pixels. Without them a recording needs a calibration. */
     val intrinsics: List<Double>? = null,
     /** In the radtan model. */
     val distortion: List<Double>? = null,
@@ -226,8 +228,8 @@ data class OwnValues(
 data class ImuValues(
     /** T_imu_camera, 4 × 4 by rows: p_imu = T · p_camera. Its translation is zero unless [distanceMeasured]. */
     val transform: List<List<Double>>,
-    /** The offset between the camera's clock and the IMU's, in ms. */
-    val timeOffsetMs: Double,
+    /** The offset between the camera's clock and the IMU's, in ms; null in an imported factory calibration. */
+    val timeOffsetMs: Double?,
     /** False if the motion told the rotation but not the distance. */
     val distanceMeasured: Boolean,
     /** The size of the board's squares as measured on the print, in metres. */
@@ -246,7 +248,7 @@ data class CalibrationValues(
     /** fx, fy, cx, cy, in pixels. */
     val intrinsics: List<Double>,
     val distortion: List<Double>,
-    /** The number of views taken for it. */
+    /** The number of views taken for it; 0 for an imported factory calibration. */
     val views: Int,
     /** Of those, the views kept out of the fit, on which its error is measured; 0 if none were. */
     val testViews: Int = 0,
@@ -256,16 +258,23 @@ data class CalibrationValues(
     val imu: ImuValues? = null,
 )
 
-/** A saved calibration of the camera that records. */
+/** A saved calibration. It holds for one camera only. */
 data class Calibration(
     /** Its file's name. */
     val id: String,
+    /** The id of its camera. */
+    val camera: String,
     val name: String,
     /** Wall-clock time it was made, ms since the epoch. */
     val createdAt: Long,
-    /** Its reprojection error, in pixels: on the views kept out of the fit, if any were. */
-    val errorPx: Double,
+    /**
+     * Its reprojection error, in pixels: on the views kept out of the fit, if any were; null for an
+     * imported factory calibration, which was measured on no views.
+     */
+    val errorPx: Double?,
     val values: CalibrationValues,
+    /** The error of the factory calibration on the same views, if the phone reports one. */
+    val ownErrorPx: Double? = null,
 )
 
 /** What the camera sees of the calibration board. */
@@ -301,7 +310,7 @@ enum class ImuProblem { FEW_FRAMES, LITTLE_TURNING, NO_MATCH }
 data class CalibrationResult(
     /** Its reprojection error, in pixels: on the views kept out of the fit, if any were. */
     val errorPx: Double,
-    /** The error of the phone's own values on the same views, if it reports any. */
+    /** The error of the factory calibration on the same views, if the phone reports one. */
     val ownErrorPx: Double?,
     val values: CalibrationValues,
     /** The phone was moved about to find how the camera sits to the IMU. */
@@ -347,13 +356,23 @@ data class Page(
     val phase: Phase,
     val since: Double,
     /**
-     * On the recordings page, the recording whose actions are shown; on the settings page, the
-     * calibration whose deletion is asked about.
+     * On the recordings page, the recording whose actions are shown; on the calibration pages, what
+     * shows its details: a saved calibration, a camera's factory calibration ([factoryId]) or [RESULT].
      */
-    val selected: String?,
+    val selected: String? = null,
+    /** On the calibration page, the camera shown in full besides the one in use. */
+    val camera: String? = null,
+    /** The selected calibration's deletion is asked about. */
+    val confirming: Boolean = false,
 ) {
     enum class Phase { OPEN, CLOSING }
 }
+
+/** [Page.selected] for a camera's factory calibration. */
+fun factoryId(cameraId: String): String = "own:$cameraId"
+
+/** [Page.selected] for a result that isn't saved yet. */
+const val RESULT = "result"
 
 data class ActiveRecording(
     /** The dataset's folder name. */
@@ -376,8 +395,13 @@ data class AppState(
     val measurements: Measurements = Measurements(),
     val recordings: List<Recording> = emptyList(),
     val recording: ActiveRecording? = null,
-    /** Saved calibrations that fit the camera, newest first. */
+    /** Saved calibrations of all the phone's cameras, newest first; see [savedCalibrations]. */
     val calibrations: List<Calibration> = emptyList(),
+    /**
+     * The camera being calibrated, from the new calibration page until its result is saved or
+     * dropped. Meanwhile it stands in for the one the settings give (see [camera]).
+     */
+    val calibrationCamera: String? = null,
     val calibrating: Calibrating? = null,
     val calibrationResult: CalibrationResult? = null,
     val page: Page? = null,
@@ -449,21 +473,36 @@ sealed interface Event {
     /** Bring back the recording deleted last, while its undo card is up. */
     data object UndoDelete : Event
 
-    /** Use this saved calibration for recordings, or with null the phone's own values. */
-    data class ChooseCalibration(val id: String?) : Event
+    /** Use this saved calibration for recordings with its camera. */
+    data class ChooseCalibration(val id: String) : Event
 
-    /** The trash on a calibration: asks before deleting; again, takes the question back. */
+    /** Use the factory calibration for recordings with this camera. */
+    data class ChooseFactoryCalibration(val camera: String) : Event
+
+    /** Tap on a camera that isn't in use: shows its calibrations, or hides them again. */
+    data class ToggleCalibrationCamera(val camera: String) : Event
+
+    /** The chevron of a calibration (or [factoryId], [RESULT]): shows its details, or hides them again. */
+    data class ToggleDetails(val id: String) : Event
+
+    /** Delete in a calibration's details: asks before deleting; again (Keep), takes the question back. */
     data class AskDeleteCalibration(val id: String) : Event
 
     data class DeleteCalibration(val id: String) : Event
 
-    /** "Calibrate" on the settings page: opens the calibration page. */
-    data object NewCalibration : Event
+    /** "Calibrate" below a camera on the calibration page: opens the page that starts one. */
+    data class NewCalibration(val camera: String) : Event
 
-    /** "Camera" or "Camera and IMU" on the calibration page: the page closes and views are collected. */
+    /** Tap on a segment of the control on the new calibration page: what to calibrate. */
+    data class PickCalibrationKind(val withImu: Boolean) : Event
+
+    /** "Start" on the new calibration page: the page closes and views are collected. */
     data class StartCalibration(val withImu: Boolean) : Event
 
-    /** The square size field on the calibration page holds a size, in mm. */
+    /** "Try again" on a poor result: it is dropped, and the page is as before the start. */
+    data object TryAgain : Event
+
+    /** The square size field on the new calibration page holds a size, in mm. */
     data class SetBoardSquare(val mm: Double, val from: BoardSquareFrom = BoardSquareFrom.USER) : Event
 
     /** "Move again" on a result: only the moving about is done again, with the views as they are. */
@@ -478,10 +517,10 @@ sealed interface Event {
     /** A calibration was saved or imported: it is listed and chosen. */
     data class CalibrationSaved(val calibration: Calibration) : Event
 
-    /** The file picked to import isn't a calibration of this camera. */
+    /** The file picked to import isn't a calibration of a camera of this phone. */
     data object ImportFailed : Event
 
-    /** The saved calibrations that fit the camera, newest first. */
+    /** The saved calibrations of all the phone's cameras, newest first. */
     data class CalibrationsChanged(val calibrations: List<Calibration>) : Event
 
     data object DismissCard : Event
@@ -589,11 +628,14 @@ fun AppState.cameraUsable(): Boolean = camera()?.let(::usable) == true
 
 /**
  * The camera that records now (see Cameras.kt): during a recording the one it started with, else
- * the one the setting and the cameras give. Null on a device without one.
+ * the one being calibrated, else the one the setting and the cameras give. Null on a device
+ * without one.
  */
 fun AppState.camera(): DeviceCamera? {
-    val kept = recording?.cameraId?.let { id -> measurements.cameras.firstOrNull { it.id == id } }
-    return kept ?: cameraInUse(settings.camera, measurements.cameras)
+    val all = measurements.cameras
+    val kept = recording?.cameraId?.let { id -> all.firstOrNull { it.id == id } }
+    val calibrated = calibrationCamera?.let { id -> all.firstOrNull { it.id == id && usable(it) } }
+    return kept ?: calibrated ?: cameraInUse(settings.camera, all)
 }
 
 /** The capabilities of the camera in use: what all cameras have, with its own differences. */
@@ -635,8 +677,22 @@ fun AppState.shutterEnabled(): Boolean = calibrating != null || canRecord()
 /** Whether the platform's back does something here; if not, it leaves the app as usual. */
 fun AppState.handlesBack(): Boolean = pageOpen() || calibrating != null
 
-/** The saved calibration recordings carry, or null for the phone's own values. */
-fun AppState.chosenCalibration(): Calibration? = calibrations.firstOrNull { it.id == settings.calibration }
+/** The saved calibrations of a camera, by default the one in use, newest first. */
+fun AppState.savedCalibrations(of: DeviceCamera? = camera()): List<Calibration> =
+    if (of == null) emptyList() else calibrations.filter { it.camera == of.id }
+
+/** The saved calibration recordings with a camera carry, or null for the factory calibration. */
+fun AppState.chosenCalibration(of: DeviceCamera? = camera()): Calibration? =
+    of?.let { c -> savedCalibrations(c).firstOrNull { it.id == settings.calibrations[c.id] } }
+
+/** The factory calibration of a camera, by default the one in use. */
+fun AppState.factoryValues(of: DeviceCamera? = camera()): OwnValues = of?.own ?: measurements.camera.own
+
+/** With [id] chosen for a camera, or with null its factory calibration. */
+private fun withChosen(s: AppState, cameraId: String, id: String?): AppState {
+    val others = s.settings.calibrations - cameraId
+    return s.copy(settings = s.settings.copy(calibrations = if (id == null) others else others + (cameraId to id)))
+}
 
 /** Views a calibration is worked out from: it ends by itself at [CALIBRATION_VIEWS]. */
 const val CALIBRATION_VIEWS = 30
@@ -671,9 +727,45 @@ fun takesBoardSquare(there: BoardSquareFrom, sent: BoardSquareFrom): Boolean =
 fun AppState.imuUsable(): Boolean =
     settings.imu && measurements.imu.available && permissions.motion == Access.GRANTED && measurements.imu.onCameraClock
 
+/** The page a submenu belongs to, where its back button leads; null for a page a drop opens. */
+val PageId.parent: PageId?
+    get() = when (this) {
+        PageId.NEW_CALIBRATION -> PageId.CALIBRATION
+        PageId.CALIBRATION -> PageId.SETTINGS
+        else -> null
+    }
+
+private fun openedPage(id: PageId, ctx: Context) = Page(id, Page.Phase.OPEN, ctx.now)
+
 fun update(s: AppState, e: Event, ctx: Context): AppState {
     val next = apply(s, e, ctx)
-    return if (next === s) s else announce(s, if (ctx.simulateCamera) retime(next) else next, ctx)
+    if (next === s) return s
+    val settled = settleCalibration(next, ctx)
+    return announce(s, if (ctx.simulateCamera) retime(settled) else settled, ctx)
+}
+
+/**
+ * The camera being calibrated steps back once its calibration is over. If it has gone, or can't
+ * record any more, what was done with it goes too, and the page that would start one.
+ */
+private fun settleCalibration(s: AppState, ctx: Context): AppState {
+    if (s.calibrationCamera == null) return s
+    // Not while the page closes: the record button works again, and records with the camera in use.
+    val onPage = s.pageOpen() && s.page?.id == PageId.NEW_CALIBRATION
+    if (!onPage && s.calibrating == null) return s.copy(calibrationCamera = null)
+    if (s.measurements.cameras.any { it.id == s.calibrationCamera && usable(it) }) return s
+    return s.copy(
+        calibrationCamera = null,
+        calibrating = null,
+        calibrationResult = null,
+        page = if (onPage) openedPage(PageId.CALIBRATION, ctx) else s.page,
+    )
+}
+
+/** The calibration page, with this camera's calibrations shown, in use or not. */
+private fun calibrationPage(s: AppState, cameraId: String?, ctx: Context): Page {
+    val inUse = s.copy(calibrationCamera = null).camera()?.id
+    return openedPage(PageId.CALIBRATION, ctx).copy(camera = cameraId.takeIf { it != inUse })
 }
 
 /**
@@ -697,7 +789,8 @@ private fun announce(before: AppState, after: AppState, ctx: Context): AppState 
     // A problem that got worse (storage: low, then full) counts as new, and so does another
     // problem of the same sensor (the camera: a manual rate, then a chosen camera that's gone).
     fun key(i: Issue) = "${i.id}:${i.level}:${i.title}"
-    val known = issues(before).map(::key).toSet()
+    // Back from calibrating another camera, the problems of the one in use aren't new.
+    val known = issues(before.copy(calibrationCamera = after.calibrationCamera)).map(::key).toSet()
     val fresh = issues(after).firstOrNull { key(it) !in known && it.card != null } ?: return after
     return withCard(after, fresh.level, fresh.card!!, ctx, fresh.level == Level.ERROR)
 }
@@ -705,11 +798,11 @@ private fun announce(before: AppState, after: AppState, ctx: Context): AppState 
 private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
     is Event.TapDrop -> when {
         s.recording != null || s.calibrating != null -> s
-        s.page?.phase == Page.Phase.OPEN -> close(s, ctx)
-        else -> s.copy(card = null, page = Page(e.drop, Page.Phase.OPEN, ctx.now, null))
+        s.pageOpen() -> goBack(s, ctx)
+        else -> s.copy(card = null, page = openedPage(e.drop, ctx))
     }
 
-    Event.Back -> if (s.pageOpen()) close(s, ctx) else stopCalibrating(s, ctx)
+    Event.Back -> if (s.pageOpen()) goBack(s, ctx) else stopCalibrating(s, ctx)
 
     Event.TapShutter -> when {
         s.pageOpen() -> s
@@ -809,11 +902,17 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
     }
 
     is Event.OpenPage ->
-        // From one page straight to another: no stack, so closing it leads to the main screen.
+        // From one page straight to another: no stack, so closing it leads to the main screen, and
+        // from a submenu to the page it belongs to.
         if (s.recording != null || s.calibrating != null || s.page?.id == e.page) {
             s
         } else {
-            forget(s).copy(calibrationResult = null, card = null, page = Page(e.page, Page.Phase.OPEN, ctx.now, null))
+            forget(s).copy(
+                calibrationCamera = if (e.page == PageId.NEW_CALIBRATION) s.camera()?.id else null,
+                calibrationResult = null,
+                card = null,
+                page = openedPage(e.page, ctx),
+            )
         }
 
     is Event.FrameRatesChanged -> {
@@ -867,21 +966,47 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         if (back == null) s else s.copy(recordings = (s.recordings + back).sortedByDescending { it.startedAt }, deleted = null)
     }
 
-    is Event.ChooseCalibration ->
-        if (e.id != null && s.calibrations.none { it.id == e.id }) s else s.copy(settings = s.settings.copy(calibration = e.id))
+    is Event.ChooseCalibration -> s.calibrations.firstOrNull { it.id == e.id }?.let { withChosen(s, it.camera, it.id) } ?: s
+
+    is Event.ChooseFactoryCalibration -> withChosen(s, e.camera, null)
+
+    is Event.ToggleCalibrationCamera -> {
+        val page = s.page
+        if (page?.id != PageId.CALIBRATION) {
+            s
+        } else {
+            s.copy(page = page.copy(camera = e.camera.takeIf { it != page.camera }, selected = null, confirming = false))
+        }
+    }
+
+    is Event.ToggleDetails -> {
+        val page = s.page
+        val shownOn = if (e.id == RESULT) PageId.NEW_CALIBRATION else PageId.CALIBRATION
+        if (page?.id != shownOn) s else s.copy(page = page.copy(selected = e.id.takeIf { it != page.selected }, confirming = false))
+    }
 
     is Event.AskDeleteCalibration -> {
         val page = s.page
-        if (page?.id != PageId.SETTINGS) s else s.copy(page = page.copy(selected = if (page.selected == e.id) null else e.id))
+        if (page?.id != PageId.CALIBRATION || page.selected != e.id) s else s.copy(page = page.copy(confirming = !page.confirming))
     }
 
     is Event.DeleteCalibration -> withCalibrations(s, s.calibrations.filter { it.id != e.id })
 
-    Event.NewCalibration ->
-        if (s.pageOpen() && s.page?.id == PageId.SETTINGS) s.copy(page = Page(PageId.CALIBRATION, Page.Phase.OPEN, ctx.now, null)) else s
+    is Event.NewCalibration ->
+        if (s.pageOpen() && s.page?.id == PageId.CALIBRATION) {
+            s.copy(calibrationCamera = e.camera, page = openedPage(PageId.NEW_CALIBRATION, ctx))
+        } else {
+            s
+        }
+
+    is Event.PickCalibrationKind ->
+        if (s.settings.calibrationWithImu == e.withImu) s else s.copy(settings = s.settings.copy(calibrationWithImu = e.withImu))
+
+    Event.TryAgain ->
+        if (s.pageOpen() && s.calibrationResult != null) s.copy(calibrationResult = null, page = openedPage(PageId.NEW_CALIBRATION, ctx)) else s
 
     is Event.StartCalibration ->
-        if (s.pageOpen() && s.page?.id == PageId.CALIBRATION && s.calibrationResult == null && s.permissions.camera == CameraAccess.GRANTED) {
+        if (s.pageOpen() && s.page?.id == PageId.NEW_CALIBRATION && s.calibrationResult == null && s.permissions.camera == CameraAccess.GRANTED) {
             close(s, ctx).copy(calibrating = Calibrating(ctx.now, withImu = e.withImu))
         } else {
             s
@@ -891,7 +1016,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
 
     Event.MoveAgain -> {
         val result = s.calibrationResult
-        if (s.pageOpen() && s.page?.id == PageId.CALIBRATION && result != null && result.moved && s.imuUsable()) {
+        if (s.pageOpen() && s.page?.id == PageId.NEW_CALIBRATION && result != null && result.moved && s.imuUsable()) {
             close(s, ctx).copy(calibrating = Calibrating(ctx.now, withImu = true, views = result.values.views, movingSince = ctx.now, still = true, redoOf = result))
         } else {
             s
@@ -918,14 +1043,14 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
             calibrating = null,
             calibrationResult = e.result,
             card = null,
-            page = Page(PageId.CALIBRATION, Page.Phase.OPEN, ctx.now, null),
+            page = openedPage(PageId.NEW_CALIBRATION, ctx),
         )
     }
 
     is Event.CalibrationSaved -> {
         val listed = (s.calibrations.filter { it.id != e.calibration.id } + e.calibration).sortedByDescending { it.createdAt }
-        val page = if (s.pageOpen()) Page(PageId.SETTINGS, Page.Phase.OPEN, ctx.now, null) else s.page
-        s.copy(calibrations = listed, settings = s.settings.copy(calibration = e.calibration.id), calibrationResult = null, page = page)
+        val page = if (s.pageOpen()) calibrationPage(s, e.calibration.camera, ctx) else s.page
+        withChosen(s, e.calibration.camera, e.calibration.id).copy(calibrations = listed, calibrationResult = null, page = page)
     }
 
     // A card is only seen on the main screen, so the page gives way to it.
@@ -978,7 +1103,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
         val page = s.page
         // A deleted recording stays hidden while it can still come back.
         val recordings = e.recordings.filter { it.id != s.deleted?.recording?.id }
-        val selected = page?.selected?.takeIf { id -> recordings.any { it.id == id } }
+        val selected = page?.selected?.takeIf { id -> page.id != PageId.RECORDINGS || recordings.any { it.id == id } }
         if (recordings == s.recordings) s else s.copy(recordings = recordings, page = page?.copy(selected = selected))
     }
 
@@ -1170,7 +1295,7 @@ private fun close(s: AppState, ctx: Context): AppState =
 private fun stopCalibrating(s: AppState, ctx: Context): AppState {
     val c = s.calibrating ?: return s
     val result = c.redoOf ?: return s.copy(calibrating = null)
-    return s.copy(calibrating = null, calibrationResult = result, card = null, page = Page(PageId.CALIBRATION, Page.Phase.OPEN, ctx.now, null))
+    return s.copy(calibrating = null, calibrationResult = result, card = null, page = openedPage(PageId.NEW_CALIBRATION, ctx))
 }
 
 /**
@@ -1185,11 +1310,23 @@ private fun nextStage(s: AppState, c: Calibrating, ctx: Context): AppState = whe
     else -> s.copy(calibrating = c.copy(computing = true, still = false))
 }
 
-/** The saved calibrations changed: one that is gone can't stay chosen, nor be asked about. */
+/**
+ * The back button, the close button and the platform's back: from a submenu to the page it belongs
+ * to, from any other page to the main screen. A calibration's result that wasn't saved is dropped.
+ */
+private fun goBack(s: AppState, ctx: Context): AppState {
+    val parent = s.page?.id?.parent ?: return close(s, ctx)
+    val page = if (parent == PageId.CALIBRATION) calibrationPage(s, s.calibrationCamera, ctx) else openedPage(parent, ctx)
+    return s.copy(calibrationResult = null, page = page)
+}
+
+/** The saved calibrations changed: one that is gone can't stay chosen, nor show details. */
 private fun withCalibrations(s: AppState, calibrations: List<Calibration>): AppState {
-    fun kept(id: String?) = id?.takeIf { calibrations.any { c -> c.id == it } }
-    val page = s.page?.let { if (it.id == PageId.SETTINGS) it.copy(selected = kept(it.selected)) else it }
-    return s.copy(calibrations = calibrations, settings = s.settings.copy(calibration = kept(s.settings.calibration)), page = page)
+    fun has(id: String?) = calibrations.any { it.id == id }
+    val page = s.page?.let {
+        if (it.id != PageId.CALIBRATION || it.selected?.startsWith(factoryId("")) == true) it else it.copy(selected = it.selected?.takeIf(::has), confirming = false)
+    }
+    return s.copy(calibrations = calibrations, settings = s.settings.copy(calibrations = s.settings.calibrations.filterValues(::has)), page = page)
 }
 
 /** The deleted recording can't come back any more: its files go and its space is free. */

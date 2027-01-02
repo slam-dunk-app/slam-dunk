@@ -37,8 +37,20 @@ class Scenarios(text: String) {
         val page: PageId? = null,
         /** Index of the selected recording on the recordings page. */
         val selected: Int? = null,
-        /** Index of the chosen calibration; null for the phone's own values. */
-        val calibration: Int? = null,
+        /** Indices of the chosen calibrations, at most one for each camera; none for the factory's. */
+        val calibration: List<Int> = emptyList(),
+        val noCalibrations: Boolean = false,
+        /** On the calibration pages, what shows its details: a saved calibration (by index), "own" (the factory's) or "result". */
+        val details: String? = null,
+        /** The camera being calibrated, by default the one in use; on the calibration page, one shown in full. */
+        val calibrationCamera: String? = null,
+        val calibrationWithImu: Boolean = true,
+        /** The square size a laptop worked out from its screen, in mm; null without one. */
+        val screenSquareMm: Double? = null,
+        /** A calibration in progress; nothing moves it on. */
+        val calibrating: CalibratingSpec? = null,
+        /** A calibration worked out, on the new calibration page: the first fixture's values. */
+        val result: ResultSpec? = null,
         val noRecordings: Boolean = false,
         val frameRate: FrameRateSetting = FrameRateSetting.Auto,
         val exposure: ExposureChoice = ExposureChoice.DEFAULT,
@@ -67,6 +79,12 @@ class Scenarios(text: String) {
         val onLaptops: List<List<Int>> = emptyList(),
     )
 
+    /** [movingFor]: seconds the phone has been moved about for; null while views are taken. */
+    data class CalibratingSpec(val views: Int, val sight: BoardSight, val movingFor: Double? = null, val computing: Boolean = false)
+
+    /** [imu]: what moving about told of the IMU, "found", "noDistance" or an [ImuProblem]; null for the camera alone. */
+    data class ResultSpec(val errorPx: Double, val ownErrorPx: Double? = null, val imu: String? = null)
+
     data class LaptopSpec(val name: String, val connected: Boolean = false, val lastSeenMinutesAgo: Double? = null)
 
     data class SendingSpec(val recording: Int, val laptop: Int, val fraction: Double)
@@ -81,6 +99,12 @@ class Scenarios(text: String) {
         data class Permissions(override val at: Double, val change: Event.PermissionsChanged) : Action
 
         data class StorageFull(override val at: Double) : Action
+
+        /** The views allowed no calibration. */
+        data class CalibrationFailed(override val at: Double) : Action
+
+        /** The file picked to import isn't a calibration. */
+        data class ImportFailed(override val at: Double) : Action
 
         data class FrameRates(override val at: Double, val frameRates: List<Int>) : Action
 
@@ -110,7 +134,7 @@ class Scenarios(text: String) {
     val measurements: Measurements
     private val fixtures: List<Pair<JsonObject, Long>>
 
-    /** Saved calibrations of the camera. None is chosen: the phone's own values are. */
+    /** Saved calibrations. None is chosen: the factory calibration is. */
     private val calibrations: List<Calibration>
     private val profiles: Map<String, JsonObject>
     /** Other devices' cameras, by name, for `cameraSet` and the "cameras" action. */
@@ -148,7 +172,10 @@ class Scenarios(text: String) {
         }
         calibrations = f.getValue("calibrations").jsonArray.mapIndexed { index, it ->
             val o = it.jsonObject
-            Calibration("c$index", o.str("name"), OffsetDateTime.parse(o.str("createdAt")).toInstant().toEpochMilli(), o.num("errorPx"), values(o.obj("values")))
+            Calibration(
+                "c$index", o.str("camera"), o.str("name"), OffsetDateTime.parse(o.str("createdAt")).toInstant().toEpochMilli(),
+                o.num("errorPx"), values(o.obj("values")), o["ownErrorPx"]?.jsonPrimitive?.double,
+            )
         }
         stills = root.getValue("stills").jsonArray.map { scenario(it.jsonObject, video = false) }
         videos = root.getValue("videos").jsonArray.map { scenario(it.jsonObject, video = true) }
@@ -206,11 +233,23 @@ class Scenarios(text: String) {
             permissions = Permissions(spec.camera, spec.motion, spec.location, spec.localNetwork),
             settings = Settings(
                 spec.imu, spec.gps, spec.magnetometer, spec.barometer, spec.frameRate, spec.cameraChoice, spec.exposure, spec.grid, spec.losslessImages,
-                spec.calibration?.let { calibrations.getOrNull(it)?.id },
+                spec.calibration.associate { calibrations[it].camera to calibrations[it].id },
+                calibrationWithImu = spec.calibrationWithImu,
+                boardSquareMm = spec.screenSquareMm ?: BOARD_SQUARE_MM,
+                boardSquareFrom = if (spec.screenSquareMm != null) BoardSquareFrom.SCREEN else BoardSquareFrom.GUESS,
             ),
             measurements = m,
             recordings = recordings,
-            calibrations = calibrations,
+            calibrations = if (spec.noCalibrations) emptyList() else calibrations,
+            calibrationCamera = if (spec.page == PageId.NEW_CALIBRATION || spec.calibrating != null) spec.calibrationCamera ?: used?.id else null,
+            calibrating = spec.calibrating?.let { c ->
+                val movedMs = c.movingFor?.let { it * 1000 }
+                Calibrating(
+                    now, withImu = movedMs != null, views = c.views, sight = c.sight, movingSince = movedMs?.let { now - it },
+                    still = movedMs != null && movedMs < CALIBRATION_STILL_MS, computing = c.computing,
+                )
+            },
+            calibrationResult = spec.result?.let(::result),
             recording = spec.recordingFor?.let {
                 ActiveRecording(
                     "scenario", now - it * 1000, nowMs - Math.round(it * 1000),
@@ -219,9 +258,31 @@ class Scenarios(text: String) {
                     cameraInUse(spec.cameraChoice, cameras)?.id,
                 )
             },
-            page = spec.page?.let { Page(it, Page.Phase.OPEN, now - SETTLE, selected) },
+            page = spec.page?.let {
+                Page(
+                    it, Page.Phase.OPEN, now - SETTLE,
+                    selected = selected ?: when (spec.details) {
+                        null -> null
+                        "own" -> factoryId(spec.calibrationCamera ?: used?.id.orEmpty())
+                        "result" -> RESULT
+                        else -> "c${spec.details}"
+                    },
+                    camera = spec.calibrationCamera.takeIf { _ -> it == PageId.CALIBRATION },
+                )
+            },
             laptops = laptops,
             sending = sending,
+        )
+    }
+
+    private fun result(r: ResultSpec): CalibrationResult {
+        val values = calibrations.first().values
+        val found = r.imu == "found" || r.imu == "noDistance"
+        return CalibrationResult(
+            r.errorPx, r.ownErrorPx,
+            values.copy(imu = if (found) values.imu?.copy(distanceMeasured = r.imu == "found") else null),
+            moved = r.imu != null,
+            imuProblem = if (found || r.imu == null) null else named(r.imu, ImuProblem.entries),
         )
     }
 
@@ -233,9 +294,12 @@ class Scenarios(text: String) {
     private fun withProfile(name: String?): Measurements {
         val p = profiles[name ?: return measurements] ?: error("scenarios.json: no profile $name")
         val m = measurements
+        val cameras = p["cameraSet"]?.jsonPrimitive?.content?.let { cameraSet(it, "profile $name") } ?: m.cameras
+        val camera = p["camera"]?.jsonObject
         return m.copy(
-            cameras = p["cameraSet"]?.jsonPrimitive?.content?.let { cameraSet(it, "profile $name") } ?: m.cameras,
-            camera = p["camera"]?.jsonObject?.let { camera(it, m.camera) } ?: m.camera,
+            // A profile's factory calibration holds for all its cameras.
+            cameras = if (camera != null && "own" in camera) camera(camera, m.camera).let { c -> cameras.map { it.copy(own = c.own) } } else cameras,
+            camera = camera?.let { camera(it, m.camera) } ?: m.camera,
             imu = p["imu"]?.jsonObject?.let { imu(it, m.imu) } ?: m.imu,
             gps = p["gps"]?.jsonObject?.let(::gps) ?: m.gps,
             magnetometer = stream(p, "magnetometer", m.magnetometer),
@@ -251,7 +315,7 @@ class Scenarios(text: String) {
 
     private fun scenario(o: JsonObject, video: Boolean): Scenario {
         val s = o["state"]?.jsonObject ?: JsonObject(emptyMap())
-        fun <E : Enum<E>> enum(key: String, values: Array<E>): E? = s[key]?.jsonPrimitive?.content?.let { v -> values.first { it.name.equals(v, ignoreCase = true) } }
+        fun <E : Enum<E>> enum(key: String, values: Array<E>): E? = s[key]?.jsonPrimitive?.content?.let { named(it, values.toList()) }
         val spec = StateSpec(
             feed = s["feed"]?.jsonPrimitive?.content ?: DEFAULT_FEED,
             camera = enum("camera", CameraAccess.entries.toTypedArray()) ?: CameraAccess.GRANTED,
@@ -266,7 +330,25 @@ class Scenarios(text: String) {
             recordingFor = s["recordingFor"]?.jsonPrimitive?.double,
             page = enum("page", PageId.entries.toTypedArray()),
             selected = s["selected"]?.jsonPrimitive?.int,
-            calibration = s["calibration"]?.jsonPrimitive?.int,
+            calibration = when (val c = s["calibration"]) {
+                null -> emptyList()
+                is JsonArray -> c.map { it.jsonPrimitive.int }
+                else -> listOf(c.jsonPrimitive.int)
+            },
+            noCalibrations = s["calibrations"]?.jsonPrimitive?.content == "none",
+            details = s["details"]?.jsonPrimitive?.content,
+            calibrationCamera = s["calibrationCamera"]?.jsonPrimitive?.content,
+            calibrationWithImu = s["calibrationWithImu"]?.jsonPrimitive?.boolean ?: true,
+            screenSquareMm = s["screenSquareMm"]?.jsonPrimitive?.double,
+            calibrating = s["calibrating"]?.jsonObject?.let { c ->
+                CalibratingSpec(
+                    c.num("views").toInt(), named(c.str("sight"), BoardSight.entries),
+                    c["movingFor"]?.jsonPrimitive?.double, c["computing"]?.jsonPrimitive?.boolean ?: false,
+                )
+            },
+            result = s["result"]?.jsonObject?.let { r ->
+                ResultSpec(r.num("errorPx"), r["ownErrorPx"]?.jsonPrimitive?.double, r["imu"]?.jsonPrimitive?.content)
+            },
             noRecordings = s["recordings"]?.jsonPrimitive?.content == "none",
             frameRate = s["frameRate"]?.jsonPrimitive?.let {
                 if (it.content == "auto") FrameRateSetting.Auto else FrameRateSetting.Manual(it.int)
@@ -298,6 +380,8 @@ class Scenarios(text: String) {
                 "tap" -> Action.Tap(at, ao.str("target"))
                 "back" -> Action.Back(at)
                 "storageFull" -> Action.StorageFull(at)
+                "calibrationFailed" -> Action.CalibrationFailed(at)
+                "importFailed" -> Action.ImportFailed(at)
                 "frameRates" -> Action.FrameRates(at, ao.rates("set"))
                 "cameras" -> Action.Cameras(at, cameraSet(ao.str("set"), o.str("name")))
                 "code" -> Action.Code(at, ao.str("laptop"))
@@ -346,6 +430,10 @@ class Scenarios(text: String) {
         const val SETTLE = 2000.0
         const val DEFAULT_FEED = "bright"
 
+        /** The one of [values] with this name, in the scenarios' camelCase: "newCalibration" for NEW_CALIBRATION. */
+        fun <E : Enum<E>> named(name: String, values: List<E>): E =
+            values.firstOrNull { it.name.replace("_", "").equals(name, ignoreCase = true) } ?: error("scenarios.json: $name isn't one of $values")
+
         /** A camera from [o], with what it leaves out from [base]. */
         private fun camera(o: JsonObject, base: Measurements.Camera) = Measurements.Camera(
             height = o["height"]?.jsonPrimitive?.int ?: base.height,
@@ -379,6 +467,7 @@ class Scenarios(text: String) {
                 main = o["main"]?.jsonPrimitive?.boolean ?: false,
                 frameRates = o.rates("frameRates"),
                 autoFrameRates = o["autoFrameRates"]?.let { o.rates("autoFrameRates") },
+                own = (o["own"] as? JsonObject)?.let(::own),
                 capabilities = o["capabilities"]?.jsonObject?.let { c ->
                     CapabilityPatch(
                         manualExposure = c["manualExposure"]?.jsonPrimitive?.boolean,

@@ -46,6 +46,12 @@ function run(action: Action, target: App): void {
     case "storageFull":
       target.dispatch({ type: "storageFull" });
       break;
+    case "calibrationFailed":
+      target.dispatch({ type: "calibrationComputed", result: null });
+      break;
+    case "importFailed":
+      target.dispatch({ type: "importFailed" });
+      break;
     case "frameRates":
       target.dispatch({ type: "frameRatesChanged", frameRates: action.set });
       break;

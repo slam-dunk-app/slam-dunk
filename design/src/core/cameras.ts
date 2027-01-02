@@ -7,6 +7,7 @@
  * so all of them name a camera the same way.
  */
 
+import type { OwnValues } from "./state.ts";
 import type { FrameRate } from "./frame-rate.ts";
 
 export type Facing = "back" | "front";
@@ -54,6 +55,8 @@ export interface Camera {
   readonly fovDeg: number | null;
   /** The camera its facing's 1× is: the one the system camera app opens with. */
   readonly main: boolean;
+  /** Its factory calibration, where it differs from the one in `measurements.camera`. */
+  readonly own?: OwnValues;
   /** The rates of FRAME_RATES it can do (behaviour.md, "Frame rate"). */
   readonly frameRates: readonly FrameRate[];
   /**

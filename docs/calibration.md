@@ -17,37 +17,45 @@ use typical values for phones.
 
 ## In the app
 
-1. **Show the board on a laptop or PC.** In the [hub](../hub/README.md),
+In the app, open **Settings → Calibration**. It lists the phone's cameras, the
+one in use first, each with its saved calibrations and its factory
+calibration, which is what the phone itself reports. **Calibrate** starts a
+new one for that camera; if the camera isn't the one in use, the app switches
+to it until you're done.
+
+1. **Camera**, or **Camera and IMU**. The second is there only if the IMU can
+   be used: it is on, the phone has one, motion sensors are allowed, and its
+   timestamps are on the camera's clock.
+2. **Show the board on a laptop or PC.** In the [hub](../hub/README.md),
    click **Calibration board**: it fills the screen. With the phone connected
-   to the hub, the board opens by itself when you open the calibration page in
-   the app, and closes when you're done (or a minute after losing the phone).
+   to the hub, the board opens by itself when you tap Calibrate in the app,
+   and closes when you're done (or a minute after losing the phone).
    Click **Full screen** there for the largest board: browsers allow that
    only after a click. A screen is flat by
-   itself; a board that bends gives wrong values. Without the hub, **Settings
-   → Calibrate → Print board** in the app opens the system's print dialog,
+   itself; a board that bends gives wrong values. Without the hub, **Print it
+   instead** in the app opens the system's print dialog,
    which also saves the board as a PDF. Open that full screen, or print it
    and fix the print on something flat. For the camera alone any size works:
    the values don't depend on how large the board is, only on its squares
    being square.
-2. **Camera**, or **Camera and IMU**. The second is there only if the IMU can
-   be used: it is on, the phone has one, motion sensors are allowed, and its
-   timestamps are on the camera's clock. It needs the board's true size. With
-   the phone connected, the hub fills it in ([below](#how-it-works)); if its
-   page still asks you to measure, or for a print, measure the side of one of
-   the large black squares with a ruler, on the screen or the print (printers
-   scale a little; on A4 at its size it is 35 mm), and enter it under **Side of
-   a large black square (mm)**. The app keeps it for the next time.
-3. **Show the board** to the camera from many sides: near and far, tilted,
+3. **Camera and IMU only: the square size.** The IMU needs the board's true
+   size. With the phone connected, the hub fills it in
+   ([below](#how-it-works)); if its page still asks you to measure, or for a
+   print, measure the side of one of the large black squares with a ruler, on
+   the screen or the print (printers scale a little; on A4 at its size it is
+   35 mm), and enter it in mm. The app keeps it for the next time.
+4. **Start**, and point the camera at the board.
+5. **Take 30 views** of the board from many sides: near and far, tilted,
    and in every part of the picture, the edges too (that is where distortion
-   shows). While calibrating the screen shows the camera's whole image, not
+   shows). Hold still for each: the app takes a view by itself when the board
+   is still and somewhere it hasn't been yet. While calibrating the screen
+   shows the camera's whole image, not
    the cut that otherwise fills the screen, so the board is seen wherever
    the camera sees it. A hint says what to do next, and a dot stays on every
    corner of the board in the views taken, so the parts of the image the
-   board hasn't been in yet stand out.
-4. **Hold still** for each view. The app takes a view by itself when the
-   board is still and somewhere it hasn't been yet, 30 in all. The record
+   board hasn't been in yet stand out. The record
    button ends earlier (with at least 15 views), and back gives up.
-5. **Camera and IMU only: then move** for 60 seconds, the board in view. The
+6. **Camera and IMU only: then move** for 60 seconds, the board in view. The
    pill counts the seconds down; the record button ends earlier. Hold the
    phone still for the first 3 seconds, which tell the gyroscope's bias and
    which way gravity points. Then turn the phone about each of its axes and
@@ -56,12 +64,12 @@ use typical values for phones.
    most 3 ms, so the board stays sharp. That needs an exposure time set in
    the settings (the default): with Automatic exposure or At start the phone
    exposes, and the app can't shorten it.
-6. **Name and save.** The page shows the accuracy, which is the reprojection
+7. **Name and save.** The page shows the accuracy, which is the reprojection
    error: how far the board's corners lie from where the values put them
    (below 0.5 px is good, below 1 px usable). It is measured on views that
-   were kept out of the calibration (see below). Where the phone reports
-   values of its own, it shows how those do on the same views, and then the
-   values that were found (see below). If the moving didn't tell the
+   were kept out of the calibration (see below). Where the phone has a
+   factory calibration, it shows how that does on the same views. **Details**
+   has the values that were found (see below). If the moving didn't tell the
    distance to the IMU, or nothing about the IMU at all, it says so, and why:
    the board was seen in too few frames, the phone turned too little about
    some axis, or the camera's turning and the gyroscope's didn't agree. The
@@ -69,10 +77,10 @@ use typical values for phones.
    seconds again with the views as they are; what the first time found is
    kept unless the second finds more.
 
-The values are shown again on the settings page, below the calibration that
-is chosen. With "Phone's own values" chosen, what the phone itself reports is
-shown there instead, and what it doesn't report is named: a phone may report
-how the camera sits to the IMU and nothing of the lens.
+The chevron beside a calibration on the calibration page shows its values,
+next to those of the factory calibration if there is one, to compare. The
+factory calibration's own details name what the phone doesn't report: it may
+report how the camera sits to the IMU and nothing of the lens.
 
 - **The lens:** its model, focal length, optical centre and distortion; the
   number of views it was calibrated with and tested on; and how well it fits
@@ -87,16 +95,16 @@ how the camera sits to the IMU and nothing of the lens.
   Both describe the same phone, so more than a degree or two means one of
   them is wrong.
 - **Camera from IMU**, in centimetres: a few, never more than the phone is
-  large. For the phone's own values, only if it gives it from the gyroscope;
+  large. For the factory calibration, only if the phone gives it from the gyroscope;
   otherwise "not reported".
 - **Time offset**, in milliseconds: a few, or a few tens.
 - **Board squares:** the square size the calibration was made with.
 
 Calibrating twice should give nearly the same values.
 
-Recordings carry the calibration chosen on the settings page: a saved one, or
-the phone's own values. The newest saved calibration is chosen when it is
-saved. A phone that reports nothing and has no calibration chosen shows
+Recordings carry the calibration chosen for their camera: a saved one, or the
+factory calibration. The app keeps a choice for each camera, and chooses a
+calibration when it is saved. A phone that reports nothing and has no calibration chosen shows
 "Camera not calibrated" as a problem, but still records; its recordings carry
 a rough estimate of the intrinsics ([recorder](recorder.md#camera)).
 
@@ -233,9 +241,9 @@ when it was saved:
 
 `device`, `camera` and `image_size` are recording.yaml's `device.model`,
 `camera.id` and the size of the recorded images: a calibration holds for that
-camera at that size only, and the app lists only those that fit. `intrinsics`
+camera at that size only, and the app lists it with the camera it fits. `intrinsics`
 and `distortion` are as in recording.yaml. `device_error_px`, if present, is
-the error of the phone's own values on the same views. The last five are
+the error of the factory calibration on the same views. The last five are
 there only if the calibration found how the camera sits to the IMU (a
 calibration of the camera alone has none of them): `T_imu_camera` as in
 recording.yaml, `time_offset_s`, `imu_distance_measured` (if false, the
@@ -251,10 +259,21 @@ calibration serves recordings at any exposure. It is not recording.yaml's
 ([In a recording](#in-a-recording)). A file made elsewhere and imported has
 to hold the same.
 
-**Import** on the settings page takes such a file from anywhere on the phone:
-one made on another phone of the same model, or one from before a reinstall
-(Android doesn't let a reinstalled app see the files of the old install, but
-the file picker does).
+**Share**, among a calibration's details, hands this file to another app,
+named like the calibration; **Save** in the share sheet puts it in a folder of
+your choice. The factory calibration can be shared too, if the
+phone reports both intrinsics and distortion. Its file has only what the phone
+really reports: no `error_px`, `views` or `time_offset_s`, and `T_imu_camera`
+only if the phone gives the rotation, with `imu_distance_measured` saying
+whether it gives the position as well.
+
+**Import** on the calibration page takes such a file from anywhere on the
+phone: one made on another phone of the same model, or one from before a
+reinstall (Android doesn't let a reinstalled app see the files of the old
+install, but the file picker does). The app finds the camera it is for by
+`device`, `camera` and `image_size`, and refuses a file that fits none. These
+name a phone model, not one phone: on another phone of the model the values
+are close, but not its own.
 
 ### Looking into a calibration
 
@@ -284,7 +303,7 @@ doesn't let a reinstalled app overwrite files an earlier install wrote):
 ## In a recording
 
 The chosen calibration goes into recording.yaml as `camera.calibration`,
-next to the phone's own values in `camera.device`, and where it came from
+next to the factory calibration in `camera.device`, and where it came from
 into `extra.calibration`:
 
 ```yaml

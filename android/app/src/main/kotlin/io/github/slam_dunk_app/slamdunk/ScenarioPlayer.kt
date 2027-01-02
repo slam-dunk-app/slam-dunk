@@ -82,6 +82,8 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
         when (a) {
             is Scenarios.Action.Back -> dispatch(Event.Back)
             is Scenarios.Action.StorageFull -> dispatch(Event.StorageFull)
+            is Scenarios.Action.CalibrationFailed -> dispatch(Event.CalibrationComputed(null))
+            is Scenarios.Action.ImportFailed -> dispatch(Event.ImportFailed)
             is Scenarios.Action.Permissions -> dispatch(a.change)
             is Scenarios.Action.FrameRates -> dispatch(Event.FrameRatesChanged(a.frameRates))
             is Scenarios.Action.Cameras -> dispatch(Event.CamerasChanged(a.cameras))
@@ -96,11 +98,12 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
 
     private fun tap(target: String) {
         val s = state.value
-        val (kind, arg) = target.split(":").let { it[0] to it.getOrNull(1) }
+        val (kind, arg) = target.split(":", limit = 2).let { it[0] to it.getOrNull(1) }
         when (kind) {
             "status" -> dispatch(Event.TapDrop(PageId.STATUS))
             "recordings" -> dispatch(Event.TapDrop(PageId.RECORDINGS))
             "settings" -> dispatch(Event.TapDrop(PageId.SETTINGS))
+            // The close button, or a submenu's back button: the open page alone decides what it does.
             "close" -> s.page?.let { dispatch(Event.TapDrop(it.id)) }
             "shutter" -> dispatch(Event.TapShutter)
             "dismiss" -> dispatch(Event.DismissCard)
@@ -112,7 +115,12 @@ class ScenarioPlayer(private val context: Context, renderer: GlassRenderer, priv
             "grid" -> dispatch(Event.PickGrid(arg!!.toInt()))
             "compression" -> dispatch(Event.PickCompression(arg == "lossless"))
             "camera" -> dispatch(Event.PickCamera(arg!!))
-            "open" -> dispatch(Event.OpenPage(PageId.valueOf(arg!!.uppercase())))
+            "open" -> dispatch(Event.OpenPage(Scenarios.named(arg!!, PageId.entries)))
+            "calibration-camera" -> dispatch(Event.ToggleCalibrationCamera(arg!!))
+            "new-calibration" -> dispatch(Event.NewCalibration(arg!!))
+            "kind" -> dispatch(Event.PickCalibrationKind(arg == "imu"))
+            "details" -> dispatch(Event.ToggleDetails(arg!!))
+            "ask-delete" -> dispatch(Event.AskDeleteCalibration(arg!!))
             "select" -> s.recordings.getOrNull(arg!!.toInt())?.let { dispatch(Event.SelectRecording(it.id)) }
             "delete" -> s.page?.selected?.let { dispatch(Event.DeleteRecording(it)) }
             "undo" -> dispatch(Event.UndoDelete)

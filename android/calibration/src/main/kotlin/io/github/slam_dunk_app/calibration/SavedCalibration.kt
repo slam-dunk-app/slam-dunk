@@ -22,7 +22,8 @@ import kotlinx.serialization.json.putJsonObject
 /**
  * A calibration as it is kept and passed on: one JSON file (docs/calibration.md, "The file").
  * It names the camera it was made with, because the values hold for that camera at that image
- * size only.
+ * size only. A factory calibration passed on is one too: what its phone reports, measured on no
+ * views, so without errors, [views] and a time offset.
  */
 data class SavedCalibration(
     val name: String,
@@ -39,14 +40,14 @@ data class SavedCalibration(
      * calibration found them, how the camera sits to the IMU and the offset between their clocks.
      */
     val parameters: CameraParameters,
-    /** Its reprojection error on the views it was fitted to. */
-    val errorPx: Double,
-    /** The number of views taken for it: those it was fitted to and those it was tested on. */
-    val views: Int,
+    /** Its reprojection error on the views it was fitted to; null for a factory calibration. */
+    val errorPx: Double? = null,
+    /** The number of views taken for it: those it was fitted to and those it was tested on; 0 for a factory calibration. */
+    val views: Int = 0,
     /** Its reprojection error on the [testViews] views kept out of the fit; null if none were. */
     val testErrorPx: Double? = null,
     val testViews: Int = 0,
-    /** The error of the phone's own values on the same views, if it reports any. */
+    /** The error of the factory calibration on the same views, if the phone reports one. */
     val deviceErrorPx: Double? = null,
     /** With the IMU: whether the distance between it and the camera was measured (if not, it is zero). */
     val imuDistanceMeasured: Boolean? = null,
@@ -58,6 +59,13 @@ data class SavedCalibration(
     /** Whether the values hold for this camera of this phone model at this image size. */
     fun fits(device: String, camera: String, width: Int, height: Int): Boolean =
         this.device == device && this.camera == camera && this.width == width && this.height == height
+
+    /**
+     * Whether [other] is the same calibration, passed on and back. A factory calibration is the
+     * same whenever it was passed on.
+     */
+    fun sameAs(other: SavedCalibration): Boolean =
+        this == if (views == 0) other.copy(createdAt = createdAt) else other
 
     fun toJson(): String = FORMAT.encodeToString(
         JsonElement.serializer(),
@@ -77,8 +85,8 @@ data class SavedCalibration(
                 put("model", parameters.distortion!!.model.yaml)
                 putJsonArray("values") { parameters.distortion!!.values.forEach { add(it) } }
             }
-            put("error_px", errorPx)
-            put("views", views)
+            errorPx?.let { put("error_px", it) }
+            if (views > 0) put("views", views)
             testErrorPx?.let {
                 put("test_error_px", it)
                 put("test_views", testViews)
@@ -117,8 +125,8 @@ data class SavedCalibration(
                     o["T_imu_camera"]?.jsonArray?.map { row -> row.jsonArray.map { it.jsonPrimitive.double } },
                     o["time_offset_s"]?.jsonPrimitive?.double,
                 ),
-                errorPx = o.getValue("error_px").jsonPrimitive.double,
-                views = o.getValue("views").jsonPrimitive.int,
+                errorPx = o["error_px"]?.jsonPrimitive?.double,
+                views = o["views"]?.jsonPrimitive?.int ?: 0,
                 testErrorPx = o["test_error_px"]?.jsonPrimitive?.double,
                 testViews = o["test_views"]?.jsonPrimitive?.int ?: 0,
                 deviceErrorPx = o["device_error_px"]?.jsonPrimitive?.double,

@@ -41,10 +41,13 @@ fun closePosition(v: Viewport): Box {
     return round(v.width - v.safe.right - edge.side - drop.close / 2, v.safe.top + edge.top + drop.status / 2, drop.close)
 }
 
+/** Where that drop goes on a submenu to become its back button: top left, over the status drop's place. */
+fun backPosition(v: Viewport): Box = closePosition(v).copy(x = restingLayout(v).getValue(DropId.STATUS).x)
+
 fun PageId.drop(): DropId = when (this) {
     PageId.STATUS -> DropId.STATUS
     PageId.RECORDINGS -> DropId.RECORDINGS
-    PageId.SETTINGS, PageId.CALIBRATION -> DropId.SETTINGS
+    PageId.SETTINGS, PageId.CALIBRATION, PageId.NEW_CALIBRATION -> DropId.SETTINGS
 }
 
 fun layout(s: AppState, v: Viewport): Map<DropId, Box> {
@@ -64,9 +67,11 @@ fun layout(s: AppState, v: Viewport): Map<DropId, Box> {
         )
     }
     if (page != null && s.pageOpen()) {
-        // Every drop melts away except the one that opened the page, which becomes its close button.
+        // Every drop melts away except the one that opened the page, which becomes its close
+        // button, or on a submenu its back button.
         val origin = page.id.drop()
-        return DROPS.associateWith { id -> if (id == origin) closePosition(v) else hide(rest.getValue(id)) }
+        val top = if (page.id.parent != null) backPosition(v) else closePosition(v)
+        return DROPS.associateWith { id -> if (id == origin) top else hide(rest.getValue(id)) }
     }
     return rest
 }

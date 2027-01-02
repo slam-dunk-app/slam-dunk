@@ -19,6 +19,8 @@ and joins. The `stroke-width` in each file is the default for drops
 | `magnetometer.svg`, `barometer.svg`               | Status rows                        |
 | `camera-off.svg`                                  | Camera message                     |
 | `folder.svg`, `share.svg`, `delete.svg`           | Recordings page                    |
+| `back.svg`                                        | Back button of a submenu           |
+| `chevron.svg`                                     | Opens a submenu; turned, details   |
 | `download.svg`                                    | Recordings page (web)              |
 | `laptop.svg`                                      | Pairing card, laptops in settings  |
 

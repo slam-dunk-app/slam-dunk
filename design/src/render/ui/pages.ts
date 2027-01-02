@@ -4,12 +4,17 @@
  */
 
 import {
+  CALIBRATION_KINDS,
   calibrationDetail,
+  calibrationInUse,
+  calibrationCameras,
   calibrationName,
+  boardSquareText,
   calibrationSteps,
   calibrationValues,
   cameraLabel,
   cameraChoice,
+  canShareOwnValues,
   cameraNote,
   cameraOptions,
   capabilities,
@@ -21,6 +26,7 @@ import {
   gridLabel,
   gridSegment,
   issues,
+  newCalibrationIntro,
   laptopDetail,
   ownValues,
   ownValuesDetail,
@@ -31,26 +37,35 @@ import {
   exposureLine,
   SETTINGS,
   TEXT,
+  type CalibrationCamera,
   type Capability,
+  type Fact,
   type Has,
   type IconName,
   type Issue,
   type Note,
   type Row,
+  type Step,
 } from "../../core/content.ts";
 import { FRAME_RATES, unavailableChoice } from "../../core/frame-rate.ts";
 import { EXPOSURE_CHOICES, choiceInUse, unavailableExposure } from "../../core/exposure.ts";
+import { usable } from "../../core/cameras.ts";
 import { GRIDS } from "../../core/grid.ts";
 import {
   cameraCapabilities,
   chosenCalibration,
   exposureFits,
+  factoryId,
+  factoryValues,
   frameRate,
   grid,
   imuUsable,
   possibleRates,
+  savedCalibrations,
   toggleOn,
+  RESULT,
   type AppState,
+  type CalibrationResult,
   type PageId,
   type Thumbnail,
   type Toggle,
@@ -81,7 +96,10 @@ export function pageContent(
   const title = h(
     "h2",
     { id: PAGE_TITLE_ID, class: "page-title", tabindex: -1 },
-    TEXT.pageTitle[id],
+    // A calibration's result has its verdict for a title.
+    id === "newCalibration" && s.calibrationResult
+      ? resultSummary(s.calibrationResult).verdict
+      : TEXT.pageTitle[id],
   );
   const view =
     id === "recordings"
@@ -93,8 +111,10 @@ export function pageContent(
       : id === "settings"
         ? settings(s, ctx)
         : id === "calibration"
-          ? calibration(s, ctx)
-          : view?.element;
+          ? calibrations(s, ctx)
+          : id === "newCalibration"
+            ? newCalibration(s, ctx)
+            : view?.element;
   return { element: h("div", { class: "page-content" }, title, body), recordings: view };
 }
 
@@ -264,13 +284,14 @@ function settings(s: AppState, ctx: PageContext): HTMLElement {
       ),
     );
   };
-  // The camera first: the frame rates depend on it.
+  // Calibration on top, easy to find; then the camera: the frame rates depend on it.
   return h(
     "div",
     {},
     h(
       "div",
       { class: "rows" },
+      calibrationRow(s),
       cameraGroup(s, toggle),
       h("div", { class: "setting-group" }, toggle("autoFrameRate"), ...frameRates(s)),
       h("div", { class: "setting-group" }, title("exposure"), ...exposure(s)),
@@ -283,7 +304,6 @@ function settings(s: AppState, ctx: PageContext): HTMLElement {
       s.measurements.barometer !== null ? toggle("barometer") : null,
       s.web ? null : laptops(s, ctx),
     ),
-    ...calibrationChoice(s, ctx),
   );
 }
 
@@ -362,12 +382,8 @@ function laptops(s: AppState, ctx: PageContext): HTMLElement {
   );
 }
 
-/** Lines of small print: what a calibration found. */
-const facts = (lines: readonly string[]) =>
-  h("div", { class: "facts" }, ...lines.map((line) => h("small", {}, line)));
-
 /** A glass pill with an icon, as the actions of an open recording. */
-const pill = (action: string, name: IconName, label: string, extra = "") =>
+const pill = (action: string, name: IconName | null, label: string, extra = "") =>
   h(
     "button",
     {
@@ -376,21 +392,190 @@ const pill = (action: string, name: IconName, label: string, extra = "") =>
       "data-action": action,
       "data-key": action,
     },
-    icon(name, T.size.icon.action, T.size.icon.dropStroke),
+    name && icon(name, T.size.icon.action, T.size.icon.dropStroke),
     label,
   );
 
-const pills = (...children: HTMLElement[]) =>
+/** The white pill of a page's main action. */
+const primary = (action: string, label: string) =>
+  h(
+    "button",
+    {
+      type: "button",
+      class: "action wide pressable",
+      "data-action": action,
+      "data-key": action,
+    },
+    label,
+  );
+
+const pills = (...children: (HTMLElement | null)[]) =>
   h("div", { class: "recording-actions page-actions" }, ...children);
 
+/** At the top of the settings: what recordings carry, and the way to the calibration page. */
+function calibrationRow(s: AppState): HTMLElement {
+  const inUse = calibrationInUse(s);
+  return h(
+    "button",
+    {
+      type: "button",
+      class: "row row-link",
+      "data-action": "open:calibration",
+      "data-key": "open-calibration",
+    },
+    h(
+      "span",
+      { class: "row-text" },
+      h("b", {}, TEXT.calibration),
+      h("small", { class: inUse.level === "warning" ? "setting-note-warning" : "" }, inUse.text),
+    ),
+    h("span", { class: "chevron" }, icon("chevron", T.size.icon.action, T.size.icon.dropStroke)),
+  );
+}
+
 /**
- * On the settings page: which calibration recordings carry, the phone's own values or a saved
- * one, and the ways to more of them.
+ * A calibration's values: names on the left, values on the right; beside them the factory
+ * calibration's, if there is any to compare with.
  */
-function calibrationChoice(s: AppState, ctx: PageContext): HTMLElement[] {
-  const chosen = chosenCalibration(s)?.id ?? null;
-  // A null id stands for the phone's own values.
-  const choice = (id: string | null, name: string, detail: string, dimmed = false) =>
+function factTable(facts: readonly Fact[]): HTMLElement {
+  const compared = facts.some((f) => f.factory !== null);
+  const cell = (lines: readonly string[] | null, name: string) =>
+    h("td", { class: name }, ...(lines ?? []).map((line) => h("div", {}, line)));
+  return h(
+    "table",
+    { class: "facts" },
+    compared &&
+      h(
+        "thead",
+        {},
+        h(
+          "tr",
+          {},
+          h("td", {}),
+          h("th", { scope: "col" }, TEXT.measured),
+          h("th", { scope: "col" }, TEXT.factory),
+        ),
+      ),
+    h(
+      "tbody",
+      {},
+      ...facts.map((f) =>
+        h(
+          "tr",
+          {},
+          h("th", { scope: "row" }, f.label),
+          cell(f.value, "fact-value"),
+          compared && cell(f.factory, "fact-factory"),
+        ),
+      ),
+    ),
+  );
+}
+
+/** The chevron of what opens below it, turned while it is open. */
+const expandChevron = (open: boolean) =>
+  h(
+    "span",
+    { class: `chevron chevron-down${open ? " chevron-up" : ""}` },
+    icon("chevron", T.size.icon.action, T.size.icon.dropStroke),
+  );
+
+/** The chevron that shows the details below it, or hides them. */
+const detailsButton = (id: string, open: boolean, label: string, ...content: HTMLElement[]) =>
+  h(
+    "button",
+    {
+      type: "button",
+      class: content.length ? "row row-link" : "details-button",
+      "aria-expanded": String(open),
+      "aria-label": label,
+      "data-action": `details:${id}`,
+      "data-key": `details-${id}`,
+    },
+    ...content,
+    expandChevron(open),
+  );
+
+/**
+ * The calibration page: the camera in use with its calibrations; below, smaller, the other
+ * cameras with what each goes by, one of them opened like the first.
+ */
+function calibrations(s: AppState, ctx: PageContext): HTMLElement {
+  const { inUse, others } = calibrationCameras(s);
+  if (!inUse) return h("p", { class: "setting-note" }, TEXT.camerasLater);
+  const note = calibrationInUse(s);
+  return h(
+    "div",
+    {},
+    h(
+      "section",
+      { class: "camera-in-use", "aria-label": inUse.name },
+      h(
+        "div",
+        { class: "camera-head" },
+        h("h3", { class: "camera-name" }, inUse.name),
+        others.length > 0 && h("span", { class: "camera-note" }, TEXT.inUse),
+      ),
+      note.level === "warning" && h("small", { class: "setting-note-warning" }, note.text),
+      ...cameraCalibrations(s, inUse, ctx),
+    ),
+    others.length > 0 &&
+      h(
+        "section",
+        { class: "other-cameras", "aria-label": TEXT.otherCameras },
+        h("h3", { class: "camera-note" }, TEXT.otherCameras),
+        h(
+          "div",
+          { class: "rows" },
+          ...others.map((c) => {
+            const open = s.page?.camera === c.camera.id;
+            return h(
+              "div",
+              { class: open ? "other-camera other-camera-open" : "other-camera" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  class: "row row-link",
+                  "aria-expanded": String(open),
+                  "data-action": `calibration-camera:${c.camera.id}`,
+                  "data-key": `calibration-camera-${c.camera.id}`,
+                },
+                h(
+                  "span",
+                  { class: "row-text" },
+                  h("b", {}, c.name),
+                  !open && h("small", {}, c.detail),
+                ),
+                expandChevron(open),
+              ),
+              ...(open ? cameraCalibrations(s, c, ctx) : []),
+            );
+          }),
+        ),
+      ),
+  );
+}
+
+/**
+ * A camera's ways to more calibrations, on top so that they stay in place however many there are;
+ * then its saved ones and the factory calibration, one of them chosen, each with its details.
+ */
+function cameraCalibrations(
+  s: AppState,
+  { camera, name }: CalibrationCamera,
+  ctx: PageContext,
+): HTMLElement[] {
+  const chosen = chosenCalibration(s, camera)?.id ?? null;
+  const own = factoryValues(s, camera);
+  const ownFacts = ownValues(own);
+  const ownId = factoryId(camera.id);
+  const shown = (id: string) => s.page?.selected === id;
+  const choice = (
+    id: string,
+    o: { action: string; name: string; detail: string; on: boolean; dimmed?: boolean },
+    details: boolean,
+  ) =>
     h(
       "div",
       { class: "choice" },
@@ -400,133 +585,217 @@ function calibrationChoice(s: AppState, ctx: PageContext): HTMLElement[] {
           type: "button",
           class: "choice-button",
           role: "radio",
-          "aria-checked": String(chosen === id),
-          "data-action": `choose:${id ?? ""}`,
-          "data-key": `choose-${id ?? "own"}`,
+          "aria-checked": String(o.on),
+          "data-action": o.action,
+          "data-key": `choose-${id}`,
         },
         h(
           "span",
-          { class: `row-text${dimmed ? " dimmed" : ""}` },
-          h("b", {}, name),
-          h("small", {}, detail),
+          { class: "row-icon" },
+          // Chosen but not reported, the factory calibration stands for none.
+          h("i", { class: `radio${o.on && !o.dimmed ? " radio-on" : ""}` }),
         ),
-        chosen === id &&
-          h("span", { class: "mark" }, icon("check", T.size.icon.check, T.size.icon.checkStroke)),
-      ),
-      id !== null &&
         h(
-          "button",
-          {
-            type: "button",
-            class: "choice-trash",
-            "aria-label": TEXT.deleteCalibration,
-            "data-action": `ask-delete:${id}`,
-            "data-key": `ask-delete-${id}`,
-          },
-          icon("delete", T.size.icon.action, T.size.icon.dropStroke),
+          "span",
+          { class: `row-text${o.dimmed ? " dimmed" : ""}` },
+          h("b", {}, o.name),
+          h("small", {}, o.detail),
         ),
+      ),
+      details && detailsButton(id, shown(id), `${TEXT.detailsOf} ${o.name}`),
     );
-  const own = s.measurements.camera.own;
+  const inUse = s.page?.camera !== camera.id;
   return [
-    h("h3", { class: "section" }, TEXT.calibration),
+    pills(
+      // A camera that can't record can't be calibrated either.
+      !usable(camera)
+        ? null
+        : inUse
+          ? primary(`new-calibration:${camera.id}`, TEXT.newCalibration)
+          : pill(`new-calibration:${camera.id}`, null, TEXT.newCalibration),
+      pill(`import:${camera.id}`, "folder", TEXT.import),
+    ),
     h(
       "div",
-      { class: "rows", role: "radiogroup", "aria-label": TEXT.calibration },
-      h(
-        "div",
-        {},
-        choice(null, TEXT.ownValues, ownValuesDetail(own), !own.intrinsics),
-        // Chosen, they show what the phone reports, and what it doesn't.
-        chosen === null && ownValues(own).length > 0 && facts(ownValues(own)),
-      ),
-      ...s.calibrations.map((c) =>
+      { class: "rows", role: "radiogroup", "aria-label": `${TEXT.calibration}, ${name}` },
+      ...savedCalibrations(s, camera).map((c) =>
         h(
           "div",
           {},
-          choice(c.id, c.name, calibrationDetail(c, ctx.wall())),
-          // The chosen calibration shows what it found.
-          c.id === chosen && facts(calibrationValues(c.values, s.measurements.camera.own)),
-          s.page?.selected === c.id &&
-            h(
-              "div",
-              {},
-              h("p", { class: "question" }, TEXT.deleteCalibrationQuestion),
-              pills(
-                pill(`delete-calibration:${c.id}`, "delete", TEXT.delete, " danger"),
-                pill(`ask-delete:${c.id}`, "close", TEXT.keep),
-              ),
-            ),
+          choice(
+            c.id,
+            {
+              action: `choose:${c.id}`,
+              name: c.name,
+              detail: calibrationDetail(c, ctx.wall()),
+              on: chosen === c.id,
+            },
+            true,
+          ),
+          shown(c.id) && factTable(calibrationValues(c.values, own, c)),
+          shown(c.id) &&
+            (s.page?.confirming
+              ? h(
+                  "div",
+                  {},
+                  h("p", { class: "question" }, TEXT.deleteCalibrationQuestion),
+                  pills(
+                    pill(`delete-calibration:${c.id}`, "delete", TEXT.delete, " danger"),
+                    pill(`ask-delete:${c.id}`, "close", TEXT.keep),
+                  ),
+                )
+              : pills(
+                  pill(`share-calibration:${c.id}`, "share", TEXT.share),
+                  pill(`ask-delete:${c.id}`, "delete", TEXT.delete, " danger"),
+                )),
         ),
       ),
-    ),
-    pills(
-      pill("new-calibration", "camera", TEXT.newCalibration),
-      pill("import", "folder", TEXT.import),
+      h(
+        "div",
+        {},
+        choice(
+          ownId,
+          {
+            action: `choose-factory:${camera.id}`,
+            name: TEXT.ownValues,
+            detail: ownValuesDetail(own),
+            on: chosen === null,
+            dimmed: !own.intrinsics,
+          },
+          ownFacts.length > 0,
+        ),
+        shown(ownId) && ownFacts.length > 0 && factTable(ownFacts),
+        shown(ownId) &&
+          canShareOwnValues(own) &&
+          pills(pill(`share-calibration:${ownId}`, "share", TEXT.share)),
+      ),
     ),
   ];
 }
 
 /**
- * The calibration page: before, what to do, with the board to print; after, how the calibration
- * came out, to name and save.
+ * The new calibration page: before, what to calibrate and what to do for it; after, how it came
+ * out, to name and save.
  */
-function calibration(s: AppState, ctx: PageContext): HTMLElement {
-  const result = s.calibrationResult;
-  if (!result) {
-    return h(
-      "div",
-      {},
-      h(
-        "ol",
-        { class: "rows steps" },
-        ...calibrationSteps().map((step, i) =>
-          h(
-            "li",
-            { class: "step" },
-            h("b", { class: "row-icon" }, String(i + 1)),
-            h("b", {}, step),
-          ),
-        ),
-      ),
-      // The square size matters only to the IMU, and the IMU option needs a usable IMU.
-      imuUsable(s) &&
-        h(
+function newCalibration(s: AppState, ctx: PageContext): HTMLElement {
+  return s.calibrationResult ? calibrationResult(s, s.calibrationResult, ctx) : calibrationStart(s);
+}
+
+function calibrationStart(s: AppState): HTMLElement {
+  // The IMU needs to be usable: otherwise there is nothing to choose.
+  const choice = imuUsable(s);
+  const withImu = choice && s.settings.calibrationWithImu;
+  const kind = CALIBRATION_KINDS.findIndex((k) => k.withImu === withImu);
+  const extra = (id: Step["id"]): HTMLElement | null =>
+    id === "square"
+      ? h(
           "label",
-          { class: "name" },
-          h("small", {}, TEXT.boardSquare),
+          { class: "square-field" },
           h("input", {
             type: "number",
             min: "0.1",
             step: "any",
             required: true,
             inputmode: "decimal",
-            value: String(s.settings.boardSquareMm),
+            value: boardSquareText(s.settings),
+            "aria-label": TEXT.boardSquare,
             "data-key": "board-square",
           }),
-        ),
-      // Three pills don't fit a row: the board to print gets one of its own.
-      ...(imuUsable(s)
-        ? [
-            pills(pill("print", "share", TEXT.printBoard)),
-            pills(
-              pill("start-calibration:camera", "camera", TEXT.startCamera),
-              pill("start-calibration:imu", "imu", TEXT.startCameraAndImu),
-            ),
-          ]
-        : [
-            pills(
-              pill("print", "share", TEXT.printBoard),
-              pill("start-calibration:camera", "camera", TEXT.startCamera),
-            ),
-          ]),
-    );
-  }
-  const summary = resultSummary(result, s.measurements.camera.own);
+          h("span", { "aria-hidden": "true" }, TEXT.mm),
+        )
+      : null;
+  const intro = newCalibrationIntro(s);
   return h(
     "div",
     {},
-    h("div", { class: "row-text" }, h("b", {}, summary.verdict)),
-    facts(summary.facts),
+    intro && h("p", { class: "page-intro" }, intro),
+    choice &&
+      h(
+        "div",
+        {
+          class: "frame-rates kinds",
+          style: `--count: ${CALIBRATION_KINDS.length}`,
+          role: "radiogroup",
+          "aria-label": TEXT.calibrationKind,
+          "data-segmented": "calibrationKind",
+          "data-thumb": String(kind),
+        },
+        h("i", { class: "frame-rates-thumb", "aria-hidden": "true" }),
+        ...CALIBRATION_KINDS.map((k, n) =>
+          h(
+            "button",
+            {
+              type: "button",
+              class: ["frame-rate", n === kind ? "option-in-use" : ""].filter(Boolean).join(" "),
+              role: "radio",
+              "aria-checked": String(n === kind),
+              "data-action": `kind:${k.withImu ? "imu" : "camera"}`,
+              "data-key": `kind-${k.withImu ? "imu" : "camera"}`,
+            },
+            k.text,
+          ),
+        ),
+      ),
+    h(
+      "div",
+      { class: "finds" },
+      ...(CALIBRATION_KINDS[kind]?.finds ?? []).map((line) =>
+        h("p", { class: "setting-note" }, line),
+      ),
+    ),
+    h(
+      "ol",
+      { class: "rows steps" },
+      ...calibrationSteps(withImu, s.settings.boardSquareFrom).map((step, i) =>
+        h(
+          "li",
+          { class: "row step" },
+          h("span", { class: "row-icon step-number" }, String(i + 1)),
+          h(
+            "div",
+            { class: "row-text" },
+            h("b", {}, step.name),
+            h("small", {}, step.detail),
+            step.id === "board" &&
+              h(
+                "button",
+                { type: "button", class: "link", "data-action": "print", "data-key": "print" },
+                icon("share", T.size.icon.link, T.size.icon.dropStroke),
+                TEXT.printBoard,
+              ),
+          ),
+          extra(step.id),
+        ),
+      ),
+    ),
+    pills(primary(`start-calibration:${withImu ? "imu" : "camera"}`, TEXT.start)),
+  );
+}
+
+function calibrationResult(s: AppState, result: CalibrationResult, ctx: PageContext): HTMLElement {
+  const summary = resultSummary(result, factoryValues(s));
+  const open = s.page?.selected === RESULT;
+  // Only the moving about again, for what it didn't tell about the IMU the first time.
+  const moveAgain =
+    result.moved && imuUsable(s) ? pills(pill("move-again", "imu", TEXT.moveAgain)) : null;
+  return h(
+    "div",
+    {},
+    h(
+      "div",
+      { class: `result-error result-level-${summary.level}` },
+      h("i", { "aria-hidden": "true" }),
+      summary.error,
+    ),
+    ...summary.lines.map((line) => h("p", { class: "result-line" }, line)),
+    summary.missing &&
+      h(
+        "div",
+        { class: "result-missing" },
+        h("b", {}, summary.missing.title),
+        h("small", {}, summary.missing.detail),
+        moveAgain,
+      ),
     h(
       "label",
       { class: "name" },
@@ -537,12 +806,25 @@ function calibration(s: AppState, ctx: PageContext): HTMLElement {
         "data-key": "calibration-name",
       }),
     ),
-    // Only the moving about again, for what it didn't tell about the IMU the first time.
-    result.moved && imuUsable(s) && pills(pill("move-again", "imu", TEXT.moveAgain)),
-    pills(
-      pill("save-calibration", "check", TEXT.save),
-      pill("discard", "close", TEXT.discard, " danger"),
+    h(
+      "div",
+      { class: "result-details" },
+      detailsButton(
+        RESULT,
+        open,
+        TEXT.details,
+        h("span", { class: "row-text" }, h("b", {}, TEXT.details)),
+      ),
+      open && factTable(summary.facts),
+      open && !summary.missing && moveAgain,
     ),
+    // After a poor one the better way is to try again.
+    summary.level === "error"
+      ? pills(primary("try-again", TEXT.tryAgain), pill("save-calibration", "check", TEXT.save))
+      : pills(
+          primary("save-calibration", TEXT.save),
+          pill("discard", "close", TEXT.discard, " danger"),
+        ),
   );
 }
 

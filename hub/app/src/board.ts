@@ -31,7 +31,7 @@ const measured = (mm: number) =>
 const MEASURE_WINDOW = `${MEASURE} Full screen changes it, so measure after.`;
 
 const STEPS: [IconName, string][] = [
-  ["phone", "In SLAM Dunk, open Settings and tap Calibrate."],
+  ["phone", "In SLAM Dunk, open Settings → Calibration and tap Calibrate."],
   ["ruler", MEASURE],
   ["camera", "Point the phone at the board from about 30 cm, and follow its hints."],
 ];

@@ -92,6 +92,7 @@ import io.github.slam_dunk_app.core.iconOpacity
 import io.github.slam_dunk_app.core.layout
 import io.github.slam_dunk_app.core.overall
 import io.github.slam_dunk_app.core.pageOpen
+import io.github.slam_dunk_app.core.parent
 import io.github.slam_dunk_app.core.restingLayout
 import io.github.slam_dunk_app.core.shutterEnabled
 import io.github.slam_dunk_app.core.shutterLook
@@ -131,6 +132,8 @@ class ScreenHost(
     val thumbnail: @Composable (String?) -> ImageBitmap?,
     val printBoard: () -> Unit,
     val importCalibration: () -> Unit,
+    /** Hands a calibration, or a camera's factory calibration, to the share sheet. */
+    val shareCalibration: (String) -> Unit,
     val saveCalibration: (String) -> Unit,
     /** Where the board was seen while calibrating; read in composition. */
     val coverage: () -> Coverage?,
@@ -267,9 +270,10 @@ private class ScreenMotion {
 
         val page = s.page
         if (page?.phase == Page.Phase.CLOSING) pageOpacity.jump(0.0)
-        // A fix can lead from one open page straight to another: that opens it too. So do the
-        // settings page and the calibration page, to each other.
-        if (page?.phase == Page.Phase.OPEN && (previous?.page?.phase != Page.Phase.OPEN || previous.page?.id != page.id)) {
+        // A fix can lead from one open page straight to another: that opens it too. So do a page and
+        // its submenu, to each other, and a calibration's result and a new try.
+        val was = previous?.page
+        if (page?.phase == Page.Phase.OPEN && (was?.phase != Page.Phase.OPEN || was.id != page.id || was.since != page.since)) {
             pageOpacity.jump(0.0)
             pageOpacity.set(1.0, now, Tokens.motion.page.contentIn)
             focusTitle = true
@@ -364,7 +368,7 @@ private fun DropView(id: DropId, s: AppState, stage: Stage, frame: () -> Double,
     val reachable = s.recording == null && s.calibrating == null && (origin == null || isOrigin)
     val level = overall(s)
     val label = when {
-        isOrigin -> Text.CLOSE
+        isOrigin -> if (s.page?.id?.parent != null) Text.BACK else Text.CLOSE
         id == DropId.STATUS -> Text.status.getValue(level)
         else -> Text.pageTitle.getValue(page)
     }
@@ -496,18 +500,21 @@ private fun PageView(s: AppState, motion: ScreenMotion, frame: () -> Double, v: 
             send = host.dispatch,
             printBoard = host.printBoard,
             importCalibration = host.importCalibration,
+            shareCalibration = host.shareCalibration,
             saveCalibration = host.saveCalibration,
             allowLocalNetwork = host.allowLocalNetwork,
             removeLaptop = host.removeLaptop,
         )
     }
     val scroll = rememberScrollState()
+    // A page that opens starts at its top, also in place of another one.
+    LaunchedEffect(page.id, page.since) { if (page.phase == Page.Phase.OPEN) scroll.scrollTo(0) }
     Box(
         Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = motion.pageOpacity.value(frame()).toFloat() }
             .semantics {
-                paneTitle = Text.pageTitle.getValue(page.id)
+                paneTitle = pageTitle(s, page.id)
                 if (!open) hideFromAccessibility()
             },
     ) {

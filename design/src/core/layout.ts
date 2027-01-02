@@ -5,7 +5,7 @@
  * hold on every phone. behaviour.md, "Main screen: layout", describes them in words.
  */
 
-import { pageDrop, pageOpen, type AppState, type DropId } from "./state.ts";
+import { parentPage, pageDrop, pageOpen, type AppState, type DropId } from "./state.ts";
 
 export interface Insets {
   readonly top: number;
@@ -86,6 +86,11 @@ export function closePosition(v: Viewport, t: LayoutTokens): Box {
   };
 }
 
+/** Where that drop goes on a submenu to become its back button: top left, over the status drop's place. */
+export function backPosition(v: Viewport, t: LayoutTokens): Box {
+  return { ...closePosition(v, t), x: restingLayout(v, t).status.x };
+}
+
 export function layout(s: AppState, v: Viewport, t: LayoutTokens): Record<DropId, Box> {
   const rest = restingLayout(v, t);
   const hide = (b: Box): Box => ({ ...b, ...round(t.drop.hidden) });
@@ -102,13 +107,15 @@ export function layout(s: AppState, v: Viewport, t: LayoutTokens): Record<DropId
   }
 
   if (s.page && pageOpen(s)) {
-    // Every drop melts away except the one that opened the page, which becomes its close button.
+    // Every drop melts away except the one that opened the page, which becomes its close button,
+    // or on a submenu its back button.
     const origin = pageDrop(s.page.id);
+    const top = parentPage(s.page.id) ? backPosition(v, t) : closePosition(v, t);
     return {
-      status: origin === "status" ? closePosition(v, t) : hide(rest.status),
-      recordings: origin === "recordings" ? closePosition(v, t) : hide(rest.recordings),
+      status: origin === "status" ? top : hide(rest.status),
+      recordings: origin === "recordings" ? top : hide(rest.recordings),
       shutter: hide(rest.shutter),
-      settings: origin === "settings" ? closePosition(v, t) : hide(rest.settings),
+      settings: origin === "settings" ? top : hide(rest.settings),
     };
   }
 

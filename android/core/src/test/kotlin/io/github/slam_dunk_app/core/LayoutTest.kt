@@ -34,10 +34,20 @@ class LayoutTest {
 
     @Test
     fun `the drop that opened a page becomes the close button, the rest hide`() {
-        for (page in PageId.entries) {
+        for (page in PageId.entries.filter { it.parent == null }) {
             val boxes = layout(state(Scenarios.StateSpec(page = page)), phone)
             assertEquals(closePosition(phone), boxes[page.drop()])
             for ((id, box) in boxes) if (id != page.drop()) assertEquals(Tokens.size.drop.hidden, box.w)
+        }
+    }
+
+    @Test
+    fun `on a submenu it goes to the top left, as the back button`() {
+        val status = restingLayout(phone).getValue(DropId.STATUS)
+        for (page in PageId.entries.filter { it.parent != null }) {
+            val box = layout(state(Scenarios.StateSpec(page = page)), phone).getValue(DropId.SETTINGS)
+            assertEquals(backPosition(phone), box)
+            assertEquals(status.x to status.y, box.x to box.y)
         }
     }
 
