@@ -84,6 +84,7 @@ export function themeProperties(): Record<string, string> {
     "--space-page-mark-gap": px(sp.page.markGap),
     "--space-page-actions-gap": px(sp.page.actionsGap),
     "--space-page-actions-top": px(sp.page.actionsTop),
+    "--space-page-section-gap": px(sp.page.sectionGap),
     "--space-page-header-gap": px(sp.page.headerGap),
     "--space-page-capability-gap": px(sp.page.capabilityGap),
     "--space-page-capabilities-bottom": px(sp.page.capabilitiesBottom),

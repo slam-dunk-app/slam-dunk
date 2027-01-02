@@ -696,8 +696,8 @@
     },
     {
       "name": "calibration",
-      "description": "Calibration page: a saved calibration is chosen.",
-      "state": { "page": "calibration", "calibration": 0 }
+      "description": "Calibration page: the camera in use in full, the others with what each goes by.",
+      "state": { "page": "calibration", "calibration": [0, 2] }
     },
     {
       "name": "calibration-empty",
@@ -716,16 +716,21 @@
     },
     {
       "name": "calibration-other-camera",
-      "description": "Calibration page with another camera in use: its own list and choice.",
+      "description": "Calibration page with another camera in use: it comes first.",
       "state": {
         "page": "calibration",
         "cameraChoice": {
           "id": "0",
           "name": "Main"
         },
-        "calibration": 2,
+        "calibration": [0, 2],
         "details": 2
       }
+    },
+    {
+      "name": "calibration-camera-open",
+      "description": "Calibration page with a camera opened that isn't in use.",
+      "state": { "page": "calibration", "calibration": [0, 2], "calibrationCamera": "0" }
     },
     {
       "name": "calibration-delete",
@@ -747,6 +752,11 @@
       "name": "new-calibration-no-imu",
       "description": "New calibration page without a usable IMU: nothing to choose.",
       "state": { "page": "newCalibration", "motion": "denied" }
+    },
+    {
+      "name": "new-calibration-other-camera",
+      "description": "New calibration page for a camera that isn't in use.",
+      "state": { "page": "newCalibration", "calibrationCamera": "0" }
     },
     {
       "name": "calibrating-views",
@@ -880,7 +890,7 @@
         { "at": 500, "event": "tap", "target": "settings" },
         { "at": 1700, "event": "tap", "target": "open:calibration" },
         { "at": 2900, "event": "tap", "target": "details:c0" },
-        { "at": 4100, "event": "tap", "target": "new-calibration" },
+        { "at": 4100, "event": "tap", "target": "new-calibration:0/3" },
         { "at": 5300, "event": "tap", "target": "kind:camera" },
         { "at": 6300, "event": "back" },
         { "at": 7300, "event": "tap", "target": "close" },

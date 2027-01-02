@@ -7,7 +7,7 @@ import {
   CALIBRATION_KINDS,
   calibrationDetail,
   calibrationInUse,
-  calibrationIntro,
+  calibrationCameras,
   calibrationName,
   calibrationSteps,
   calibrationValues,
@@ -24,6 +24,7 @@ import {
   gridLabel,
   gridSegment,
   issues,
+  newCalibrationIntro,
   laptopDetail,
   ownValues,
   ownValuesDetail,
@@ -34,6 +35,7 @@ import {
   exposureLine,
   SETTINGS,
   TEXT,
+  type CalibrationCamera,
   type Capability,
   type Fact,
   type Has,
@@ -45,11 +47,13 @@ import {
 } from "../../core/content.ts";
 import { FRAME_RATES, unavailableChoice } from "../../core/frame-rate.ts";
 import { EXPOSURE_CHOICES, choiceInUse, unavailableExposure } from "../../core/exposure.ts";
+import { usable } from "../../core/cameras.ts";
 import { GRIDS } from "../../core/grid.ts";
 import {
   cameraCapabilities,
   chosenCalibration,
   exposureFits,
+  factoryId,
   factoryValues,
   frameRate,
   grid,
@@ -57,7 +61,6 @@ import {
   possibleRates,
   savedCalibrations,
   toggleOn,
-  OWN_VALUES,
   RESULT,
   type AppState,
   type CalibrationResult,
@@ -378,7 +381,7 @@ function laptops(s: AppState, ctx: PageContext): HTMLElement {
 }
 
 /** A glass pill with an icon, as the actions of an open recording. */
-const pill = (action: string, name: IconName, label: string, extra = "") =>
+const pill = (action: string, name: IconName | null, label: string, extra = "") =>
   h(
     "button",
     {
@@ -387,7 +390,7 @@ const pill = (action: string, name: IconName, label: string, extra = "") =>
       "data-action": action,
       "data-key": action,
     },
-    icon(name, T.size.icon.action, T.size.icon.dropStroke),
+    name && icon(name, T.size.icon.action, T.size.icon.dropStroke),
     label,
   );
 
@@ -404,7 +407,7 @@ const primary = (action: string, label: string) =>
     label,
   );
 
-const pills = (...children: HTMLElement[]) =>
+const pills = (...children: (HTMLElement | null)[]) =>
   h("div", { class: "recording-actions page-actions" }, ...children);
 
 /** At the top of the settings: what recordings carry, and the way to the calibration page. */
@@ -467,6 +470,14 @@ function factTable(facts: readonly Fact[]): HTMLElement {
   );
 }
 
+/** The chevron of what opens below it, turned while it is open. */
+const expandChevron = (open: boolean) =>
+  h(
+    "span",
+    { class: `chevron chevron-down${open ? " chevron-up" : ""}` },
+    icon("chevron", T.size.icon.action, T.size.icon.dropStroke),
+  );
+
 /** The chevron that shows the details below it, or hides them. */
 const detailsButton = (id: string, open: boolean, label: string, ...content: HTMLElement[]) =>
   h(
@@ -480,23 +491,89 @@ const detailsButton = (id: string, open: boolean, label: string, ...content: HTM
       "data-key": `details-${id}`,
     },
     ...content,
-    h(
-      "span",
-      { class: `chevron chevron-down${open ? " chevron-up" : ""}` },
-      icon("chevron", T.size.icon.action, T.size.icon.dropStroke),
-    ),
+    expandChevron(open),
   );
 
 /**
- * The calibration page: which calibration recordings carry, the factory calibration or a saved
- * one, each with its details, and the ways to more of them.
+ * The calibration page: the camera in use with its calibrations; below, smaller, the other
+ * cameras with what each goes by, one of them opened like the first.
  */
 function calibrations(s: AppState, ctx: PageContext): HTMLElement {
-  const chosen = chosenCalibration(s)?.id ?? null;
-  const own = factoryValues(s);
+  const { inUse, others } = calibrationCameras(s);
+  if (!inUse) return h("p", { class: "setting-note" }, TEXT.camerasLater);
+  const note = calibrationInUse(s);
+  return h(
+    "div",
+    {},
+    h(
+      "section",
+      { class: "camera-in-use", "aria-label": inUse.name },
+      h(
+        "div",
+        { class: "camera-head" },
+        h("h3", { class: "camera-name" }, inUse.name),
+        others.length > 0 && h("span", { class: "camera-note" }, TEXT.inUse),
+      ),
+      note.level === "warning" && h("small", { class: "setting-note-warning" }, note.text),
+      ...cameraCalibrations(s, inUse, ctx),
+    ),
+    others.length > 0 &&
+      h(
+        "section",
+        { class: "other-cameras", "aria-label": TEXT.otherCameras },
+        h("h3", { class: "camera-note" }, TEXT.otherCameras),
+        h(
+          "div",
+          { class: "rows" },
+          ...others.map((c) => {
+            const open = s.page?.camera === c.camera.id;
+            return h(
+              "div",
+              { class: open ? "other-camera other-camera-open" : "other-camera" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  class: "row row-link",
+                  "aria-expanded": String(open),
+                  "data-action": `calibration-camera:${c.camera.id}`,
+                  "data-key": `calibration-camera-${c.camera.id}`,
+                },
+                h(
+                  "span",
+                  { class: "row-text" },
+                  h("b", {}, c.name),
+                  !open && h("small", {}, c.detail),
+                ),
+                expandChevron(open),
+              ),
+              ...(open ? cameraCalibrations(s, c, ctx) : []),
+            );
+          }),
+        ),
+      ),
+  );
+}
+
+/**
+ * A camera's ways to more calibrations, on top so that they stay in place however many there are;
+ * then its saved ones and the factory calibration, one of them chosen, each with its details.
+ */
+function cameraCalibrations(
+  s: AppState,
+  { camera, name }: CalibrationCamera,
+  ctx: PageContext,
+): HTMLElement[] {
+  const chosen = chosenCalibration(s, camera)?.id ?? null;
+  const own = factoryValues(s, camera);
+  const ownFacts = ownValues(own);
+  const ownId = factoryId(camera.id);
   const shown = (id: string) => s.page?.selected === id;
-  // A null id stands for the factory calibration.
-  const choice = (id: string | null, name: string, detail: string, details: boolean) =>
+  const choice = (
+    id: string,
+    o: { action: string; name: string; detail: string; on: boolean; dimmed?: boolean },
+    details: boolean,
+  ) =>
     h(
       "div",
       { class: "choice" },
@@ -506,47 +583,53 @@ function calibrations(s: AppState, ctx: PageContext): HTMLElement {
           type: "button",
           class: "choice-button",
           role: "radio",
-          "aria-checked": String(chosen === id),
-          "data-action": `choose:${id ?? ""}`,
-          "data-key": `choose-${id ?? "own"}`,
+          "aria-checked": String(o.on),
+          "data-action": o.action,
+          "data-key": `choose-${id}`,
         },
         h(
           "span",
           { class: "row-icon" },
           // Chosen but not reported, the factory calibration stands for none.
-          h("i", {
-            class: `radio${chosen === id && (id !== null || own.intrinsics !== null) ? " radio-on" : ""}`,
-          }),
+          h("i", { class: `radio${o.on && !o.dimmed ? " radio-on" : ""}` }),
         ),
         h(
           "span",
-          { class: `row-text${id === null && !own.intrinsics ? " dimmed" : ""}` },
-          h("b", {}, name),
-          h("small", {}, detail),
+          { class: `row-text${o.dimmed ? " dimmed" : ""}` },
+          h("b", {}, o.name),
+          h("small", {}, o.detail),
         ),
       ),
-      details &&
-        detailsButton(id ?? OWN_VALUES, shown(id ?? OWN_VALUES), `${TEXT.detailsOf} ${name}`),
+      details && detailsButton(id, shown(id), `${TEXT.detailsOf} ${o.name}`),
     );
-  const ownFacts = ownValues(own);
-  return h(
-    "div",
-    {},
-    h("p", { class: "page-intro" }, calibrationIntro(s)),
+  const inUse = s.page?.camera !== camera.id;
+  return [
+    pills(
+      // A camera that can't record can't be calibrated either.
+      !usable(camera)
+        ? null
+        : inUse
+          ? primary(`new-calibration:${camera.id}`, TEXT.newCalibration)
+          : pill(`new-calibration:${camera.id}`, null, TEXT.newCalibration),
+      pill(`import:${camera.id}`, "folder", TEXT.import),
+    ),
     h(
       "div",
-      { class: "rows", role: "radiogroup", "aria-label": TEXT.calibration },
-      h(
-        "div",
-        {},
-        choice(null, TEXT.ownValues, ownValuesDetail(own), ownFacts.length > 0),
-        shown(OWN_VALUES) && ownFacts.length > 0 && factTable(ownFacts),
-      ),
-      ...savedCalibrations(s).map((c) =>
+      { class: "rows", role: "radiogroup", "aria-label": `${TEXT.calibration}, ${name}` },
+      ...savedCalibrations(s, camera).map((c) =>
         h(
           "div",
           {},
-          choice(c.id, c.name, calibrationDetail(c, ctx.wall()), true),
+          choice(
+            c.id,
+            {
+              action: `choose:${c.id}`,
+              name: c.name,
+              detail: calibrationDetail(c, ctx.wall()),
+              on: chosen === c.id,
+            },
+            true,
+          ),
           shown(c.id) && factTable(calibrationValues(c.values, own, c)),
           shown(c.id) &&
             (s.page?.confirming
@@ -562,9 +645,24 @@ function calibrations(s: AppState, ctx: PageContext): HTMLElement {
               : pills(pill(`ask-delete:${c.id}`, "delete", TEXT.delete, " danger"))),
         ),
       ),
+      h(
+        "div",
+        {},
+        choice(
+          ownId,
+          {
+            action: `choose-factory:${camera.id}`,
+            name: TEXT.ownValues,
+            detail: ownValuesDetail(own),
+            on: chosen === null,
+            dimmed: !own.intrinsics,
+          },
+          ownFacts.length > 0,
+        ),
+        shown(ownId) && ownFacts.length > 0 && factTable(ownFacts),
+      ),
     ),
-    pills(primary("new-calibration", TEXT.newCalibration), pill("import", "folder", TEXT.import)),
-  );
+  ];
 }
 
 /**
@@ -598,9 +696,11 @@ function calibrationStart(s: AppState): HTMLElement {
           h("span", { "aria-hidden": "true" }, TEXT.mm),
         )
       : null;
+  const intro = newCalibrationIntro(s);
   return h(
     "div",
     {},
+    intro && h("p", { class: "page-intro" }, intro),
     choice &&
       h(
         "div",

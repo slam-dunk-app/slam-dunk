@@ -823,14 +823,38 @@ and a pairing code in view says so on its own card.
 ### Calibration
 
 A submenu of the settings ([docs/calibration.md](../docs/calibration.md)).
-Below the title, in small print, which camera the calibrations are of: "For
-the ultra-wide. Each camera has its own." A calibration holds for one camera,
-so the page lists those of the camera in use, and the app keeps the choice for
-each camera: switching to another one brings back what was chosen for that
-one, or its factory calibration if nothing was.
+A calibration holds for one camera, so the page has every camera, and the app
+keeps a choice for each: switching cameras brings back what was chosen for the
+other one, or its factory calibration if nothing was.
 
-- **One row for the factory calibration**, which is what the phone reports,
-  then one per saved calibration of the camera, newest first, with its name
+- **The camera in use comes first**, in full: its name
+  (`typography.sectionTitle`) with "In use" at the right end (left out on a
+  device with one camera), then its two pills and its calibrations. If its
+  recordings would carry no calibration, "None yet – SLAM needs one" stands
+  below the name in `color.status.warning`.
+- **The others follow, quieter**, `space.page.sectionGap` below under "Other
+  cameras" (`typography.detail`), in the settings' order and only those that
+  can record. Each is a row with its name in smaller type
+  (`typography.segment`, `color.text.secondary`), what its recordings carry
+  (the chosen calibration and its error, "Factory calibration", or "None yet",
+  which is no warning here) and a chevron. Tapping it opens the camera in
+  place, with its name as large as the first one's and the same pills and
+  calibrations; its Calibrate is a glass pill, so the page's one white pill is
+  that of the camera in use. One of them is open at a time.
+- **Nothing here changes which camera records.** Without access to the camera
+  the page may know of none; it then says "The cameras show here once the app
+  may use the camera."
+
+A camera's part has, from the top:
+
+- **Two pills**, above the list so that they stay in place however long it
+  gets: **Calibrate** opens the new calibration page for this camera (it is
+  left out if the camera can't record);
+  **Import** opens the system's file picker and takes in a calibration file,
+  which is then listed and chosen for this camera. A file that isn't a
+  calibration of it closes the page for a warning card.
+- **One row per saved calibration** of the camera, newest first, then one for
+  the factory calibration, which is what the phone reports. A row has its name
   and, below, when it was made, its error, and whether it knows how the camera
   sits to the IMU ("Today, 12:41 · 0.21 px · with IMU"). Tapping a row chooses
   it. In the icon column each row has a ring (`size.radio.ring`,
@@ -871,10 +895,6 @@ one, or its factory calibration if nothing was.
   calibration takes minutes to make again and its file is what is passed on to
   other phones, so here deleting asks instead of offering an undo. Deleting the
   chosen calibration falls back to the factory calibration.
-- **Two pills** below the rows: **Calibrate** (white) opens the new calibration
-  page; **Import** opens the system's file picker and takes in a calibration
-  file, which is then listed and chosen. A file that isn't a calibration of
-  this camera closes the page for a warning card.
 
 A camera whose phone reports no values, with no calibration chosen, is a
 problem (a warning: the app still records). Its fix, **Calibrate**, opens this
@@ -882,7 +902,14 @@ page.
 
 ### New calibration
 
-A submenu of the calibration page.
+A submenu of the calibration page. Below the title, in small print, which
+camera it is for: "For the main camera."
+
+If that isn't the camera in use, the app switches to it while this page, the
+calibration and its result last, and back afterwards; the camera setting stays
+as it is. The calibration page then opens again with that camera open and in
+view. If the camera being calibrated goes, or can't record any more, the
+calibration and a result that isn't saved go with it.
 
 **Before:** a segmented control, **Camera** or **Camera and IMU**, kept for
 the next time (Camera and IMU at first), with what it finds below, a line for
@@ -914,7 +941,7 @@ differences:
 - **The pill counts views** ("12 / 30") where a recording shows its time. The
   record button ends the views: with at least 15 the calibration goes on, with
   fewer it is dropped. Back gives it up, as does leaving the app or losing
-  the camera, or another camera taking its place. At 30 views they end by themselves.
+  the camera. At 30 views they end by themselves.
 - **Then, with Camera and IMU, the phone is moved about** for 60 seconds, if
   the IMU can still be used: the pill counts the seconds down ("00:14"), and
   no more views are taken. For the first 3 seconds it is held still: that
@@ -1221,8 +1248,8 @@ All text, as the mock uses it (`src/core/content.ts`).
 | Recordings                         | N recordings · N GB / Show folder / Share / Folder / Delete / Download / Not downloaded / No recordings yet. / Recording deleted · _Undo_ / On charge / On N laptops / Sending to charge · N %                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Laptops                            | Pair with charge? · _Pair_ / Waiting for charge… / Connect charge to this phone's hotspot / Paired with charge / Network access off – needed to pair with charge · _Allow_ / _Open settings_ / **Network access off** · Laptops can't fetch recordings. · _Allow_ / Laptops / Connected / Sending / Last seen 14:32 / Last seen 10 Nov / Not connected yet / Remove / No laptop yet · Point the camera at the code on the hub's page. / Notification: Sending to charge · N %                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Settings: calibration              | Calibration / Factory calibration · <name> · N px · None yet – SLAM needs one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Calibration page                   | Calibration / For the ultra-wide. Each camera has its own. / Factory calibration · Reported by the phone · This phone reports none · This phone reports no lens values / Calibrate · Import · Delete · Keep / Delete this calibration? Recordings made with it keep their values.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| New calibration page               | New calibration / Lens: focal length, optical centre, distortion · Camera to IMU: rotation, distance, time offset / the steps (see `calibrationSteps` in `content.ts`) / Print it instead · Start                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Calibration page                   | Calibration / In use · Other cameras · None yet · None yet – SLAM needs one · The cameras show here once the app may use the camera. / Factory calibration · Reported by the phone · This phone reports none · This phone reports no lens values / Calibrate · Import · Delete · Keep / Delete this calibration? Recordings made with it keep their values.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| New calibration page               | New calibration / For the main camera. / Lens: focal length, optical centre, distortion · Camera to IMU: rotation, distance, time offset / the steps (see `calibrationSteps` in `content.ts`) / Print it instead · Start                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Calibration result                 | Good calibration · Usable calibration · Poor calibration / Error on views kept for testing. Below 0.5 px is good. · Factory calibration: N px. · Better try again, with more varied views. / Position to the IMU not found · Distance to the IMU not found, with what to do (see `content.ts`) / Move again · Name · Details · Save · Discard · Try again                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | A calibration's details            | Measured · Factory / Error / Focal length (px) / Optical centre (px) / Lens model: radtan · equidistant / Distortion: k1 … / Camera axes in IMU's: x = -y, … / Off square: N° / Rotation from factory's: N° / Camera from IMU (cm): … · not found / Time offset / Views: N + N to test / Error on the other views / Board squares; not reported                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | While calibrating                  | N / 30 / 00:14 / Point the camera at the board / Hold still / Now another place or angle / Keep turning and shifting / Board lost – slow down / Working it out… / label of the record button: Finish calibration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |

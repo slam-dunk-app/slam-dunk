@@ -11,6 +11,7 @@ import {
   phrase,
   unavailableCamera,
   usable,
+  type Camera,
 } from "./cameras.ts";
 import { FRAME_RATES, unavailableChoice } from "./frame-rate.ts";
 import {
@@ -732,21 +733,59 @@ export function ownValuesDetail(o: OwnValues): string {
   return reportsNothing(o) ? TEXT.noOwnValues : TEXT.noOwnIntrinsics;
 }
 
+/** What recordings with a camera carry: "Desk · 0.31 px", "Factory calibration"; null for nothing. */
+function calibrationOf(s: AppState, of: Camera | null): string | null {
+  const chosen = chosenCalibration(s, of);
+  if (chosen) return `${chosen.name} · ${formatError(chosen.errorPx)}`;
+  return factoryValues(s, of).intrinsics ? TEXT.ownValues : null;
+}
+
 /** Below "Calibration" at the top of the settings: what recordings carry; a warning if nothing. */
 export function calibrationInUse(s: AppState): Note {
-  const chosen = chosenCalibration(s);
-  if (chosen) return { text: `${chosen.name} · ${formatError(chosen.errorPx)}`, level: "info" };
-  if (factoryValues(s).intrinsics) return { text: TEXT.ownValues, level: "info" };
+  const text = calibrationOf(s, camera(s));
+  if (text !== null) return { text, level: "info" };
   return {
     text: TEXT.notCalibrated,
     level: s.permissions.camera === "granted" ? "warning" : "info",
   };
 }
 
-/** Under the calibration page's title: saved calibrations are of one camera, and which that is. */
-export function calibrationIntro(s: AppState): string {
+/** A camera on the calibration page. */
+export interface CalibrationCamera {
+  readonly camera: Camera;
+  readonly name: string;
+  /** Below the name while its calibrations aren't shown: what recordings with it carry. */
+  readonly detail: string;
+}
+
+/**
+ * The calibration page's cameras: the one in use, and the others that can record, in the order of
+ * the settings.
+ */
+export function calibrationCameras(s: AppState): {
+  readonly inUse: CalibrationCamera | null;
+  readonly others: readonly CalibrationCamera[];
+} {
+  const all = s.measurements.cameras;
+  const names = cameraNames(all);
+  const used = camera(s);
+  const shown = (c: Camera): CalibrationCamera => ({
+    camera: c,
+    name: names.get(c.id) ?? c.id,
+    detail: calibrationOf(s, c) ?? TEXT.noneYet,
+  });
+  return {
+    inUse: used && shown(used),
+    others: orderCameras(all)
+      .filter((c) => c.id !== used?.id && usable(c))
+      .map(shown),
+  };
+}
+
+/** Under the new calibration page's title: which camera it is for. */
+export function newCalibrationIntro(s: AppState): string | null {
   const name = cameraName(s);
-  return name ? `For ${phrase(name)}. ${TEXT.calibrationIntro}` : TEXT.calibrationIntro;
+  return name && `For ${phrase(name)}.`;
 }
 
 /** In place of the timer: "12 / 30", the views taken; then "00:14", how long to keep moving. */
@@ -1032,7 +1071,7 @@ export type CameraChoice =
 
 export function cameraChoice(s: AppState): CameraChoice {
   if (s.permissions.camera === "denied") {
-    return { kind: "noAccess", note: "The cameras show here once the app may use the camera." };
+    return { kind: "noAccess", note: TEXT.camerasLater };
   }
   const options = cameraOptions(s);
   if (options.length > 1) return { kind: "list" };
@@ -1204,7 +1243,10 @@ export const TEXT = {
   startRecording: "Start recording",
   stopRecording: "Stop recording",
   calibration: "Calibration",
-  calibrationIntro: "Each camera has its own.",
+  inUse: "In use",
+  otherCameras: "Other cameras",
+  camerasLater: "The cameras show here once the app may use the camera.",
+  noneYet: "None yet",
   measured: "Measured",
   factory: "Factory",
   notCalibrated: "None yet – SLAM needs one",

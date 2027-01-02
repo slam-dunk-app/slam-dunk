@@ -78,6 +78,7 @@ export const T = {
   type: {
     pageTitle: type("typography.pageTitle"),
     rowTitle: type("typography.rowTitle"),
+    sectionTitle: type("typography.sectionTitle"),
     detail: type("typography.detail"),
     statusWord: type("typography.statusWord"),
     segment: type("typography.segment"),
@@ -186,6 +187,7 @@ export const T = {
       markGap: px("space.page.markGap"),
       actionsGap: px("space.page.actionsGap"),
       actionsTop: px("space.page.actionsTop"),
+      sectionGap: px("space.page.sectionGap"),
       headerGap: px("space.page.headerGap"),
       capabilityGap: px("space.page.capabilityGap"),
       capabilitiesBottom: px("space.page.capabilitiesBottom"),

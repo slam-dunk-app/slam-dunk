@@ -55,7 +55,7 @@ try {
     await page.waitForTimeout(600);
     await drop("settings").click();
     await page.locator('[data-action="open:calibration"]').click();
-    await page.locator('[data-action="new-calibration"]').click();
+    await page.locator('[data-action^="new-calibration:"]').click();
     await page.waitForTimeout(800);
     await page.locator('[data-key="board-square"]').fill("34.8");
     const start = await page.locator('[data-action="start-calibration:imu"]').boundingBox();

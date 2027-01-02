@@ -431,6 +431,7 @@ export class Screen {
         : JSON.stringify([
             page.id,
             page.selected,
+            page.camera,
             page.confirming,
             page.since,
             s.permissions,
@@ -462,6 +463,12 @@ export class Screen {
     }
     this.#page.hidden = false;
     this.#page.inert = false;
+    // Back from calibrating a camera that isn't in use: to it, further down.
+    if (opening && page.camera !== null) {
+      this.#pageScroll
+        .querySelector(".other-camera-open")
+        ?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    }
     this.#shownPage = page.id;
     this.#recordings?.update(s, now, this.#reducedMotion);
     this.#renderUndo(s, now);

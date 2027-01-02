@@ -385,7 +385,13 @@ export class App {
         this.dispatch({ type: "removeLaptop", id: arg });
         break;
       case "choose":
-        this.dispatch({ type: "chooseCalibration", id: arg || null });
+        this.dispatch({ type: "chooseCalibration", id: arg });
+        break;
+      case "choose-factory":
+        this.dispatch({ type: "chooseFactoryCalibration", camera: arg });
+        break;
+      case "calibration-camera":
+        this.dispatch({ type: "toggleCalibrationCamera", camera: arg });
         break;
       case "details":
         this.dispatch({ type: "toggleDetails", id: arg });
@@ -403,7 +409,7 @@ export class App {
         this.dispatch({ type: "deleteCalibration", id: arg });
         break;
       case "new-calibration":
-        this.dispatch({ type: "newCalibration" });
+        this.dispatch({ type: "newCalibration", camera: arg });
         break;
       case "start-calibration":
         this.#startCalibration(arg === "imu");

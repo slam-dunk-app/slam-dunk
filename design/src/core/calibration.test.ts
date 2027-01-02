@@ -27,9 +27,9 @@ import {
   CALIBRATION_VIEWS,
   camera,
   chosenCalibration,
+  factoryId,
   factoryValues,
   handlesBack,
-  OWN_VALUES,
   pageDrop,
   pageOpen,
   savedCalibrations,
@@ -98,7 +98,7 @@ const onCalibrationPage = (s: AppState = state()) =>
   run(s, [
     [0, { type: "tapDrop", drop: "settings" }],
     [50, { type: "openPage", page: "calibration" }],
-    [100, { type: "newCalibration" }],
+    [100, { type: "newCalibration", camera: desk.camera }],
   ]);
 
 /** Views are collected, for the camera alone unless `withImu`. */
@@ -123,10 +123,10 @@ const withCalibrations = (calibrations: Calibration[], chosen: string | null = n
 
 describe("calibration page", () => {
   it("is a submenu of the settings, and starting one a submenu of it", () => {
-    expect(run(state(), [[0, { type: "newCalibration" }]]).page).toBeNull();
+    expect(run(state(), [[0, { type: "newCalibration", camera: desk.camera }]]).page).toBeNull();
     const fromStatus = run(state(), [
       [0, { type: "tapDrop", drop: "status" }],
-      [100, { type: "newCalibration" }],
+      [100, { type: "newCalibration", camera: desk.camera }],
     ]);
     expect(fromStatus.page?.id).toBe("status");
     let s = onCalibrationPage();
@@ -149,7 +149,7 @@ describe("calibration page", () => {
     ]);
     const s = at(on, desk.id);
     expect(s.page?.selected).toBe(desk.id);
-    expect(at(s, OWN_VALUES).page?.selected).toBe(OWN_VALUES);
+    expect(at(s, factoryId(desk.camera)).page?.selected).toBe(factoryId(desk.camera));
     expect(at(s, desk.id).page?.selected).toBeNull();
     // Showing details chooses nothing.
     expect(chosenCalibration(s)).toBeNull();
@@ -337,6 +337,98 @@ describe("the square size", () => {
   });
 });
 
+describe("calibrating a camera that isn't in use", () => {
+  const settingsCamera = desk.camera;
+  const onPage = () =>
+    run(state(), [
+      [0, { type: "openPage", page: "calibration" }],
+      [50, { type: "toggleCalibrationCamera", camera: "0" }],
+      [100, { type: "newCalibration", camera: "0" }],
+    ]);
+
+  it("switches to it until the result is saved, and shows it on the calibration page", () => {
+    let s = onPage();
+    expect(camera(s)?.id).toBe("0");
+    s = run(s, [
+      [200, { type: "startCalibration", withImu: false }],
+      [300, progress(CALIBRATION_VIEWS)],
+    ]);
+    // The page has gone; the calibration goes on with that camera.
+    s = run(s, [[5000, { type: "tick" }]]);
+    expect(camera(s)?.id).toBe("0");
+    s = run(s, [[5100, { type: "calibrationComputed", result }]]);
+    expect(camera(s)?.id).toBe("0");
+    const main = { ...desk, id: "main", camera: "0" };
+    s = run(s, [[5200, { type: "calibrationSaved", calibration: main }]]);
+    expect(camera(s)?.id).toBe(settingsCamera);
+    expect(s.settings.camera).toBe("auto");
+    expect(s.settings.calibrations).toEqual({ "0": "main" });
+    expect(s.page).toMatchObject({ id: "calibration", camera: "0" });
+  });
+
+  it("switches back when it is given up, without a card", () => {
+    const back = run(onPage(), [[200, { type: "back" }]]);
+    expect(camera(back)?.id).toBe(settingsCamera);
+    expect(back.page).toMatchObject({ id: "calibration", camera: "0" });
+    const started = run(onPage(), [
+      [200, { type: "startCalibration", withImu: false }],
+      [5000, { type: "tick" }],
+      [5100, { type: "back" }],
+    ]);
+    expect(started.calibrating).toBeNull();
+    expect(camera(started)?.id).toBe(settingsCamera);
+    expect(started.card).toBeNull();
+  });
+
+  it("records with the camera in use as soon as it is given up", () => {
+    const s = run(onPage(), [
+      [200, { type: "startCalibration", withImu: false }],
+      // The page is still closing.
+      [300, { type: "back" }],
+      [400, { type: "tapShutter" }],
+    ]);
+    expect(s.recording?.cameraId).toBe(settingsCamera);
+  });
+
+  it("ends when no camera can record any more", () => {
+    const none: AppEvent = { type: "frameRatesChanged", frameRates: [] };
+    const only = (s: AppState): AppState => ({
+      ...s,
+      measurements: { ...s.measurements, cameras: s.measurements.cameras.slice(0, 1) },
+    });
+    expect(run(only(collecting(5)), [[600, none]]).calibrating).toBeNull();
+    const s = run(only(computed()), [[600, none]]);
+    expect(s.calibrationResult).toBeNull();
+    expect(s.page?.id).toBe("calibration");
+  });
+
+  it("still says that the chosen camera has gone", () => {
+    const manual = run(state(), [[0, { type: "toggleSetting", setting: "autoCamera" }]]);
+    const s = run(collecting(5, false, manual), [[5000, { type: "tick" }]]);
+    const cameras = s.measurements.cameras.filter((c) => c.id !== camera(s)?.id);
+    const gone = run(s, [[5100, { type: "camerasChanged", cameras }]]);
+    expect(gone.calibrating).toBeNull();
+    expect(gone.card?.text).toContain("not available");
+  });
+
+  it("ends if that camera goes, not if the one in use does", () => {
+    const without = (s: AppState, id: string) =>
+      run(s, [
+        [
+          600,
+          {
+            type: "camerasChanged",
+            cameras: s.measurements.cameras.filter((c) => c.id !== id),
+          },
+        ],
+      ]);
+    expect(without(onPage(), "0").page?.id).toBe("calibration");
+    const started = run(onPage(), [[200, { type: "startCalibration", withImu: false }]]);
+    expect(without(started, "0").calibrating).toBeNull();
+    expect(without(started, settingsCamera).calibrating).not.toBeNull();
+  });
+});
+
 describe("another camera in use", () => {
   it("drops a calibration in progress and one that isn't saved", () => {
     const change = (s: AppState) => {
@@ -376,7 +468,9 @@ describe("saved calibrations", () => {
     expect(chosenCalibration(s)).toEqual(desk);
     // Only what is listed can be chosen.
     expect(run(s, [[100, { type: "chooseCalibration", id: "gone" }]])).toEqual(s);
-    expect(chosenCalibration(run(s, [[100, { type: "chooseCalibration", id: null }]]))).toBeNull();
+    expect(
+      chosenCalibration(run(s, [[100, { type: "chooseFactoryCalibration", camera: desk.camera }]])),
+    ).toBeNull();
   });
 
   it("are deleted only after asking", () => {
@@ -408,11 +502,14 @@ describe("saved calibrations", () => {
     ]);
     let s = use(manual, "0");
     expect(savedCalibrations(s)).toEqual([main]);
-    // None is chosen for it yet, and another camera's can't be.
+    // None is chosen for it yet.
     expect(chosenCalibration(s)).toBeNull();
-    expect(run(s, [[0, { type: "chooseCalibration", id: wall.id }]])).toEqual(s);
     s = run(s, [[0, { type: "chooseCalibration", id: main.id }]]);
     expect(chosenCalibration(s)).toEqual(main);
+    // Another camera's is chosen for that one, whichever is in use.
+    const other = run(s, [[0, { type: "chooseCalibration", id: wall.id }]]);
+    expect(chosenCalibration(other)).toEqual(main);
+    expect(chosenCalibration(use(other, desk.camera))).toEqual(wall);
     expect(factoryValues(s)).not.toEqual(factoryValues(state()));
     s = use(s, desk.camera);
     expect(savedCalibrations(s)).toEqual([wall, desk]);

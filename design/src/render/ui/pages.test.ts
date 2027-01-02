@@ -445,15 +445,40 @@ describe("calibration", () => {
   it("is chosen on its page, with details for each and the ways to more", () => {
     const el = render("calibration");
     const choices = [...el.querySelectorAll('.choice-button[role="radio"]')];
-    expect(choices.map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
-    expect(actions(el).filter((a) => !a?.startsWith("choose:"))).toEqual([
-      "details:own",
+    expect(choices.map((c) => c.getAttribute("aria-checked"))).toEqual(["false", "false", "true"]);
+    expect(actions(el).filter((a) => !a?.startsWith("choose"))).toEqual([
+      "new-calibration:0/3",
+      "import:0/3",
       "details:c0",
       "details:c1",
-      "new-calibration",
-      "import",
+      "details:own:0/3",
+      "calibration-camera:0",
+      "calibration-camera:1",
     ]);
     expect(el.querySelector(".facts")).toBeNull();
+  });
+
+  it("shows the other cameras as a row with what each goes by, one opened at a time", () => {
+    const others = (spec: StateSpec) =>
+      [...render("calibration", spec).querySelectorAll(".other-camera")].map((e) =>
+        e.textContent.trim(),
+      );
+    expect(others({ calibration: [0, 2] })).toEqual([
+      "MainMain, desk · 0.27 px",
+      "FrontFactory calibration",
+    ]);
+    expect(others({ profile: "no-own-values", calibrations: "none" })[0]).toBe("MainNone yet");
+    const open = render("calibration", { calibrationCamera: "0" });
+    expect(actions(open)).toContain("new-calibration:0");
+    expect(actions(open)).toContain("choose:c2");
+    // The camera in use keeps the page's one white pill.
+    expect(open.querySelectorAll(".action")).toHaveLength(1);
+  });
+
+  it("is one section on a device with one camera", () => {
+    const el = render("calibration", { web: {}, profile: "laptop" });
+    expect(el.querySelector(".other-cameras")).toBeNull();
+    expect(el.textContent).not.toContain("In use");
   });
 
   it("shows details and Delete for the one opened, and asks before deleting", () => {

@@ -32,7 +32,7 @@ import type {
   Thumbnail,
   Toggle,
 } from "../core/state.ts";
-import { BOARD_SQUARE_MM, CALIBRATION_STILL_MS, OWN_VALUES, RESULT } from "../core/state.ts";
+import { BOARD_SQUARE_MM, CALIBRATION_STILL_MS, factoryId, RESULT } from "../core/state.ts";
 import type { Viewport } from "../core/layout.ts";
 import { cameraInUse, type Camera, type CameraSetting } from "../core/cameras.ts";
 import { started } from "../core/state.ts";
@@ -61,12 +61,14 @@ export interface StateSpec {
   readonly page?: PageId;
   /** Index of the selected recording on the recordings page. */
   readonly selected?: number;
-  /** Index of the chosen calibration; absent for the factory calibration. */
-  readonly calibration?: number;
+  /** Index of the chosen calibration, or one for each of several cameras; absent for the factory's. */
+  readonly calibration?: number | readonly number[];
   /** "none" for no saved calibrations. */
   readonly calibrations?: "fixtures" | "none";
-  /** On the calibration pages, what shows its details: a saved calibration (by index), or: */
+  /** On the calibration pages, what shows its details: a saved calibration (by index), or ("own") the factory's. */
   readonly details?: number | "own" | "result";
+  /** The camera being calibrated, by default the one in use; on the calibration page, one shown in full. */
+  readonly calibrationCamera?: string;
   /** What a new calibration measures. Default true: the camera and the IMU. */
   readonly calibrationWithImu?: boolean;
   /** A calibration in progress; nothing moves it on. */
@@ -173,7 +175,8 @@ export type TapTarget =
   | `compression:${"jpeg" | "lossless"}`
   | `grid:${MainsHz}`
   | `select:${number}`
-  | "new-calibration"
+  | `new-calibration:${string}`
+  | `calibration-camera:${string}`
   | `kind:${"camera" | "imu"}`
   | `details:${string}`
   | `ask-delete:${string}`
@@ -356,6 +359,10 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
         ownErrorPx: c.ownErrorPx ?? null,
         values: c.values,
       })),
+      calibrationCamera:
+        spec.page === "newCalibration" || spec.calibrating
+          ? (spec.calibrationCamera ?? used?.id ?? null)
+          : null,
       calibrating: spec.calibrating ? calibrating(spec.calibrating, now) : null,
       calibrationResult: spec.result ? calibrationResult(s, spec.result) : null,
       recording:
@@ -373,7 +380,8 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
             id: spec.page,
             phase: "open",
             since: now - SETTLE,
-            selected: selected ?? detailsId(spec.details),
+            selected: selected ?? detailsId(spec.details, spec.calibrationCamera ?? used?.id ?? ""),
+            camera: spec.page === "calibration" ? (spec.calibrationCamera ?? null) : null,
             confirming: false,
           }
         : null,
@@ -403,11 +411,11 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
   );
 }
 
-const detailsId = (details: StateSpec["details"]): string | null =>
+const detailsId = (details: StateSpec["details"], cameraId: string): string | null =>
   details === undefined
     ? null
     : details === "own"
-      ? OWN_VALUES
+      ? factoryId(cameraId)
       : details === "result"
         ? RESULT
         : `c${details}`;
@@ -426,11 +434,17 @@ function calibrating(c: CalibratingSpec, now: number): Calibrating {
   };
 }
 
-/** The calibration with this index, chosen for its camera. */
-function chosenCalibrations(s: Scenarios, index: number | undefined): Record<string, string> {
-  if (index === undefined) return {};
-  const c = s.fixtures.calibrations[index] ?? fail("calibration", `no calibration ${index}`);
-  return { [c.camera]: `c${index}` };
+/** The calibrations with these indices, each chosen for its camera. */
+function chosenCalibrations(
+  s: Scenarios,
+  chosen: number | readonly number[] = [],
+): Record<string, string> {
+  return Object.fromEntries(
+    (typeof chosen === "number" ? [chosen] : chosen).map((index) => {
+      const c = s.fixtures.calibrations[index] ?? fail("calibration", `no calibration ${index}`);
+      return [c.camera, `c${index}`];
+    }),
+  );
 }
 
 function calibrationResult(s: Scenarios, r: ResultSpec): CalibrationResult {
@@ -561,4 +575,4 @@ export function validateScenarios(s: Scenarios): Scenarios {
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:(settings|calibration)|new-calibration|kind:(camera|imu)|details:(own|result|c\d+)|ask-delete:c\d+|toggle:(autoCamera|autoFrameRate|autoGrid|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|15|30|60)|exposure:(adaptive|start|1|2)|compression:(jpeg|lossless)|grid:(50|60)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:(settings|calibration)|(new-calibration|calibration-camera):[\w/.-]+|kind:(camera|imu)|details:(own:[\w/.-]+|result|c\d+)|ask-delete:c\d+|toggle:(autoCamera|autoFrameRate|autoGrid|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|15|30|60)|exposure:(adaptive|start|1|2)|compression:(jpeg|lossless)|grid:(50|60)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;

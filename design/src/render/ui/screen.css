@@ -880,6 +880,53 @@
   text-align: start;
 }
 
+/* The calibration page: the camera in use in full, the others smaller and quieter below. */
+.camera-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-page-row-gap);
+}
+
+.camera-name {
+  margin: 0;
+  font: var(--font-section-title);
+  color: var(--color-text);
+}
+
+.camera-note {
+  margin: 0;
+  font: var(--font-detail);
+  color: var(--color-text-secondary);
+}
+
+.camera-in-use > .page-actions,
+.other-camera > .page-actions {
+  margin-bottom: var(--space-page-row-gap);
+}
+
+.other-cameras {
+  margin-top: var(--space-page-section-gap);
+}
+
+.other-camera > .row-link .row-text b {
+  font: var(--font-segment);
+  color: var(--color-text-secondary);
+}
+
+.other-camera-open > .row-link .row-text b {
+  font: var(--font-section-title);
+  color: var(--color-text);
+}
+
+.other-camera-open > .page-actions {
+  margin-top: 0;
+}
+
+.other-camera-open {
+  padding-bottom: var(--space-page-section-gap);
+}
+
 /* Chosen or not: a ring, filled with a dot. A check mark would say that it is good. */
 .radio {
   display: grid;
