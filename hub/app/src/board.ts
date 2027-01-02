@@ -24,8 +24,11 @@ const MARKERS = [
 ];
 
 const MEASURE = "To include the IMU, measure the side of a large black square with a ruler and enter it.";
-/** In a window the squares are smaller, and the app keeps the size entered for the next time. */
-const MEASURE_LATER = "To include the IMU, go full screen first. Then measure the side of a large black square with a ruler and enter it.";
+/** Instead, when the phone has the size from the hub. */
+const measured = (mm: number) =>
+  `The squares are ${mm.toFixed(1)} mm wide, based on your screen's size. The phone already has this.`;
+/** Going full screen makes the squares larger than they were measured. */
+const MEASURE_WINDOW = `${MEASURE} Full screen changes it, so measure after.`;
 
 const STEPS: [IconName, string][] = [
   ["phone", "In SLAM Dunk, open Settings and tap Calibrate."],
@@ -50,6 +53,27 @@ function isMarkerBlack(bits: number, x: number, y: number): boolean {
   if (x < 1 || x > 6 || y < 1 || y > 6) return false; // the white around the marker
   if (x === 1 || x === 6 || y === 1 || y === 6) return true; // its frame
   return !((bits >> (15 - ((y - 2) * 4 + (x - 2)))) & 1);
+}
+
+/** A square's side as last drawn, in the screen's pixels. */
+let squareSide = 0;
+
+/**
+ * How large a square is beside the whole screen, both in the screen's pixels; undefined while the
+ * board isn't on show. How large that is in mm, the hub works out.
+ */
+export function boardSize(): { square: number; screen: [number, number]; zoomed: boolean } | undefined {
+  if (!open || !$("board").classList.contains("shown") || document.hidden) return undefined;
+  const ratio = window.devicePixelRatio || 1;
+  // Full screen, the page is as wide as the screen (not always as high: a browser's bar may stay).
+  const full = !!document.fullscreenElement;
+  const width = (full ? innerWidth : screen.width) * ratio;
+  // Chromium counts the page's zoom in devicePixelRatio but not in the screen's size; Firefox in
+  // both, so there it cancels out. Without a zoom, Chromium's window is as wide as its page; with
+  // one it isn't, nor with a sidebar: the hub finds out which.
+  const firefox = CSS.supports("-moz-appearance", "none");
+  const zoomed = !full && !firefox && Math.abs(outerWidth / innerWidth - 1) >= 0.01;
+  return { square: squareSide, screen: [width, (width * screen.height) / screen.width], zoomed };
 }
 
 /** How long a square takes to appear, and how much later the last one starts than the first, in ms. */
@@ -85,7 +109,7 @@ function draw(ms = Infinity): void {
   canvas.style.top = `${Math.floor((height - canvas.height) / 2) / ratio}px`;
   const c = canvas.getContext("2d")!;
   c.fillStyle = "#000";
-  const side = CELLS * cell;
+  const side = (squareSide = CELLS * cell);
   for (const { sx, sy, black } of SQUARES) {
     // A quarter turn clockwise; mirrored, the app wouldn't find it.
     const [px, py] = turned ? [SQUARES_Y - 1 - sy, sx] : [sx, sy];
@@ -155,19 +179,43 @@ const isFull = () => !!document.fullscreenElement || matchMedia("(display-mode: 
 
 /** Offers full screen where the board doesn't have it. */
 function renderFull(): void {
-  const full = isFull();
-  $("board-full").hidden = full;
-  const measure = document.getElementById("board-measure");
-  if (measure) measure.textContent = full ? MEASURE : MEASURE_LATER;
+  $("board-full").hidden = isFull();
+  renderSteps();
 }
 
-/** The steps left to do: with the phone calibrating already, not the one that gets there. */
+/** Whether the phone is being calibrated, as last heard. */
+let calibrating = false;
+/** The squares' true size in mm, if the phone has it. */
+let known: number | null = null;
+
+/** The phone took the squares' size from the hub, or didn't: then it has to be measured. */
+export function boardKnown(now: number | null): void {
+  if (now === known) return;
+  known = now;
+  if (open) renderSteps();
+}
+
+/** The steps, with those ticked off that are done: the phone is calibrating, or has the size. */
 function renderSteps(): void {
-  $("board-steps").replaceChildren(
-    ...STEPS.slice(byPhone ? 1 : 0).map(([name, text]) =>
-      el("li", {}, el("span", { class: "step-icon" }, icon(name)), el("span", name === "ruler" ? { id: "board-measure" } : {}, text)),
-    ),
-  );
+  const list = $("board-steps");
+  if (!list.children.length) {
+    list.append(...STEPS.map(() => el("li", {}, el("span", { class: "step-icon" }), el("span"))));
+  }
+  STEPS.forEach(([name, text], i) => {
+    const done = name === "phone" ? calibrating : name === "ruler" && known !== null;
+    const [item, shown] = [list.children[i], done ? "check" : name];
+    if (item.getAttribute("data-icon") !== shown) {
+      item.setAttribute("data-icon", shown);
+      item.children[0].replaceChildren(icon(shown));
+    }
+    item.classList.toggle("done", done);
+    // Nobody measured the size: say where it comes from instead.
+    const result = name === "ruler" && known !== null;
+    const now = result ? measured(known!) : name === "ruler" && !isFull() ? MEASURE_WINDOW : text;
+    item.children[1].textContent = now;
+    if (done) item.setAttribute("aria-label", `Done: ${now}`);
+    else item.removeAttribute("aria-label");
+  });
 }
 
 async function openBoard(): Promise<void> {
@@ -232,7 +280,6 @@ function closeBoard(): void {
   }, FADE_MS);
 }
 
-let calibrating = false;
 /** When the phone was last heard from, and how long it may be gone before its calibration counts as over, in ms. */
 let heardAt = 0;
 const GONE_MS = 60_000;
@@ -254,6 +301,7 @@ export function phoneCalibrates(now: boolean | undefined): void {
   } else if (!now && open && byPhone) {
     closeBoard();
   }
+  if (open) renderSteps();
 }
 
 export function startBoard(): void {

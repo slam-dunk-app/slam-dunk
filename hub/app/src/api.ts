@@ -78,6 +78,8 @@ export interface PhonesInfo {
     gateway?: string;
     /** Only while connected: the user is calibrating the phone, and needs the board. */
     calibrating?: boolean;
+    /** The true size of the squares on show, if the phone has it: nobody needs to measure it. */
+    board_square_mm?: number | null;
     phone?: { id: string; name: string };
     vpn?: boolean;
     hotspot?: boolean;
@@ -124,6 +126,8 @@ export const api = {
 
   phones: () => call<PhonesInfo>("GET", "phones"),
   newCode: () => call<PhonesInfo>("POST", "phones/code"),
+  /** The board is on show: a square's side and the screen's size, in the same pixels; `zoomed` if the screen's may be multiplied by the page's zoom. */
+  board: (size: { square: number; screen: [number, number]; zoomed: boolean }) => call<unknown>("PUT", "phones/board", size),
   forget: (id: string) => call<PhonesInfo>("DELETE", phone(id)),
   fetchOlder: (phoneId: string, recording: string) =>
     call<PhonesInfo>("POST", `${phone(phoneId)}/fetch/${encodeURIComponent(recording)}`),

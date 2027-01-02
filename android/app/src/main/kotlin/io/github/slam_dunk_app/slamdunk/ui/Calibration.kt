@@ -44,7 +44,9 @@ import io.github.slam_dunk_app.core.Calibration
 import io.github.slam_dunk_app.core.Event
 import io.github.slam_dunk_app.core.Text
 import io.github.slam_dunk_app.core.Viewport
+import io.github.slam_dunk_app.core.BoardSquareFrom
 import io.github.slam_dunk_app.core.boardSquareMm
+import io.github.slam_dunk_app.core.boardSquareText
 import io.github.slam_dunk_app.core.calibrationDetail
 import io.github.slam_dunk_app.core.calibrationHint
 import io.github.slam_dunk_app.core.calibrationName
@@ -175,16 +177,18 @@ fun CalibrationPage(s: AppState, wallNow: Long, actions: PageActions, reducedMot
         val startCamera = { actions.send(Event.StartCalibration(withImu = false)) }
         // The square size matters only to the IMU, and the IMU option needs a usable IMU.
         if (s.imuUsable()) {
-            var square by rememberSaveable { mutableStateOf(s.settings.boardSquareMm.toBigDecimal().stripTrailingZeros().toPlainString()) }
+            // Until something is typed, it follows the setting: a laptop may send the size of the board it shows.
+            var typed by rememberSaveable { mutableStateOf<String?>(null) }
+            val square = typed ?: boardSquareText(s.settings)
             val squareMm = boardSquareMm(square)
-            Field(Text.BOARD_SQUARE, square, { square = it }, if (squareMm == null) Tokens.color.text.danger.color else primary, KeyboardType.Decimal)
+            Field(Text.BOARD_SQUARE, square, { typed = it }, if (squareMm == null) Tokens.color.text.danger.color else primary, KeyboardType.Decimal)
             // Three pills don't fit a row: the board to print gets one of its own.
             Pills { ActionPill(0, Icon.SHARE, Text.PRINT_BOARD, primary, reducedMotion, actions.printBoard) }
             Pills {
                 ActionPill(0, Icon.CAMERA, Text.START_CAMERA, primary, reducedMotion, startCamera)
                 ActionPill(1, Icon.IMU, Text.START_CAMERA_AND_IMU, primary, reducedMotion) {
                     if (squareMm != null) {
-                        actions.send(Event.SetBoardSquare(squareMm))
+                        actions.send(Event.SetBoardSquare(squareMm, if (typed == null) s.settings.boardSquareFrom else BoardSquareFrom.USER))
                         actions.send(Event.StartCalibration(withImu = true))
                     }
                 }

@@ -490,6 +490,10 @@ fun calibrationHint(c: Calibrating): String = when {
     else -> Text.KEEP_MOVING
 }
 
+/** The square size as the calibration page shows it: an exact one always with a decimal, "28.0". */
+fun boardSquareText(s: Settings): String =
+    if (s.boardSquareFrom == BoardSquareFrom.SCREEN) fixed(s.boardSquareMm, 1) else s.boardSquareMm.toBigDecimal().stripTrailingZeros().toPlainString()
+
 /** The square size typed on the calibration page, in mm, with a point or a comma; null if it isn't one. */
 fun boardSquareMm(text: String): Double? {
     val trimmed = text.trim()

@@ -361,3 +361,53 @@ def test_the_hub_hears_of_a_calibration_during_a_transfer(lib: Library, phone: F
     assert during[0] == (False, True)
     assert during[-1] == (True, True)
     assert [r.status for r in lib.recordings()] == ["ready"]
+
+
+def test_the_phone_hears_how_large_the_board_is(lib: Library, phone: FakePhone, monkeypatch) -> None:
+    size = [28.325, True]
+    monkeypatch.setattr("slam_dunk_hub.screens.square_mm", lambda square, screen: tuple(size))
+    hub = _hub(lib, phone)
+    phone.scan(hub.pairing_code())
+    phone.calibrating = True
+    hub._step()
+    assert phone.board is None and hub.overview()["status"]["board_square_mm"] is None
+    # At once, without another round.
+    hub.show_board(176, (1920, 1080), False)
+    assert phone.board == {"square_mm": 28.3, "measured": True}
+    assert hub.overview()["status"]["board_square_mm"] == 28.3
+    # Only a guess: still to be measured.
+    size[1] = False
+    hub.show_board(176, (1920, 1080), False)
+    assert phone.board == {"square_mm": 28, "measured": False}
+    assert hub.overview()["status"]["board_square_mm"] is None
+    # The page isn't sure of the screen's pixels (zoomed, say): a guess too.
+    size[1] = True
+    monkeypatch.setattr("slam_dunk_hub.screens.unzoomed", lambda screen: None)
+    hub.show_board(176, (1920, 1080), True)
+    assert phone.board == {"square_mm": 28, "measured": False}
+    # A new size that doesn't get through: the phone still has the old one.
+    hub.show_board(176, (1920, 1080), False)
+    assert hub.overview()["status"]["board_square_mm"] == 28.3
+    size[0] = 23.2
+    with monkeypatch.context() as m:
+        m.setattr(Client, "connect", lambda *args: (_ for _ in ()).throw(TimeoutError()))
+        hub.show_board(144, (1920, 1080), False)
+    assert hub.overview()["status"]["board_square_mm"] is None
+    hub._step()
+    assert phone.board["square_mm"] == 23.2 and hub.overview()["status"]["board_square_mm"] == 23.2
+    # Closed: the page says nothing more.
+    monkeypatch.setattr("slam_dunk_hub.phones.BOARD_STALE_S", 0.0)
+    hub._step()
+    assert phone.board is None
+    with pytest.raises(ValueError):
+        hub.show_board(float("nan"), (1920, 1080), False)
+
+
+def test_an_older_app_needs_the_board_measured(lib: Library, phone: FakePhone, monkeypatch) -> None:
+    monkeypatch.setattr("slam_dunk_hub.screens.square_mm", lambda square, screen: (28.3, True))
+    phone.takes_board = False
+    hub = _hub(lib, phone)
+    phone.scan(hub.pairing_code())
+    hub._step()
+    hub.show_board(176, (1920, 1080), False)
+    assert hub.overview()["status"]["board_square_mm"] is None

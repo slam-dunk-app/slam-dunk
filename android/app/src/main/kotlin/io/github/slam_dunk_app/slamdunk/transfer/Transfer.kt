@@ -38,6 +38,9 @@ object Transfer {
         fun onLaptops(laptops: List<Laptop>)
         fun onSending(sending: Sending?)
         fun onReceived(laptop: String, recording: String)
+
+        /** A laptop shows the calibration board, with squares this large (see PhoneServer). */
+        fun onBoard(squareMm: Double, measured: Boolean)
     }
 
     private lateinit var context: Context
@@ -142,6 +145,10 @@ object Transfer {
             if (sending?.recordingId == recording) setSending(null)
             listener?.onReceived(laptop, recording)
             if (!visible && sending == null) stopServer()
+        }.let { }
+
+        override fun onBoard(squareMm: Double, measured: Boolean) = main.post {
+            listener?.onBoard(squareMm, measured)
         }.let { }
 
         override fun onUnpaired(laptop: String) = main.post {

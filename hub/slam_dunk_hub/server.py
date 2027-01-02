@@ -17,6 +17,8 @@
     GET    /api/runs/<id>/log                     the backend's log
     GET    /api/phones                            pairing code, paired phones, connection
     POST   /api/phones/code                       a new pairing code
+    PUT    /api/phones/board                      the page shows the calibration board: {"square": px,
+                                                  "screen": [px, px], "zoomed": bool}, for the phone
     DELETE /api/phones/<id>                       unpair the phone
     POST   /api/phones/<id>/fetch/<recording>     fetch one of its older recordings
 
@@ -150,6 +152,15 @@ class Handler(BaseHTTPRequestHandler):
         if rest == "/code" and method == "POST":
             phones.renew_code()
             return self._json(phones.overview())
+        if rest == "/board" and method == "PUT":
+            body = self._read_json()
+            try:
+                width, height = body["screen"]
+                sizes = float(body["square"]), (float(width), float(height))
+            except (KeyError, TypeError, ValueError):
+                raise ValueError("square and screen must be sizes in pixels.") from None
+            phones.show_board(*sizes, zoomed=body.get("zoomed") is not False)
+            return self._json({})
         if (m := re.match(r"^/([0-9a-zA-Z_-]+)$", rest)) and method == "DELETE":
             phones.forget(m.group(1))
             return self._json(phones.overview())
