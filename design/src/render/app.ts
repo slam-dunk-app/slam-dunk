@@ -11,6 +11,7 @@ import { layout, type Viewport } from "../core/layout.ts";
 import { Stage } from "../core/stage.ts";
 import {
   camera,
+  factoryValues,
   handlesBack,
   pageDrop,
   pageOpen,
@@ -62,18 +63,21 @@ export interface AppOptions {
    * nothing does (scenarios say when).
    */
   readonly laptopReachesAfter?: number;
+  /** The demo's stand-in board and solver: a calibration runs by itself. Without it, none does. */
+  readonly simulateCalibration?: boolean;
 }
 
 /** While calibrating, the mock takes a view this often, in ms. */
 const VIEW_EVERY = 500;
 
-/** What the mock's calibrations find: an ultra-wide lens, and an IMU mounted square to it. */
-const SIMULATED_LENS = {
-  model: "equidistant",
-  intrinsics: [358.2, 357.9, 511.6, 383.1],
-  distortion: [0.012, -0.0041, 0.0013, -0.0002],
-  fitErrorPx: 0.27,
-} as const;
+/** What the mock's calibrations find: the lens near its factory calibration, and an IMU mounted square to it. */
+const SIMULATED_SHIFT = [2.3, 2.1, -0.4, -1.1] as const;
+const SIMULATED_WIDE = { model: "equidistant", distortion: [0.012, -0.0041, 0.0013, -0.0002] };
+const SIMULATED_NARROW = { model: "radtan", distortion: [0.0812, -0.1424, 0.0004, -0.0003] };
+/** Without a factory calibration. */
+const SIMULATED_INTRINSICS = [355.9, 355.8, 512, 384.2] as const;
+/** Lenses wider than this, in degrees, come out as fisheyes. */
+const SIMULATED_WIDE_FROM = 90;
 const SIMULATED_IMU = {
   transform: [
     [0.002, -0.99999, -0.004, 0.0118],
@@ -137,6 +141,16 @@ export class App {
       },
       { signal },
     );
+    // The square size is kept as it is typed, so it survives a look at the camera alone.
+    this.#screen.element.addEventListener(
+      "change",
+      (e) => {
+        const input = e.target as HTMLInputElement;
+        const mm = input.dataset.key === "board-square" ? boardSquareMm(input.value) : null;
+        if (mm !== null) this.dispatch({ type: "setBoardSquare", mm });
+      },
+      { signal },
+    );
     document.addEventListener(
       "keydown",
       (e) => {
@@ -153,6 +167,8 @@ export class App {
         if (!this.#historyEntry) return;
         this.#historyEntry = false;
         this.dispatch({ type: "back" });
+        // Back from a submenu leads to another page, which needs an entry of its own.
+        if (pageOpen(this.#state)) this.#pushHistory();
       },
       { signal },
     );
@@ -371,6 +387,15 @@ export class App {
       case "choose":
         this.dispatch({ type: "chooseCalibration", id: arg || null });
         break;
+      case "details":
+        this.dispatch({ type: "toggleDetails", id: arg });
+        break;
+      case "kind":
+        this.dispatch({ type: "pickCalibrationKind", withImu: arg === "imu" });
+        break;
+      case "try-again":
+        this.dispatch({ type: "tryAgain" });
+        break;
       case "ask-delete":
         this.dispatch({ type: "askDeleteCalibration", id: arg });
         break;
@@ -427,7 +452,9 @@ export class App {
         id: `c${createdAt}`,
         name: (input?.value ?? "").trim() || calibrationName(result, createdAt),
         createdAt,
+        camera: camera(this.#state)?.id ?? "",
         errorPx: result.errorPx,
+        ownErrorPx: result.ownErrorPx,
         values: result.values,
       },
     });
@@ -440,24 +467,34 @@ export class App {
    */
   #simulateCalibration(now: number): void {
     const c = this.#state.calibrating;
-    if (!c) return;
+    if (!c || !this.#o.simulateCalibration) return;
     if (c.computing) {
       const s = this.#state;
+      const own = factoryValues(s);
+      const wide = (camera(s)?.fovDeg ?? 0) > SIMULATED_WIDE_FROM;
+      const intrinsics = own.intrinsics ?? SIMULATED_INTRINSICS;
       const imu =
         c.movingSince === null
           ? null
           : {
               ...SIMULATED_IMU,
               squareM: s.settings.boardSquareMm / 1000,
-              phoneDiffDeg: s.measurements.camera.own.transform ? SIMULATED_PHONE_DIFF_DEG : null,
+              phoneDiffDeg: own.transform ? SIMULATED_PHONE_DIFF_DEG : null,
             };
       this.dispatch({
         type: "calibrationComputed",
         result: {
           errorPx: 0.31,
-          ownErrorPx: null,
+          ownErrorPx: own.intrinsics ? 1.84 : null,
           // Every sixth view is kept out of the fit, to test it on.
-          values: { ...SIMULATED_LENS, views: c.views, testViews: Math.floor(c.views / 6), imu },
+          values: {
+            ...(wide ? SIMULATED_WIDE : SIMULATED_NARROW),
+            intrinsics: intrinsics.map((k, i) => k + (SIMULATED_SHIFT[i] ?? 0)),
+            fitErrorPx: 0.27,
+            views: c.views,
+            testViews: Math.floor(c.views / 6),
+            imu,
+          },
           moved: imu !== null,
           imuProblem: null,
         },

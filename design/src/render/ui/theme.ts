@@ -37,6 +37,7 @@ export function themeProperties(): Record<string, string> {
   const s = T.size;
   Object.assign(vars, {
     "--size-icon": px(s.icon.drop),
+    "--size-icon-action": px(s.icon.action),
     "--size-icon-stroke": String(s.icon.dropStroke),
     "--size-status-dot": px(s.statusDot),
     "--size-status-mark": px(s.statusMark),
@@ -50,7 +51,10 @@ export function themeProperties(): Record<string, string> {
     "--size-segmented-outline": px(s.segmented.outline),
     "--size-segmented-row": px(s.segmented.row),
     "--size-thumbnail": px(s.thumbnail),
-    "--size-coverage-dot": px(s.coverageDot),
+    "--size-radio": px(s.radio),
+    "--size-radio-dot": px(s.radioDot),
+    "--size-coverage-dot-taken": px(s.coverageDotTaken),
+    "--size-coverage-dot-seen": px(s.coverageDotSeen),
     "--size-row-min-height": px(s.rowMinHeight),
     "--size-row-icon-column": px(s.rowIconColumn),
     "--size-capability-height": px(s.capabilityHeight),
@@ -112,6 +116,7 @@ export function themeProperties(): Record<string, string> {
     "--shadow-card": shadow(T.shadow.card),
     "--shadow-pinned-card": shadow(T.shadow.pinnedCard),
     "--opacity-disabled-row": String(T.opacity.disabledRow),
+    "--opacity-coverage-dot": String(T.opacity.coverageDot),
     "--opacity-unavailable-segment": String(T.opacity.unavailableSegment),
     "--glass-tint": String(T.glass.tint),
     "--glass-frost-blur": px(T.glass.frostBlur),

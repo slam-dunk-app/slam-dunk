@@ -391,6 +391,7 @@ const createApp = (spec: StateSpec): App =>
     history: true,
     onChange: sync,
     laptopReachesAfter: 1500,
+    simulateCalibration: true,
     onSystemAction: (action) => {
       say(SYSTEM_ACTION[action]);
     },

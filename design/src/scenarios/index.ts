@@ -18,7 +18,11 @@ import type {
   Access,
   NetworkAccess,
   AppState,
+  BoardSight,
+  Calibrating,
+  CalibrationResult,
   CalibrationValues,
+  ImuProblem,
   CameraAccess,
   LocationAccess,
   Measurements,
@@ -28,7 +32,7 @@ import type {
   Thumbnail,
   Toggle,
 } from "../core/state.ts";
-import { BOARD_SQUARE_MM } from "../core/state.ts";
+import { BOARD_SQUARE_MM, CALIBRATION_STILL_MS, OWN_VALUES, RESULT } from "../core/state.ts";
 import type { Viewport } from "../core/layout.ts";
 import { cameraInUse, type Camera, type CameraSetting } from "../core/cameras.ts";
 import { started } from "../core/state.ts";
@@ -57,8 +61,18 @@ export interface StateSpec {
   readonly page?: PageId;
   /** Index of the selected recording on the recordings page. */
   readonly selected?: number;
-  /** Index of the chosen calibration; absent for the phone's own values. */
+  /** Index of the chosen calibration; absent for the factory calibration. */
   readonly calibration?: number;
+  /** "none" for no saved calibrations. */
+  readonly calibrations?: "fixtures" | "none";
+  /** On the calibration pages, what shows its details: a saved calibration (by index), or: */
+  readonly details?: number | "own" | "result";
+  /** What a new calibration measures. Default true: the camera and the IMU. */
+  readonly calibrationWithImu?: boolean;
+  /** A calibration in progress; nothing moves it on. */
+  readonly calibrating?: CalibratingSpec;
+  /** A calibration worked out, on the page "newCalibration": the first fixture's values. */
+  readonly result?: ResultSpec;
   readonly recordings?: "fixtures" | "none";
   /** "auto" (the default) or a manual choice. */
   readonly frameRate?: FrameRateSetting;
@@ -92,6 +106,21 @@ export interface StateSpec {
   };
   /** For each fixture recording (by index), the laptops (by index) that have it. */
   readonly onLaptops?: readonly (readonly number[])[];
+}
+
+export interface CalibratingSpec {
+  readonly views: number;
+  readonly sight: BoardSight;
+  /** Seconds the phone has been moved about for; absent while views are taken. */
+  readonly movingFor?: number;
+  readonly computing?: boolean;
+}
+
+export interface ResultSpec {
+  readonly errorPx: number;
+  readonly ownErrorPx?: number;
+  /** What moving about told of the IMU, or why nothing; absent for the camera alone. */
+  readonly imu?: "found" | "noDistance" | ImuProblem;
 }
 
 export interface LaptopSpec {
@@ -144,6 +173,10 @@ export type TapTarget =
   | `compression:${"jpeg" | "lossless"}`
   | `grid:${MainsHz}`
   | `select:${number}`
+  | "new-calibration"
+  | `kind:${"camera" | "imu"}`
+  | `details:${string}`
+  | `ask-delete:${string}`
   | "pair"
   | "allowLocalNetwork"
   | `remove:${number}`;
@@ -153,6 +186,8 @@ export type Action =
   | { readonly at: number; readonly event: "back" }
   | { readonly at: number; readonly event: "permissions"; readonly set: Partial<Permissions> }
   | { readonly at: number; readonly event: "storageFull" }
+  /** The views allowed no calibration; the file picked to import isn't one. */
+  | { readonly at: number; readonly event: "calibrationFailed" | "importFailed" }
   | { readonly at: number; readonly event: "frameRates"; readonly set: readonly FrameRate[] }
   /** The device's cameras become a set of `fixtures.cameraSets` (a backup from another phone). */
   | { readonly at: number; readonly event: "cameras"; readonly set: string }
@@ -199,12 +234,16 @@ export interface Scenarios {
     /** Other devices' cameras, by name, for `cameraSet` and the "cameras" action. */
     readonly cameraSets: Readonly<Record<string, readonly Camera[]>>;
     readonly recordings: readonly RecordingFixture[];
-    /** Saved calibrations of the camera. None is chosen: the phone's own values are. */
+    /** Saved calibrations. None is chosen: the factory calibration is. */
     readonly calibrations: readonly {
+      /** The id of its camera. */
+      readonly camera: string;
       readonly name: string;
       /** ISO 8601 with offset. */
       readonly createdAt: string;
       readonly errorPx: number;
+      /** The factory calibration's error on the same views. */
+      readonly ownErrorPx?: number;
       readonly values: CalibrationValues;
     }[];
   };
@@ -302,20 +341,23 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
         exposure,
         grid,
         losslessImages: spec.losslessImages ?? false,
-        calibration: spec.calibration === undefined ? null : `c${spec.calibration}`,
+        calibrations: chosenCalibrations(s, spec.calibration),
         boardSquareMm: BOARD_SQUARE_MM,
+        calibrationWithImu: spec.calibrationWithImu ?? true,
       },
       measurements: m,
       recordings,
-      calibrations: s.fixtures.calibrations.map((c, i) => ({
+      calibrations: (spec.calibrations === "none" ? [] : s.fixtures.calibrations).map((c, i) => ({
         id: `c${i}`,
+        camera: c.camera,
         name: c.name,
         createdAt: Date.parse(c.createdAt),
         errorPx: c.errorPx,
+        ownErrorPx: c.ownErrorPx ?? null,
         values: c.values,
       })),
-      calibrating: null,
-      calibrationResult: null,
+      calibrating: spec.calibrating ? calibrating(spec.calibrating, now) : null,
+      calibrationResult: spec.result ? calibrationResult(s, spec.result) : null,
       recording:
         spec.recordingFor === undefined
           ? null
@@ -326,7 +368,15 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
               startFree: m.freeBytes + Math.round(spec.recordingFor * m.dataRate),
               cameraId: cameraInUse(cameraChoice, cameras)?.id ?? null,
             },
-      page: spec.page ? { id: spec.page, phase: "open", since: now - SETTLE, selected } : null,
+      page: spec.page
+        ? {
+            id: spec.page,
+            phase: "open",
+            since: now - SETTLE,
+            selected: selected ?? detailsId(spec.details),
+            confirming: false,
+          }
+        : null,
       card: null,
       deleted: null,
       nextId: 1,
@@ -353,6 +403,52 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
   );
 }
 
+const detailsId = (details: StateSpec["details"]): string | null =>
+  details === undefined
+    ? null
+    : details === "own"
+      ? OWN_VALUES
+      : details === "result"
+        ? RESULT
+        : `c${details}`;
+
+function calibrating(c: CalibratingSpec, now: number): Calibrating {
+  const movedMs = c.movingFor === undefined ? null : c.movingFor * 1000;
+  return {
+    startedAt: now,
+    withImu: movedMs !== null,
+    views: c.views,
+    sight: c.sight,
+    movingSince: movedMs === null ? null : now - movedMs,
+    still: movedMs !== null && movedMs < CALIBRATION_STILL_MS,
+    computing: c.computing ?? false,
+    redoOf: null,
+  };
+}
+
+/** The calibration with this index, chosen for its camera. */
+function chosenCalibrations(s: Scenarios, index: number | undefined): Record<string, string> {
+  if (index === undefined) return {};
+  const c = s.fixtures.calibrations[index] ?? fail("calibration", `no calibration ${index}`);
+  return { [c.camera]: `c${index}` };
+}
+
+function calibrationResult(s: Scenarios, r: ResultSpec): CalibrationResult {
+  const values =
+    s.fixtures.calibrations[0]?.values ?? fail("fixtures.calibrations", "none for a result");
+  const found = r.imu === "found" || r.imu === "noDistance";
+  return {
+    errorPx: r.errorPx,
+    ownErrorPx: r.ownErrorPx ?? null,
+    values: {
+      ...values,
+      imu: found && values.imu ? { ...values.imu, distanceMeasured: r.imu === "found" } : null,
+    },
+    moved: r.imu !== undefined,
+    imuProblem: r.imu === undefined || r.imu === "found" || r.imu === "noDistance" ? null : r.imu,
+  };
+}
+
 /** The id of a scenario's laptop: its pairing code's hub id would be random. */
 export const laptopId = (index: number): string => `laptop${index}`;
 
@@ -364,10 +460,12 @@ export function codeLaptop(state: AppState, name: string): { id: string; name: s
 function withProfile(base: Measurements, s: Scenarios, name: string | undefined): Measurements {
   if (name === undefined) return base;
   const p = s.fixtures.profiles[name] ?? fail(`profile ${name}`, "no such profile");
+  const own = p.camera?.own;
   const cameras = p.cameraSet === undefined ? base.cameras : cameraSet(s, p.cameraSet);
   return {
     ...base,
-    cameras,
+    // A profile's factory calibration holds for all its cameras.
+    cameras: own ? cameras.map((c) => ({ ...c, own })) : cameras,
     camera: { ...base.camera, ...p.camera },
     imu: { ...base.imu, ...p.imu },
     gps: p.gps ?? base.gps,
@@ -463,4 +561,4 @@ export function validateScenarios(s: Scenarios): Scenarios {
 }
 
 const TARGET =
-  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:settings|toggle:(autoCamera|autoFrameRate|autoGrid|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|15|30|60)|exposure:(adaptive|start|1|2)|compression:(jpeg|lossless)|grid:(50|60)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;
+  /^(status|recordings|settings|shutter|close|dismiss|share|download|delete|folder|undo|fix:(camera|imu|gps|persistence)|open:(settings|calibration)|new-calibration|kind:(camera|imu)|details:(own|result|c\d+)|ask-delete:c\d+|toggle:(autoCamera|autoFrameRate|autoGrid|imu|gps|magnetometer|barometer)|camera:[\w/.-]+|fps:(10|15|30|60)|exposure:(adaptive|start|1|2)|compression:(jpeg|lossless)|grid:(50|60)|select:\d+|pair|allowLocalNetwork|remove:\d+)$/;

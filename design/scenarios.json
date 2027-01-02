@@ -25,6 +25,16 @@
           "frameRates": [10, 15, 30, 60],
           "capabilities": {
             "focusM": 1.5
+          },
+          "own": {
+            "intrinsics": [702.8, 702.8, 511.2, 384.9],
+            "distortion": [0.0774, -0.1389, 0.0002, 0.0001],
+            "transform": [
+              [0, -1, 0, 0],
+              [-1, 0, 0, 0],
+              [0, 0, -1, 0],
+              [0, 0, 0, 1]
+            ]
           }
         },
         {
@@ -36,7 +46,8 @@
           "capabilities": {
             "focus": "fixed",
             "readoutMs": 18.2
-          }
+          },
+          "own": { "intrinsics": [679.4, 679.4, 512, 384], "distortion": null, "transform": null }
         }
       ],
       "camera": {
@@ -79,6 +90,9 @@
       "mainsHz": 50
     },
     "profiles": {
+      "no-own-values": {
+        "camera": { "own": { "intrinsics": null, "distortion": null, "transform": null } }
+      },
       "stabilised-lens": {
         "camera": { "stabilisation": "on" }
       },
@@ -258,6 +272,7 @@
     },
     "calibrations": [
       {
+        "camera": "0/3",
         "name": "Pixel 9 Pro, desk",
         "createdAt": "2026-11-12T12:41:00+01:00",
         "errorPx": 0.21,
@@ -280,9 +295,11 @@
             "squareM": 0.0351,
             "phoneDiffDeg": 0.4
           }
-        }
+        },
+        "ownErrorPx": 1.84
       },
       {
+        "camera": "0/3",
         "name": "Pixel 9 Pro",
         "createdAt": "2026-11-10T17:05:00+01:00",
         "errorPx": 0.62,
@@ -293,6 +310,22 @@
           "views": 22,
           "testViews": 0,
           "fitErrorPx": null,
+          "imu": null
+        }
+      },
+      {
+        "camera": "0",
+        "name": "Main, desk",
+        "createdAt": "2026-11-11T10:20:00+01:00",
+        "errorPx": 0.27,
+        "ownErrorPx": 0.58,
+        "values": {
+          "model": "radtan",
+          "intrinsics": [705.1, 704.8, 512.6, 383.4],
+          "distortion": [0.0812, -0.1424, 0.0004, -0.0003],
+          "views": 30,
+          "testViews": 5,
+          "fitErrorPx": 0.24,
           "imu": null
         }
       }
@@ -652,14 +685,132 @@
       "state": { "page": "settings", "gps": false }
     },
     {
-      "name": "settings-calibration",
-      "description": "Settings page with a saved calibration chosen: it shows what it found.",
-      "state": { "page": "settings", "calibration": 0 }
+      "name": "settings-not-calibrated",
+      "description": "Settings on a phone that reports no lens values, with no calibration: the row on top warns.",
+      "state": { "page": "settings", "profile": "no-own-values", "calibrations": "none" }
+    },
+    {
+      "name": "status-not-calibrated",
+      "description": "Status with the problem pinned and its fix, Calibrate.",
+      "state": { "page": "status", "profile": "no-own-values", "calibrations": "none" }
     },
     {
       "name": "calibration",
-      "description": "Calibration page, before: what to do, the board to print, Start.",
-      "state": { "page": "calibration" }
+      "description": "Calibration page: a saved calibration is chosen.",
+      "state": { "page": "calibration", "calibration": 0 }
+    },
+    {
+      "name": "calibration-empty",
+      "description": "Calibration page with none saved, on a phone that reports no lens values.",
+      "state": { "page": "calibration", "profile": "no-own-values", "calibrations": "none" }
+    },
+    {
+      "name": "calibration-details",
+      "description": "The chosen calibration shows its details beside the factory calibration's.",
+      "state": { "page": "calibration", "calibration": 0, "details": 0 }
+    },
+    {
+      "name": "calibration-own-details",
+      "description": "The details of the factory calibration.",
+      "state": { "page": "calibration", "details": "own" }
+    },
+    {
+      "name": "calibration-other-camera",
+      "description": "Calibration page with another camera in use: its own list and choice.",
+      "state": {
+        "page": "calibration",
+        "cameraChoice": {
+          "id": "0",
+          "name": "Main"
+        },
+        "calibration": 2,
+        "details": 2
+      }
+    },
+    {
+      "name": "calibration-delete",
+      "description": "Delete asks first.",
+      "state": { "page": "calibration", "calibration": 0, "details": 1 },
+      "actions": [{ "at": 100, "event": "tap", "target": "ask-delete:c1" }]
+    },
+    {
+      "name": "new-calibration",
+      "description": "New calibration page, for the camera and the IMU.",
+      "state": { "page": "newCalibration" }
+    },
+    {
+      "name": "new-calibration-camera",
+      "description": "New calibration page, for the camera alone: fewer steps.",
+      "state": { "page": "newCalibration", "calibrationWithImu": false }
+    },
+    {
+      "name": "new-calibration-no-imu",
+      "description": "New calibration page without a usable IMU: nothing to choose.",
+      "state": { "page": "newCalibration", "motion": "denied" }
+    },
+    {
+      "name": "calibrating-views",
+      "description": "Calibrating: 12 views taken, the board detected.",
+      "state": { "calibrating": { "views": 12, "sight": "seen" } }
+    },
+    {
+      "name": "calibrating-no-board",
+      "description": "Calibrating, just started: no board in view.",
+      "state": { "calibrating": { "views": 0, "sight": "none" } }
+    },
+    {
+      "name": "calibrating-moving",
+      "description": "Calibrating: the phone is moved about.",
+      "state": { "calibrating": { "views": 30, "sight": "seen", "movingFor": 20 } }
+    },
+    {
+      "name": "calibrating-board-lost",
+      "description": "Calibrating: moved about, the board out of view.",
+      "state": { "calibrating": { "views": 30, "sight": "none", "movingFor": 20 } }
+    },
+    {
+      "name": "calibrating-computing",
+      "description": "Calibrating: the values are worked out.",
+      "state": { "calibrating": { "views": 30, "sight": "seen", "computing": true } }
+    },
+    {
+      "name": "calibration-result",
+      "description": "A good result, to name and save.",
+      "state": {
+        "page": "newCalibration",
+        "result": { "errorPx": 0.31, "ownErrorPx": 1.84, "imu": "found" }
+      }
+    },
+    {
+      "name": "calibration-result-details",
+      "description": "A good result with its details.",
+      "state": {
+        "page": "newCalibration",
+        "details": "result",
+        "result": { "errorPx": 0.31, "ownErrorPx": 1.84, "imu": "found" }
+      }
+    },
+    {
+      "name": "calibration-result-no-imu",
+      "description": "A usable result that says nothing of the IMU, and what to do about it.",
+      "state": { "page": "newCalibration", "result": { "errorPx": 0.72, "imu": "littleTurning" } }
+    },
+    {
+      "name": "calibration-result-poor",
+      "description": "A poor result: trying again is the main action.",
+      "state": { "page": "newCalibration", "result": { "errorPx": 1.8 } }
+    },
+    {
+      "name": "calibration-failed",
+      "description": "The views allowed no calibration.",
+      "state": { "calibrating": { "views": 30, "sight": "none", "computing": true } },
+      "actions": [{ "at": 100, "event": "calibrationFailed" }]
+    },
+    {
+      "name": "calibration-import-failed",
+      "description": "The file picked to import isn't a calibration of this camera.",
+      "state": { "page": "calibration" },
+      "actions": [{ "at": 100, "event": "importFailed" }]
     },
     {
       "name": "settings-no-barometer",
@@ -721,6 +872,22 @@
     }
   ],
   "videos": [
+    {
+      "name": "calibration-pages",
+      "description": "Settings, calibration, new calibration, the kind switched, and back to the main screen.",
+      "state": {},
+      "actions": [
+        { "at": 500, "event": "tap", "target": "settings" },
+        { "at": 1700, "event": "tap", "target": "open:calibration" },
+        { "at": 2900, "event": "tap", "target": "details:c0" },
+        { "at": 4100, "event": "tap", "target": "new-calibration" },
+        { "at": 5300, "event": "tap", "target": "kind:camera" },
+        { "at": 6300, "event": "back" },
+        { "at": 7300, "event": "tap", "target": "close" },
+        { "at": 8300, "event": "tap", "target": "close" }
+      ],
+      "duration": 9200
+    },
     {
       "name": "open-close",
       "description": "Each drop flows up to become the close button of its page.",

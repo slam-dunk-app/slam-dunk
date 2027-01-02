@@ -51,6 +51,21 @@ try {
     await dialog.waitFor({ state: "hidden" });
   });
 
+  await check("a tap on Start right after typing the square size starts", async () => {
+    await page.waitForTimeout(600);
+    await drop("settings").click();
+    await page.locator('[data-action="open:calibration"]').click();
+    await page.locator('[data-action="new-calibration"]').click();
+    await page.waitForTimeout(800);
+    await page.locator('[data-key="board-square"]').fill("34.8");
+    const start = await page.locator('[data-action="start-calibration:imu"]').boundingBox();
+    assert.ok(start);
+    await page.mouse.click(start.x + start.width / 2, start.y + start.height / 2, { delay: 50 });
+    await page.locator(".calibration-hint:not([hidden])").waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+  });
+
   await check("the browser's back closes a page", async () => {
     await page.waitForTimeout(600);
     await drop("status").click();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { T } from "../tokens/index.ts";
 import {
+  backPosition,
   closePosition,
   layout,
   restingLayout,
@@ -45,6 +46,15 @@ describe("layout", () => {
       for (const [id, box] of Object.entries(boxes)) {
         if (id !== page) expect(box.w).toBe(T.size.drop.hidden);
       }
+    }
+  });
+
+  it("sends it to the top left on a submenu, as its back button", () => {
+    const rest = restingLayout(phone, t);
+    for (const page of ["calibration", "newCalibration"] as const) {
+      const box = layout(state({ page }), phone, t).settings;
+      expect(box).toEqual(backPosition(phone, t));
+      expect([box.x, box.y]).toEqual([rest.status.x, rest.status.y]);
     }
   });
 

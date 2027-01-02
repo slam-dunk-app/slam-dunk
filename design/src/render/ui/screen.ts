@@ -14,6 +14,7 @@ import type { Rect } from "../gl/glass.ts";
 import {
   pageDrop,
   pageOpen,
+  parentPage,
   shutterEnabled,
   toggleOn,
   type AppState,
@@ -299,6 +300,8 @@ export class Screen {
 
   #renderDrops(s: AppState): void {
     const origin = s.page && pageOpen(s) ? pageDrop(s.page.id) : null;
+    // On a submenu the drop leads back to the page it belongs to.
+    const submenu = s.page !== null && parentPage(s.page.id) !== null;
     const level = overall(s);
 
     const status = this.#drops.status;
@@ -317,9 +320,16 @@ export class Screen {
     for (const id of ["recordings", "settings"] as const) {
       const el = this.#drops[id];
       el.replaceChildren(
-        icon(origin === id ? "close" : DROP_ICON[id], T.size.icon.drop, T.size.icon.dropStroke),
+        icon(
+          origin === id ? (submenu ? "back" : "close") : DROP_ICON[id],
+          T.size.icon.drop,
+          T.size.icon.dropStroke,
+        ),
       );
-      el.setAttribute("aria-label", origin === id ? TEXT.close : TEXT.pageTitle[id]);
+      el.setAttribute(
+        "aria-label",
+        origin === id ? (submenu ? TEXT.back : TEXT.close) : TEXT.pageTitle[id],
+      );
     }
 
     for (const id of ["status", "recordings", "settings", "shutter"] as const) {
@@ -355,19 +365,14 @@ export class Screen {
       return;
     }
     this.#hintText.textContent = calibrationHint(c);
-    while (this.#coverage.childElementCount > c.views * CORNERS) this.#coverage.lastChild?.remove();
-    for (let view = this.#coverage.childElementCount / CORNERS; view < c.views; view++) {
-      // Each view a 4 × 6 grid of corners, somewhere else at another size.
-      const size = 18 + ((view * 7) % 12);
-      const left = (view * 37) % (100 - size);
-      const top = (view * 53) % (100 - size * 1.5);
-      for (let corner = 0; corner < CORNERS; corner++) {
-        const dot = h("i", {});
-        dot.style.left = `${left + ((corner % 4) / 3) * size}%`;
-        dot.style.top = `${top + (Math.floor(corner / 4) / 5) * size * 1.5}%`;
-        this.#coverage.append(dot);
-      }
+    const views: HTMLElement[] = [];
+    // The views taken matter only while views are taken.
+    if (c.movingSince === null && !c.computing) {
+      for (let view = 0; view < c.views; view++) views.push(...corners(view, "taken"));
     }
+    // The board in the current frame: where the next view will be.
+    if (c.sight !== "none" && !c.computing) views.push(...corners(c.views, "seen"));
+    this.#coverage.replaceChildren(...views);
   }
 
   #renderMessage(s: AppState, now: number): void {
@@ -401,10 +406,13 @@ export class Screen {
       return;
     }
 
-    // A fix can lead from one open page straight to another: that opens it too. So do the
-    // settings page and the calibration page, to each other.
+    // A fix can lead from one open page straight to another: that opens it too. So do a page and
+    // its submenu, to each other, and a calibration's result and a new try.
     const opening =
-      page.phase === "open" && (previous?.page?.phase !== "open" || previous.page.id !== page.id);
+      page.phase === "open" &&
+      (previous?.page?.phase !== "open" ||
+        previous.page.id !== page.id ||
+        previous.page.since !== page.since);
     if (page.phase === "closing") {
       // Content goes at once; the backdrop and the drops take their time.
       this.#pageOpacity.jump(0);
@@ -423,19 +431,32 @@ export class Screen {
         : JSON.stringify([
             page.id,
             page.selected,
+            page.confirming,
+            page.since,
             s.permissions,
-            s.settings,
+            // The square's field shows what was typed: rebuilt under a tap, the button would miss it.
+            { ...s.settings, boardSquareMm: null },
             s.measurements,
             s.calibrations,
             s.calibrationResult,
           ]);
     if (key !== this.#pageKey || this.#shownPage !== page.id) {
-      const scroll = this.#shownPage === page.id ? this.#pageScroll.scrollTop : 0;
+      const scroll = opening ? 0 : this.#pageScroll.scrollTop;
+      // What was typed stays while the same page changes around it.
+      const typed = opening
+        ? []
+        : [...this.#pageScroll.querySelectorAll<HTMLInputElement>("input[data-key]")].map(
+            (i) => [i.dataset.key, i.value] as const,
+          );
       const focused = (document.activeElement as HTMLElement | null)?.dataset.key;
       const content = pageContent(s, page.id, this.context);
       this.#recordings = content.recordings;
       this.#pageScroll.replaceChildren(content.element);
       this.#pageScroll.scrollTop = scroll;
+      for (const [key, value] of typed) {
+        const input = this.#pageScroll.querySelector<HTMLInputElement>(`input[data-key="${key}"]`);
+        if (input) input.value = value;
+      }
       if (focused) this.#pageScroll.querySelector<HTMLElement>(`[data-key="${focused}"]`)?.focus();
       this.#pageKey = key;
     }
@@ -712,6 +733,19 @@ export class Screen {
   get viewport(): Viewport | null {
     return this.#viewport;
   }
+}
+
+/** The corners of the mock's made-up board in one view: a 4 × 6 grid, in each somewhere else at another size. */
+function corners(view: number, kind: "taken" | "seen"): HTMLElement[] {
+  const size = 18 + ((view * 7) % 12);
+  const left = (view * 37) % (100 - size);
+  const top = (view * 53) % (100 - size * 1.5);
+  return Array.from({ length: CORNERS }, (_, corner) => {
+    const dot = h("i", { class: kind });
+    dot.style.left = `${left + ((corner % 4) / 3) * size}%`;
+    dot.style.top = `${top + (Math.floor(corner / 4) / 5) * size * 1.5}%`;
+    return dot;
+  });
 }
 
 function place(el: HTMLElement, b: Box): void {

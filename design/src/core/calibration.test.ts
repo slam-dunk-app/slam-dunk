@@ -15,6 +15,9 @@ import {
   recordingCalibration,
   resultSummary,
   TEXT,
+  calibrationInUse,
+  calibrationSteps,
+  type Fact,
 } from "./content.ts";
 import {
   BOARD_SQUARE_MM,
@@ -22,10 +25,14 @@ import {
   CALIBRATION_MOTION_MS,
   CALIBRATION_STILL_MS,
   CALIBRATION_VIEWS,
+  camera,
   chosenCalibration,
+  factoryValues,
   handlesBack,
+  OWN_VALUES,
   pageDrop,
   pageOpen,
+  savedCalibrations,
   shutterEnabled,
   type AppEvent,
   type AppState,
@@ -64,9 +71,11 @@ const imu: ImuValues = {
 };
 const desk: Calibration = {
   id: "desk",
+  camera: camera(state())?.id ?? "",
   name: "Desk",
   createdAt: 1000,
   errorPx: 0.31,
+  ownErrorPx: null,
   values: lens,
 };
 const wall: Calibration = { ...desk, id: "wall", name: "Wall", createdAt: 2000, errorPx: 0.62 };
@@ -84,10 +93,11 @@ const progress = (views: number, sight: BoardSight = "seen"): AppEvent => ({
   sight,
 });
 
-/** The calibration page, opened from the settings page. */
+/** The page a calibration starts from, opened through the settings and the calibration page. */
 const onCalibrationPage = (s: AppState = state()) =>
   run(s, [
     [0, { type: "tapDrop", drop: "settings" }],
+    [50, { type: "openPage", page: "calibration" }],
     [100, { type: "newCalibration" }],
   ]);
 
@@ -107,21 +117,47 @@ const computed = () =>
 
 const withCalibrations = (calibrations: Calibration[], chosen: string | null = null): AppState => {
   const s = state();
-  return { ...s, calibrations, settings: { ...s.settings, calibration: chosen } };
+  const chosenFor = chosen === null ? {} : { [desk.camera]: chosen };
+  return { ...s, calibrations, settings: { ...s.settings, calibrations: chosenFor } };
 };
 
 describe("calibration page", () => {
-  it("opens from the settings page only", () => {
+  it("is a submenu of the settings, and starting one a submenu of it", () => {
     expect(run(state(), [[0, { type: "newCalibration" }]]).page).toBeNull();
     const fromStatus = run(state(), [
       [0, { type: "tapDrop", drop: "status" }],
       [100, { type: "newCalibration" }],
     ]);
     expect(fromStatus.page?.id).toBe("status");
-    const s = onCalibrationPage();
-    expect(s.page?.id).toBe("calibration");
-    // The settings drop stays its close button.
+    let s = onCalibrationPage();
+    expect(s.page?.id).toBe("newCalibration");
+    // The settings drop stays on top, as the back button.
     expect(pageDrop("calibration")).toBe("settings");
+    expect(pageDrop("newCalibration")).toBe("settings");
+    // It and the platform's back both lead one level up.
+    s = run(s, [[200, { type: "tapDrop", drop: "settings" }]]);
+    expect(s.page).toMatchObject({ id: "calibration", phase: "open" });
+    s = run(s, [[300, { type: "back" }]]);
+    expect(s.page).toMatchObject({ id: "settings", phase: "open" });
+    expect(pageOpen(run(s, [[400, { type: "back" }]]))).toBe(false);
+  });
+
+  it("shows one calibration's details at a time, or the factory calibration", () => {
+    const at = (s: AppState, id: string) => run(s, [[200, { type: "toggleDetails", id }]]);
+    const on = run(withCalibrations([wall, desk]), [
+      [0, { type: "openPage", page: "calibration" }],
+    ]);
+    const s = at(on, desk.id);
+    expect(s.page?.selected).toBe(desk.id);
+    expect(at(s, OWN_VALUES).page?.selected).toBe(OWN_VALUES);
+    expect(at(s, desk.id).page?.selected).toBeNull();
+    // Showing details chooses nothing.
+    expect(chosenCalibration(s)).toBeNull();
+  });
+
+  it("keeps what to calibrate for the next time", () => {
+    const s = run(onCalibrationPage(), [[200, { type: "pickCalibrationKind", withImu: false }]]);
+    expect(onCalibrationPage(s).settings.calibrationWithImu).toBe(false);
   });
 
   it("drops the result too when a pairing link closes the page", () => {
@@ -135,7 +171,13 @@ describe("calibration page", () => {
   it("drops a result that wasn't saved when it closes", () => {
     const s = run(computed(), [[500, { type: "back" }]]);
     expect(s.calibrationResult).toBeNull();
-    expect(pageOpen(s)).toBe(false);
+    expect(s.page?.id).toBe("calibration");
+  });
+
+  it("starts over from a poor result", () => {
+    const s = run(computed(), [[500, { type: "tryAgain" }]]);
+    expect(s.calibrationResult).toBeNull();
+    expect(s.page).toMatchObject({ id: "newCalibration", phase: "open", since: 500 });
   });
 });
 
@@ -176,7 +218,7 @@ describe("collecting views", () => {
     expect(run(s, [[500, progress(CALIBRATION_VIEWS + 1)]])).toEqual(s);
     s = run(s, [[600, { type: "calibrationComputed", result }]]);
     expect(s.calibrating).toBeNull();
-    expect(s.page?.id).toBe("calibration");
+    expect(s.page?.id).toBe("newCalibration");
     expect(s.calibrationResult).toEqual(result);
   });
 
@@ -240,13 +282,9 @@ describe("moving about, with the IMU", () => {
     expect(s.calibrating?.still).toBe(true);
     s = run(s, [[400 + CALIBRATION_STILL_MS, { type: "tick" }]]);
     expect(s.calibrating?.still).toBe(false);
-    expect(s.calibrating && calibrationHint(s.calibrating)).toBe(
-      "Keep moving: turn and shift the phone",
-    );
+    expect(s.calibrating && calibrationHint(s.calibrating)).toBe("Keep turning and shifting");
     s = run(s, [[5000, progress(CALIBRATION_VIEWS, "none")]]);
-    expect(s.calibrating && calibrationHint(s.calibrating)).toBe(
-      "Board lost: slow down, keep it in view",
-    );
+    expect(s.calibrating && calibrationHint(s.calibrating)).toBe("Board lost – slow down");
     s = run(s, [[400 + CALIBRATION_MOTION_MS - 1, { type: "tick" }]]);
     expect(s.calibrating?.computing).toBe(false);
     s = run(s, [[400 + CALIBRATION_MOTION_MS, { type: "tick" }]]);
@@ -299,15 +337,30 @@ describe("the square size", () => {
   });
 });
 
+describe("another camera in use", () => {
+  it("drops a calibration in progress and one that isn't saved", () => {
+    const change = (s: AppState) => {
+      const cameras = s.measurements.cameras.filter((c) => c.id !== camera(s)?.id);
+      return run(s, [[600, { type: "camerasChanged", cameras }]]);
+    };
+    expect(change(collecting(5)).calibrating).toBeNull();
+    expect(change(computed()).calibrationResult).toBeNull();
+    // The same camera in a new list changes nothing.
+    const s = computed();
+    const same = run(s, [[600, { type: "camerasChanged", cameras: s.measurements.cameras }]]);
+    expect(same.calibrationResult).toEqual(result);
+  });
+});
+
 describe("saved calibrations", () => {
-  it("list a saved one newest first, choose it and go back to the settings", () => {
+  it("list a saved one newest first, choose it and go back to the calibration page", () => {
     const s = run({ ...computed(), calibrations: [desk] }, [
       [500, { type: "calibrationSaved", calibration: wall }],
     ]);
     expect(s.calibrations).toEqual([wall, desk]);
     expect(chosenCalibration(s)).toEqual(wall);
     expect(s.calibrationResult).toBeNull();
-    expect(s.page?.id).toBe("settings");
+    expect(s.page?.id).toBe("calibration");
   });
 
   it("say if they know the IMU", () => {
@@ -316,7 +369,7 @@ describe("saved calibrations", () => {
     expect(calibrationDetail(withImu, now)).toMatch(/ · 0\.31 px · with IMU$/);
   });
 
-  it("are chosen for recordings, or the phone's own values are", () => {
+  it("are chosen for recordings, or the factory calibration is", () => {
     let s = withCalibrations([wall, desk]);
     expect(chosenCalibration(s)).toBeNull();
     s = run(s, [[0, { type: "chooseCalibration", id: desk.id }]]);
@@ -328,19 +381,42 @@ describe("saved calibrations", () => {
 
   it("are deleted only after asking", () => {
     let s = run(withCalibrations([wall, desk], desk.id), [
-      [0, { type: "tapDrop", drop: "settings" }],
-      [100, { type: "askDeleteCalibration", id: desk.id }],
+      [0, { type: "openPage", page: "calibration" }],
+      // Delete is among its details: nothing to ask about without them.
+      [50, { type: "askDeleteCalibration", id: desk.id }],
+      [60, { type: "toggleDetails", id: desk.id }],
     ]);
-    expect(s.page?.selected).toBe(desk.id);
+    expect(s.page?.confirming).toBe(false);
+    s = run(s, [[100, { type: "askDeleteCalibration", id: desk.id }]]);
+    expect(s.page?.confirming).toBe(true);
     expect(s.calibrations).toHaveLength(2);
     // Asked again, the question goes.
     const again = run(s, [[200, { type: "askDeleteCalibration", id: desk.id }]]);
-    expect(again.page?.selected).toBeNull();
+    expect(again.page?.confirming).toBe(false);
     s = run(s, [[200, { type: "deleteCalibration", id: desk.id }]]);
     expect(s.calibrations).toEqual([wall]);
     expect(s.page?.selected).toBeNull();
     // The deleted one can't stay chosen.
-    expect(s.settings.calibration).toBeNull();
+    expect(s.settings.calibrations).toEqual({});
+  });
+
+  it("are of one camera, and each camera keeps its choice", () => {
+    const main: Calibration = { ...desk, id: "main", name: "Main", camera: "0" };
+    const use = (s: AppState, id: string) => run(s, [[0, { type: "pickCamera", id }]]);
+    const manual = run(withCalibrations([wall, desk, main], desk.id), [
+      [0, { type: "toggleSetting", setting: "autoCamera" }],
+    ]);
+    let s = use(manual, "0");
+    expect(savedCalibrations(s)).toEqual([main]);
+    // None is chosen for it yet, and another camera's can't be.
+    expect(chosenCalibration(s)).toBeNull();
+    expect(run(s, [[0, { type: "chooseCalibration", id: wall.id }]])).toEqual(s);
+    s = run(s, [[0, { type: "chooseCalibration", id: main.id }]]);
+    expect(chosenCalibration(s)).toEqual(main);
+    expect(factoryValues(s)).not.toEqual(factoryValues(state()));
+    s = use(s, desk.camera);
+    expect(savedCalibrations(s)).toEqual([wall, desk]);
+    expect(chosenCalibration(s)).toEqual(desk);
   });
 
   it("give way to a card when a file isn't a calibration of this camera", () => {
@@ -353,6 +429,12 @@ describe("saved calibrations", () => {
   });
 });
 
+/** "Label: value | factory": details as one line each, to compare. */
+const lines = (facts: readonly Fact[]) =>
+  facts.map(
+    (f) => `${f.label}: ${f.value.join(", ")}${f.factory ? ` | ${f.factory.join(", ")}` : ""}`,
+  );
+
 const NOTHING: OwnValues = { intrinsics: null, distortion: null, transform: null };
 
 describe("what the phone itself reports", () => {
@@ -362,25 +444,29 @@ describe("what the phone itself reports", () => {
       distortion: [0.0137, -0.0239, 0, 0.0007],
       transform: imu.transform,
     };
-    expect(ownValuesDetail(all)).toBe("As the phone reports them");
-    expect(ownValues(all)).toEqual([
-      "Focal length: 347.5 × 347.4 px",
-      "Optical centre: 512.0, 384.2 px",
-      "Distortion: 0.0137, -0.0239, 0.0000, 0.0007",
-      "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
-      "Camera from IMU: 1.2, -3.4, 0.2 cm",
+    expect(ownValuesDetail(all)).toBe("Reported by the phone");
+    expect(lines(ownValues(all))).toEqual([
+      "Focal length (px): 347.5 × 347.4",
+      "Optical centre (px): 512.0, 384.2",
+      "Lens model: radtan",
+      "Distortion: k1 0.0137, k2 -0.0239, p1 0.0000, p2 0.0007",
+      "Camera axes in IMU's: x = -y, y = -x, z = -z",
+      "Off square: 0.3°",
+      "Camera from IMU (cm): 1.2, -3.4, 0.2",
     ]);
     // A phone that says how the camera sits to the IMU but not where, and nothing of the lens.
     const turned: OwnValues = {
       ...NOTHING,
       transform: imu.transform.map((row, r) => (r < 3 ? [...row.slice(0, 3), 0] : row)),
     };
-    expect(ownValuesDetail(turned)).toBe("This phone reports no intrinsics");
-    expect(ownValues(turned)).toEqual([
-      "Intrinsics: not reported",
+    expect(ownValuesDetail(turned)).toBe("This phone reports no lens values");
+    expect(lines(ownValues(turned))).toEqual([
+      "Focal length (px): not reported",
+      "Optical centre (px): not reported",
       "Distortion: not reported",
-      "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
-      "Camera from IMU: not reported",
+      "Camera axes in IMU's: x = -y, y = -x, z = -z",
+      "Off square: 0.3°",
+      "Camera from IMU (cm): not reported",
     ]);
     expect(ownValuesDetail(NOTHING)).toBe("This phone reports none");
     expect(ownValues(NOTHING)).toEqual([]);
@@ -397,40 +483,73 @@ describe("a camera without values of its own", () => {
       ...withCalibrations([desk]),
       measurements: { ...m, camera: { ...m.camera, own: NOTHING } },
     };
-    expect(problem(s)?.level).toBe("warning");
+    expect(problem(s)).toMatchObject({
+      level: "warning",
+      action: "Calibrate",
+      opens: "calibration",
+    });
+    expect(calibrationInUse(s)).toEqual({ text: TEXT.notCalibrated, level: "warning" });
     expect(overall(s)).toBe("warning");
     s = run(s, [[0, { type: "chooseCalibration", id: desk.id }]]);
     expect(problem(s)).toBeUndefined();
+    expect(calibrationInUse(s)).toEqual({ text: "Desk · 0.31 px", level: "info" });
   });
 });
 
 describe("a result", () => {
   it("is judged by its error and shows what was found", () => {
     expect(resultSummary({ ...result, errorPx: 0.31 })).toEqual({
+      level: "ok",
       verdict: "Good calibration",
-      facts: ["Accuracy: 0.31 px (below 0.5 is good)", ...calibrationValues(lens)],
+      error: "0.31 px",
+      lines: ["Error on the views. Below 0.5 px is good."],
+      missing: null,
+      facts: calibrationValues(lens),
     });
-    expect(resultSummary({ ...result, errorPx: 0.7 }).verdict).toBe("Usable calibration");
-    const poor = resultSummary({ ...result, errorPx: 1.8, ownErrorPx: 2.4 });
-    expect(poor.verdict).toBe("Poor calibration – better try again");
-    expect(poor.facts.slice(0, 2)).toEqual([
-      "Accuracy: 1.80 px (below 0.5 is good)",
-      "With the phone's own values: 2.40 px",
-    ]);
+    expect(resultSummary({ ...result, errorPx: 0.7 })).toMatchObject({
+      level: "warning",
+      verdict: "Usable calibration",
+    });
+    expect(resultSummary({ ...result, errorPx: 1.8, ownErrorPx: 2.4 })).toMatchObject({
+      level: "error",
+      verdict: "Poor calibration",
+      lines: [
+        "Error on the views. Below 0.5 px is good.",
+        "Factory calibration: 2.40 px.",
+        "Better try again, with more varied views.",
+      ],
+    });
   });
 
-  it("says why moving about told nothing of the IMU", () => {
-    const notFound = (r: CalibrationResult) =>
-      resultSummary(r).facts.find((f) => f.startsWith("Camera to IMU: not found"));
-    expect(notFound(result)).toBeUndefined();
+  it("says what moving about didn't tell of the IMU, and what to do", () => {
     const advice = [
-      ["fewFrames", "move slower"],
+      ["fewFrames", "Move slower"],
       ["littleTurning", "Turn the phone more"],
-      ["noMatch", "move more smoothly"],
+      ["noMatch", "Move more smoothly"],
     ] as const;
     for (const [imuProblem, words] of advice) {
-      expect(notFound({ ...result, moved: true, imuProblem })).toContain(words);
+      const { missing } = resultSummary({ ...result, moved: true, imuProblem });
+      expect(missing?.detail).toContain(words);
     }
+    const noDistance = { ...lens, imu: { ...imu, distanceMeasured: false } };
+    expect(resultSummary({ ...result, moved: true, values: noDistance }).missing?.title).toBe(
+      TEXT.distanceNotFound,
+    );
+    const all = { ...lens, imu };
+    expect(resultSummary({ ...result, moved: true, values: all }).missing).toBeNull();
+  });
+});
+
+describe("the steps", () => {
+  it("are only those the kind of calibration needs", () => {
+    expect(calibrationSteps(true).map((s) => s.id)).toEqual([
+      "board",
+      "square",
+      "point",
+      "views",
+      "move",
+    ]);
+    expect(calibrationSteps(false).map((s) => s.id)).toEqual(["board", "point", "views"]);
   });
 });
 
@@ -471,7 +590,7 @@ describe("moving again", () => {
     };
     s = run(s, [[30_000, { type: "calibrationComputed", result: better }]]);
     expect(s.calibrationResult).toEqual(better);
-    expect(s.page?.id).toBe("calibration");
+    expect(s.page?.id).toBe("newCalibration");
   });
 
   it("brings the result back when it is given up", () => {
@@ -485,7 +604,7 @@ describe("moving again", () => {
       const s = run(again, [[7000, e]]);
       expect(s.calibrating).toBeNull();
       expect(s.calibrationResult).toEqual(found);
-      expect(s.page?.id).toBe("calibration");
+      expect(s.page?.id).toBe("newCalibration");
     }
   });
 
@@ -502,11 +621,11 @@ describe("moving again", () => {
 
 describe("a calibration tested on views kept out of the fit", () => {
   it("says so", () => {
-    const { facts } = resultSummary({ ...result, errorPx: 0.31, values: tested });
-    expect(facts[0]).toBe("Accuracy: 0.31 px on the test views (below 0.5 is good)");
-    expect(calibrationValues(tested).slice(4)).toEqual([
-      "Views: 25 to calibrate, 5 to test",
-      "Fit to the views calibrated with: 0.19 px",
+    const summary = resultSummary({ ...result, errorPx: 0.31, values: tested });
+    expect(summary.lines[0]).toBe("Error on views kept for testing. Below 0.5 px is good.");
+    expect(lines(summary.facts).slice(4)).toEqual([
+      "Views: 25 + 5 to test",
+      "Error on the other views: 0.19 px",
     ]);
   });
 });
@@ -519,7 +638,7 @@ describe("naming and showing a calibration", () => {
   });
 
   it("says while recording which calibration the recording carries", () => {
-    expect(recordingCalibration(state())).toBe("Calibration: phone's own values");
+    expect(recordingCalibration(state())).toBe("Calibration: factory");
     expect(recordingCalibration(withCalibrations([desk], desk.id))).toBe("Calibration: Desk");
     const m = state().measurements;
     expect(
@@ -540,55 +659,41 @@ describe("a calibration's values", () => {
       distortion: [-0.0007, -0.0003, 0.0003, -0.0006, 0.0004],
       transform: turnedOnly,
     };
-    expect(calibrationValues({ ...lens, imu }, own)).toEqual([
-      "Lens model: fisheye (equidistant)",
-      "Focal length: 358.2 × 357.9 px (phone: 357.4 × 357.4)",
-      "Optical centre: 511.6, 383.1 px (phone: 512.2, 384.8, 1.7 px apart)",
-      "Distortion: 0.0120, -0.0041, 0.0013, -0.0002 (phone: -0.0007, -0.0003, 0.0003, -0.0006, 0.0004)",
+    const errors = { errorPx: 0.31, ownErrorPx: 1.84 };
+    expect(lines(calibrationValues({ ...lens, imu }, own, errors))).toEqual([
+      "Error: 0.31 px | 1.84 px",
+      "Focal length (px): 358.2 × 357.9 | 357.4 × 357.4",
+      "Optical centre (px): 511.6, 383.1 | 512.2, 384.8",
+      "Lens model: equidistant | radtan",
+      // The models' coefficients mean different things, so they are named.
+      "Distortion: k1 0.0120, k2 -0.0041, k3 0.0013, k4 -0.0002 | k1 -0.0007, k2 -0.0003, p1 0.0003, p2 -0.0006, k3 0.0004",
+      "Camera axes in IMU's: x = -y, y = -x, z = -z | x = -y, y = -x, z = -z",
+      "Off square: 0.3° | 0.3°",
+      "Rotation from factory's: 0.4°",
+      // The phone doesn't say where the camera is, so nothing stands beside it.
+      "Camera from IMU (cm): 1.2, -3.4, 0.2",
+      "Time offset: 3.1 ms",
       "Views: 30",
-      "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
-      "Against the phone's rotation: 0.4° apart",
-      "Camera from IMU: 1.2, -3.4, 0.2 cm (phone: not reported)",
-      "Time offset: 3.1 ms (phone: not reported)",
       "Board squares: 35.1 mm",
     ]);
-    // A phone that reports nothing: nothing to set beside the values.
-    expect(calibrationValues({ ...lens, imu }, NOTHING)).toEqual(
-      calibrationValues({ ...lens, imu }),
-    );
-    // One that reports its lens only.
-    expect(
-      calibrationValues(
-        { ...lens, imu: { ...imu, phoneDiffDeg: null } },
-        { ...own, transform: null },
-      )[6],
-    ).toBe("Against the phone's rotation: not reported");
   });
 
-  it("are shown a line each", () => {
-    expect(calibrationValues(lens)).toEqual([
-      "Lens model: fisheye (equidistant)",
-      "Focal length: 358.2 × 357.9 px",
-      "Optical centre: 511.6, 383.1 px",
-      "Distortion: 0.0120, -0.0041, 0.0013, -0.0002",
+  it("stand alone where the phone reports nothing or the IMU wasn't looked for", () => {
+    expect(lines(calibrationValues(lens))).toEqual([
+      "Focal length (px): 358.2 × 357.9",
+      "Optical centre (px): 511.6, 383.1",
+      "Lens model: equidistant",
+      "Distortion: k1 0.0120, k2 -0.0041, k3 0.0013, k4 -0.0002",
       "Views: 30",
     ]);
-    expect(calibrationValues({ ...lens, model: "radtan" })[0]).toBe(
-      "Lens model: standard (radtan)",
-    );
-    expect(calibrationValues({ ...lens, imu }).slice(5)).toEqual([
-      "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
-      "Against the phone's rotation: 0.4° apart",
-      "Camera from IMU: 1.2, -3.4, 0.2 cm",
-      "Time offset: 3.1 ms",
-      "Board squares: 35.1 mm",
-    ]);
-    // Without the phone's own rotation to set it against, nor a square size.
+    // Without a factory rotation to set it against, nor a square size.
     const noDistance = { ...imu, distanceMeasured: false, squareM: null, phoneDiffDeg: null };
-    expect(calibrationValues({ ...lens, imu: noDistance }).slice(5)).toEqual([
-      "Camera axes along the IMU's: x = -y, y = -x, z = -z (0.3° off)",
-      "Camera from IMU: distance not found – shift the phone further, to and fro",
+    expect(lines(calibrationValues({ ...lens, imu: noDistance })).slice(4)).toEqual([
+      "Camera axes in IMU's: x = -y, y = -x, z = -z",
+      "Off square: 0.3°",
+      "Camera from IMU (cm): not found",
       "Time offset: 3.1 ms",
+      "Views: 30",
     ]);
   });
 });
