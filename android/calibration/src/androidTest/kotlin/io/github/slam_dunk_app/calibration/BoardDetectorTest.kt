@@ -9,6 +9,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.opencv.android.Utils
 import org.opencv.core.Core
+import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
@@ -51,11 +52,11 @@ class BoardDetectorTest {
         return FloatArray(2 * ids.size).also { inFrame.get(0, 0, it) }
     }
 
-    private fun assertFoundWhereShown(view: View, toFrame: Mat) {
+    private fun assertFoundWhereShown(view: View, toFrame: Mat, within: Float = 0.15f) {
         val shown = expected(view.ids, toFrame)
         for (i in view.ids.indices) {
             val off = hypot(view.points[2 * i] - shown[2 * i], view.points[2 * i + 1] - shown[2 * i + 1])
-            assertTrue("corner ${view.ids[i]} is $off px off", off < 0.15f)
+            assertTrue("corner ${view.ids[i]} is $off px off", off < within)
         }
     }
 
@@ -74,6 +75,26 @@ class BoardDetectorTest {
         val view = detector.detect(gray, width, height)!!
         assertTrue("found ${view.size} corners", view.size in ViewSelector.MIN_CORNERS until Board.CORNERS)
         assertFoundWhereShown(view, toFrame)
+    }
+
+    /** As a camera focused far away shows a board nearby: every point spread over a disc [diameter] pixels wide. */
+    private fun blurred(gray: ByteArray, diameter: Int): ByteArray {
+        val frame = Mat(height, width, CvType.CV_8UC1).apply { put(0, 0, gray) }
+        val disc = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(diameter.toDouble(), diameter.toDouble()))
+        val spread = Mat()
+        disc.convertTo(spread, CvType.CV_32F, 1 / Core.sumElems(disc).`val`[0])
+        Imgproc.filter2D(frame, frame, -1, spread)
+        return ByteArray(width * height).also { frame.get(0, 0, it) }
+    }
+
+    @Test
+    fun findsABlurredBoardAndNoCornerInTheWrongPlace() {
+        val (gray, toFrame) = frame(Point(300.0, 90.0), Point(690.0, 130.0), Point(650.0, 690.0), Point(270.0, 640.0))
+        for (diameter in listOf(5, 7, 9)) {
+            val view = detector.detect(blurred(gray, diameter), width, height)
+            assertTrue("blur $diameter px: found ${view?.size} corners", view != null && view.size >= ViewSelector.MIN_CORNERS)
+            assertFoundWhereShown(view!!, toFrame, within = 1.5f)
+        }
     }
 
     @Test
