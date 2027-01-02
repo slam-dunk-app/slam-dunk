@@ -116,8 +116,8 @@ calibrated", since only a calibration measures the lens.
 
 **Calibration.** Not every phone reports intrinsics and distortion, so the
 app can measure them with a printed board and, as an option, how the camera
-sits to the IMU: [calibration.md](calibration.md). The calibration chosen on
-the settings page goes into `camera.calibration`; what it didn't measure
+sits to the IMU: [calibration.md](calibration.md). The calibration chosen for
+the camera goes into `camera.calibration`; what it didn't measure
 (`T_imu_camera`, for a calibration of the camera alone) still comes from
 `camera.device`.
 

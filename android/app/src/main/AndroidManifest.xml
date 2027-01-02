@@ -65,5 +65,23 @@
             android:authorities="${applicationId}.zip"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- Save in the share sheet of a calibration. -->
+        <activity
+            android:name=".calibration.SaveCalibrationActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/Theme.Unseen" />
+
+        <!-- Serves the calibrations handed to the share sheet (CalibrationFiles). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.calibrations"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_calibrations" />
+        </provider>
     </application>
 </manifest>

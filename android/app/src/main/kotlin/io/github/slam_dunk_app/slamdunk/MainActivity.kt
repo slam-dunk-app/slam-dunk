@@ -32,6 +32,7 @@ import io.github.slam_dunk_app.core.LocationAccess
 import io.github.slam_dunk_app.core.Sensor
 import io.github.slam_dunk_app.core.Text
 import io.github.slam_dunk_app.core.tokens.Tokens
+import io.github.slam_dunk_app.slamdunk.calibration.CalibrationFiles
 import io.github.slam_dunk_app.slamdunk.ui.RecorderScreen
 import io.github.slam_dunk_app.slamdunk.ui.ScreenHost
 import io.github.slam_dunk_app.slamdunk.ui.TouchTargets
@@ -58,9 +59,7 @@ class MainActivity : ComponentActivity() {
 
     /** The file picked to import as a calibration; nothing happens if none was picked. */
     private val calibrationFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@registerForActivityResult
-        val text = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull()
-        controller?.importCalibration(text)
+        if (uri != null) controller?.importCalibration(uri)
     }
 
     /** What to do once the local network question is answered (pairing goes on either way). */
@@ -107,7 +106,8 @@ class MainActivity : ComponentActivity() {
             reducedMotion = ::reducedMotion,
             thumbnail = { key -> thumbnail(key) },
             printBoard = ::printBoard,
-            importCalibration = { calibrationFile.launch(arrayOf("application/json")) },
+            importCalibration = { calibrationFile.launch(CalibrationFiles.IMPORTED_MIMES) },
+            shareCalibration = { id -> controller?.shareCalibration(id) { startActivity(it) } },
             saveCalibration = { name -> controller?.saveCalibration(name) },
             coverage = { controller?.coverage?.value },
             cameraRotation = { controller?.cameraRotation ?: 0 },

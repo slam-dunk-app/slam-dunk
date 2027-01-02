@@ -17,6 +17,7 @@ import io.github.slam_dunk_app.core.formatTimer
 import io.github.slam_dunk_app.core.iconOpacity
 import io.github.slam_dunk_app.core.overall
 import io.github.slam_dunk_app.core.pageOpen
+import io.github.slam_dunk_app.core.parent
 import io.github.slam_dunk_app.core.shutterEnabled
 import io.github.slam_dunk_app.core.shutterLook
 import io.github.slam_dunk_app.core.tokens.Rgba
@@ -47,7 +48,8 @@ class Sprites(private val density: Float, private val fontScale: Float) {
             val alpha = iconOpacity(box, resting).toFloat()
             if (alpha <= 0f) continue
             val icon = when {
-                origin == id -> Icon.CLOSE
+                // On a submenu the drop leads back to the page it belongs to.
+                origin == id -> if (s.page?.id?.parent != null) Icon.BACK else Icon.CLOSE
                 id == DropId.STATUS -> Icon.STATUS
                 id == DropId.RECORDINGS -> Icon.RECORDINGS
                 else -> Icon.SETTINGS

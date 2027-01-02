@@ -28,7 +28,7 @@ const MEASURE = "To include the IMU, measure the side of a large black square wi
 const MEASURE_LATER = "To include the IMU, go full screen first. Then measure the side of a large black square with a ruler and enter it.";
 
 const STEPS: [IconName, string][] = [
-  ["phone", "In SLAM Dunk, open Settings and tap Calibrate."],
+  ["phone", "In SLAM Dunk, open Settings → Calibration and tap Calibrate."],
   ["ruler", MEASURE],
   ["camera", "Point the phone at the board from about 30 cm, and follow its hints."],
 ];

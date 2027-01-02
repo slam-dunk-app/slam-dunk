@@ -66,6 +66,8 @@ data class DeviceCamera(
      * null for [frameRates].
      */
     val autoFrameRates: List<Int>? = null,
+    /** Its factory calibration, where it differs from the one in [Measurements.Camera.own]. */
+    val own: OwnValues? = null,
 )
 
 /** What the user asked for: [Auto], or one camera. */

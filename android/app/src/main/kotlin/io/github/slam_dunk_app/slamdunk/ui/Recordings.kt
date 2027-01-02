@@ -103,7 +103,7 @@ private val rowSpring = Tokens.motion.spring.row
 private fun <T> rowSpring(reducedMotion: Boolean): FiniteAnimationSpec<T> =
     if (reducedMotion) snap() else spring(rowSpring.dampingRatio.toFloat(), rowSpring.stiffness.toFloat())
 
-private fun <T> tween(t: Transition, extraDelayMs: Double = 0.0): FiniteAnimationSpec<T> =
+internal fun <T> tween(t: Transition, extraDelayMs: Double = 0.0): FiniteAnimationSpec<T> =
     tween(t.durationMs.toInt(), (t.delayMs + extraDelayMs).toInt(), CubicBezierEasing(t.easing.x1.toFloat(), t.easing.y1.toFloat(), t.easing.x2.toFloat(), t.easing.y2.toFloat()))
 
 /** Rows past this many come in together, so a long list doesn't take long to appear. */
@@ -262,7 +262,7 @@ private fun Modifier.riseIn(index: Int, reducedMotion: Boolean, openedAt: Long):
  * ripple: the recordings page draws its own highlight.
  */
 @Composable
-private fun Modifier.pressable(reducedMotion: Boolean, role: Role = Role.Button, label: String? = null, onClick: () -> Unit): Modifier {
+internal fun Modifier.pressable(reducedMotion: Boolean, role: Role = Role.Button, label: String? = null, onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed && !reducedMotion) Tokens.motion.press.scale.toFloat() else 1f, rowSpring(false), label = "press")
@@ -493,11 +493,11 @@ private fun RecordingRow(
     }
 }
 
-/** One of an open row's three actions: a glass pill that fades and grows in [index] pills after the first. */
+/** One of a row of actions, as of an open recording: a glass pill, perhaps with an [icon], that fades and grows in [index] pills after the first. */
 @Composable
 fun RowScope.ActionPill(
     index: Int,
-    icon: Icon,
+    icon: Icon?,
     label: String,
     color: Color,
     reducedMotion: Boolean,
@@ -524,8 +524,25 @@ fun RowScope.ActionPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(b.iconGap.dp, Alignment.CenterHorizontally),
     ) {
-        DesignIcon(icon, Tokens.size.icon.action, Tokens.size.icon.dropStroke, color)
+        if (icon != null) DesignIcon(icon, Tokens.size.icon.action, Tokens.size.icon.dropStroke, color)
         BasicText(label, style = Tokens.typography.action.style(color), maxLines = 1)
+    }
+}
+
+/** The white pill of a page's main action, in a row of [ActionPill]s. */
+@Composable
+fun RowScope.PrimaryPill(label: String, reducedMotion: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .weight(1f)
+            .pressable(reducedMotion, onClick = onClick)
+            .clip(RoundedCornerShape(Tokens.radius.full.dp))
+            .background(Tokens.color.action.background.color)
+            .heightIn(min = Tokens.size.touchTarget.dp)
+            .padding(vertical = Tokens.space.button.paddingVertical.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(label, style = Tokens.typography.action.style(Tokens.color.action.foreground.color), maxLines = 1)
     }
 }
 

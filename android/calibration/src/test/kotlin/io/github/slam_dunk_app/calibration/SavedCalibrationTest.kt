@@ -42,6 +42,23 @@ class SavedCalibrationTest {
     }
 
     @Test
+    fun `a factory calibration has no error and no views`() {
+        val factory = saved.copy(errorPx = null, views = 0)
+        val text = factory.toJson()
+        for (key in listOf("error_px", "views", "time_offset_s")) assertFalse(key in text, key)
+        assertEquals(factory, SavedCalibration.parse(text))
+    }
+
+    @Test
+    fun `a calibration passed on and back is the same`() {
+        val later = saved.copy(createdAt = saved.createdAt + 1000)
+        assertTrue(saved.sameAs(SavedCalibration.parse(saved.toJson())!!))
+        assertFalse(saved.sameAs(later))
+        // The factory's is as old as its export.
+        assertTrue(saved.copy(errorPx = null, views = 0).sameAs(later.copy(errorPx = null, views = 0)))
+    }
+
+    @Test
     fun `holds for one camera at one size`() {
         assertTrue(saved.fits("Google Pixel 9 Pro", "back ultra-wide (3)", 1024, 768))
         assertFalse(saved.fits("Google Pixel 9a", "back ultra-wide (3)", 1024, 768))

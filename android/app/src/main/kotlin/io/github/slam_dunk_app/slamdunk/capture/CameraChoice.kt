@@ -190,6 +190,13 @@ data class CameraChoice(
     }
 
     /**
+     * The factory calibration: [deviceParameters] without what the app fills in. That is the
+     * rotation to the IMU of a camera that doesn't report a plausible one.
+     */
+    fun factoryParameters(): RecordingInfo.CameraParameters =
+        deviceParameters().let { if (plausibleRotation() == null) it.copy(tImuCamera = null) else it }
+
+    /**
      * Rough intrinsics for a camera that reports none of its own (`LENS_INTRINSIC_CALIBRATION` is
      * missing on many phones, the Galaxy S20 among them): a pinhole with the lens's focal length
      * over the part of the sensor the stored images show, and the optical centre in the middle of
@@ -221,12 +228,11 @@ data class CameraChoice(
      * mounting, a degree or so.
      */
     private fun imuCameraTransform(): List<List<Double>> {
-        val nominal = nominalRotation()
-        val reported = reportedRotation()
-        val r = reported?.takeIf { angleDeg(it, nominal) <= POSE_AGREEMENT_DEG } ?: nominal
+        val reported = plausibleRotation()
+        val r = reported ?: nominalRotation()
         val reference = characteristics.get(CameraCharacteristics.LENS_POSE_REFERENCE)
         val t = characteristics.get(CameraCharacteristics.LENS_POSE_TRANSLATION)
-            ?.takeIf { r === reported && reference == CameraMetadata.LENS_POSE_REFERENCE_GYROSCOPE && it.size == 3 }
+            ?.takeIf { reported != null && reference == CameraMetadata.LENS_POSE_REFERENCE_GYROSCOPE && it.size == 3 }
             ?.map { it.toDouble() } ?: listOf(0.0, 0.0, 0.0)
         return listOf(
             listOf(r[0][0], r[1][0], r[2][0], t[0]),
@@ -235,6 +241,10 @@ data class CameraChoice(
             listOf(0.0, 0.0, 0.0, 1.0),
         ).map { row -> row.map(::round6) }
     }
+
+    /** The [reportedRotation], if it doesn't contradict the camera's facing and sensor orientation. */
+    private fun plausibleRotation(): Array<DoubleArray>? =
+        reportedRotation()?.takeIf { angleDeg(it, nominalRotation()) <= POSE_AGREEMENT_DEG }
 
     /** R_camera_sensor from the lens pose's quaternion; null if there is none. */
     private fun reportedRotation(): Array<DoubleArray>? {

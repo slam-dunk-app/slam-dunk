@@ -898,7 +898,9 @@ A camera's part has, from the top:
 - **Share** (a glass pill, `icons/share.svg`) is among the details. It hands the
   calibration's file to the system's share sheet, named like the calibration
   ("Pixel 9 Pro, desk.json"; characters a file name can't have become "-"). It
-  is the file Import reads. The factory calibration has it too if the phone
+  is the file Import reads. The share sheet lists only apps that take the file,
+  so the app adds **Save** to it (`icons/download.svg`), which opens the
+  system's dialog for where to put it. The factory calibration has it too if the phone
   reports intrinsics and distortion, named for the phone and the camera
   ("Factory, Google Pixel 9 Pro, Ultra-wide.json"). That file has no error, no
   views and no time offset; imported, it is listed as a saved calibration

@@ -90,6 +90,7 @@ import io.github.slam_dunk_app.core.formatSize
 import io.github.slam_dunk_app.core.formatWhen
 import io.github.slam_dunk_app.core.issues
 import io.github.slam_dunk_app.core.recordingsSummary
+import io.github.slam_dunk_app.core.resultSummary
 import io.github.slam_dunk_app.core.GRIDS
 import io.github.slam_dunk_app.core.GridSetting
 import io.github.slam_dunk_app.core.Note
@@ -126,6 +127,8 @@ class PageActions(
     val send: (Event) -> Unit,
     val printBoard: () -> Unit,
     val importCalibration: () -> Unit,
+    /** Share in a calibration's details: its id, or [io.github.slam_dunk_app.core.factoryId] of a camera. */
+    val shareCalibration: (String) -> Unit,
     val saveCalibration: (String) -> Unit,
     /** Allow on the local network card: ask the system. */
     val allowLocalNetwork: () -> Unit,
@@ -162,7 +165,7 @@ fun PageContent(
 ) {
     Column {
         BasicText(
-            Text.pageTitle.getValue(id),
+            pageTitle(s, id),
             Modifier
                 .padding(bottom = Tokens.space.page.titleGap.dp)
                 .semantics { heading() }
@@ -176,13 +179,17 @@ fun PageContent(
                 val thumbs = SegmentedMotion(frameRateThumb, frameRatesEnabled, exposureThumb, gridThumb, gridEnabled, cameraThumb, camerasEnabled, compressionThumb)
                 SettingsPage(s, switchOn, thumbs, actions)
                 Laptops(s, wallNow, actions)
-                CalibrationChoice(s, wallNow, actions, reducedMotion)
             }
             PageId.RECORDINGS -> RecordingsPage(s, wallNow, thumbnail, actions, reducedMotion)
             PageId.CALIBRATION -> CalibrationPage(s, wallNow, actions, reducedMotion)
+            PageId.NEW_CALIBRATION -> NewCalibrationPage(s, wallNow, actions, reducedMotion)
         }
     }
 }
+
+/** A page's title; that of a calibration's result is how it came out. */
+fun pageTitle(s: AppState, id: PageId): String =
+    s.calibrationResult?.takeIf { id == PageId.NEW_CALIBRATION }?.let { resultSummary(it).verdict } ?: Text.pageTitle.getValue(id)
 
 @Composable
 private fun StatusPage(s: AppState, actions: PageActions) {
@@ -347,7 +354,7 @@ private fun Mark(r: StatusRow) {
 
 @Composable
 private fun SettingsPage(s: AppState, switchOn: (Setting) -> Double, m: SegmentedMotion, actions: PageActions) {
-    // The camera first: the frame rates depend on it. Magnetometer and barometer only where the
+    // Calibration first, so that it is easy to find. The camera before the frame rates, which depend on it. Magnetometer and barometer only where the
     // device has them.
     val sensors = listOf(Setting.IMU, Setting.GPS, Setting.MAGNETOMETER, Setting.BAROMETER).filter {
         when (it) {
@@ -356,9 +363,10 @@ private fun SettingsPage(s: AppState, switchOn: (Setting) -> Double, m: Segmente
             else -> true
         }
     }
-    val blocks: List<Any> = listOf("camera", "frameRate", "exposure", "grid", "compression") + sensors
+    val blocks: List<Any> = listOf("calibration", "camera", "frameRate", "exposure", "grid", "compression") + sensors
     Rows(blocks) { key ->
         when (key) {
+            "calibration" -> CalibrationRow(s, actions)
             "camera" -> CameraSettings(s, switchOn(Setting.AUTO_CAMERA), m.cameraThumb(), m.camerasEnabled(), actions)
             "frameRate" -> SettingBlock {
                 AutoHead(Setting.AUTO_FRAME_RATE, s.settings[Setting.AUTO_FRAME_RATE], switchOn(Setting.AUTO_FRAME_RATE), actions)
@@ -702,7 +710,7 @@ class SegmentedMotion(
 )
 
 /** A segment of a segmented control: its text, what a screen reader says, and its state. */
-private class Segment(
+internal class Segment(
     val text: String,
     val label: String,
     val available: Boolean,
@@ -717,7 +725,7 @@ private class Segment(
  * sliding), greyed out by [enabled], and taking taps on available segments if [takesTaps].
  */
 @Composable
-private fun Segmented(group: String, segments: List<Segment>, thumb: Double, enabled: Double, takesTaps: Boolean) {
+internal fun Segmented(group: String, segments: List<Segment>, thumb: Double, enabled: Double, takesTaps: Boolean) {
     val t = Tokens.size.segmented
     val dim = Tokens.opacity.disabledRow
     val thumbColor = Tokens.color.segmented.thumb.color
