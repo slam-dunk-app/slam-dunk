@@ -69,6 +69,7 @@ import io.github.slam_dunk_app.core.CameraSetting
 import io.github.slam_dunk_app.core.Facing
 import io.github.slam_dunk_app.core.cameraInUse
 import io.github.slam_dunk_app.core.canRecord
+import io.github.slam_dunk_app.core.pageOpen
 import io.github.slam_dunk_app.core.Text
 import io.github.slam_dunk_app.core.usable
 import io.github.slam_dunk_app.core.factoryId
@@ -106,6 +107,7 @@ import java.io.InputStream
 import java.time.Instant
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlin.math.acos
 
 /**
@@ -272,6 +274,12 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     private var shutterWaits = false
     private var clockWaited = false
 
+    /** The saved calibrations have been read since the app started. Main thread only. */
+    private var calibrationsListed = false
+
+    /** The camera last opened, by id: what its results showed says nothing about another. Main thread only. */
+    private var openedCamera: String? = null
+
     /** A calibration is being written to its file. Main thread only. */
     private var saving = false
 
@@ -383,14 +391,15 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
     }
 
     /**
-     * Whether a tap that starts a recording waits: until a camera that just opened has told its
-     * clock, without which the recording would have no other sensors (startRecording). It is
-     * carried out then, or after [CLOCK_WAIT_MS] in any case. That a page was opened meanwhile, or
-     * something else started, drops it.
+     * Whether a tap that starts a recording waits for what goes into it from its start: the clock of
+     * a camera that just opened, without which there would be no other sensors (startRecording),
+     * and, as the app starts, the saved calibrations. It is carried out then, or after
+     * [CLOCK_WAIT_MS] in any case. That a page was opened meanwhile, or something else started,
+     * drops it.
      */
     private fun waitsForClock(): Boolean {
         val s = state.value
-        if (cameraClock != CameraClock.UNKNOWN || clockWaited || s.recording != null || s.calibrating != null || !s.canRecord()) return false
+        if (readyToRecord() || clockWaited || s.recording != null || s.calibrating != null || !s.canRecord()) return false
         if (!shutterWaits) {
             shutterWaits = true
             main.postDelayed(endClockWait, CLOCK_WAIT_MS)
@@ -398,15 +407,17 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         return true
     }
 
-    private val endClockWait = Runnable(::shutterAfterClock)
+    private fun readyToRecord() = cameraClock != CameraClock.UNKNOWN && calibrationsListed
 
-    /** Carries out the tap on the record button that waited for the camera's clock, if one did. */
-    private fun shutterAfterClock() {
-        if (!shutterWaits) return
+    private val endClockWait = Runnable { shutterAfterClock(inAnyCase = true) }
+
+    /** Carries out the tap on the record button that waited, if one did and nothing is missing now. */
+    private fun shutterAfterClock(inAnyCase: Boolean = false) {
+        if (!shutterWaits || !(inAnyCase || readyToRecord())) return
         shutterWaits = false
         main.removeCallbacks(endClockWait)
         val s = state.value
-        if (s.page != null || s.recording != null || s.calibrating != null) return
+        if (!started || s.pageOpen() || s.recording != null || s.calibrating != null) return
         clockWaited = true
         dispatch(Event.TapShutter)
         clockWaited = false
@@ -533,6 +544,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         magnetometer.stop()
         barometer.stop()
         main.removeCallbacks(ticker)
+        main.removeCallbacks(endClockWait)
+        shutterWaits = false
     }
 
     /** The GL view's camera texture is ready (GL thread). */
@@ -618,14 +631,23 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             }
 
             override fun onClock(clock: CameraClock) {
-                cameraClock = clock
                 main.post {
                     if (camera !== cam) return@post
+                    cameraClock = clock
                     dispatch(Event.Measured(measure()))
                     shutterAfterClock()
                 }
             }
         })
+        if (openedCamera != c.id) {
+            readoutMs = null
+            stabilisationSeen = Measurements.Stabilisation.UNKNOWN
+            distortionCorrectionSeen = Measurements.DistortionCorrection.UNKNOWN
+            edgeEnhancementSeen = Measurements.EdgeEnhancement.UNKNOWN
+        }
+        openedCamera = c.id
+        // Each one that opens tells its clock anew.
+        cameraClock = CameraClock.UNKNOWN
         camera = cam
         lostCamera = null
         // A fixed recording that started while the camera restarted.
@@ -656,14 +678,6 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
         if (sameCamera && (s.frameRate() == null || cam.fps == s.frameRate()) && cam.phoneExposes == (held == null)) {
             held?.let(cam::setExposureTime)
             return
-        }
-        if (!sameCamera) {
-            // What the last camera's results showed says nothing about this one.
-            readoutMs = null
-            stabilisationSeen = Measurements.Stabilisation.UNKNOWN
-            distortionCorrectionSeen = Measurements.DistortionCorrection.UNKNOWN
-            edgeEnhancementSeen = Measurements.EdgeEnhancement.UNKNOWN
-            cameraClock = CameraClock.UNKNOWN
         }
         camera = null
         // The new one opens once the old one is released, or the phone may refuse it as in use.
@@ -1107,18 +1121,28 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
 
     /** Takes in the file at [uri], if it is a calibration of a camera of this phone. */
     fun importCalibration(uri: Uri) {
-        io.execute {
+        // Not on the storage thread: a file in a cloud can take long, and a recording finishes there.
+        thread(name = "import") {
             val calibration = runCatching {
                 // The picker offers other files too, of any size, which a calibration never is.
                 context.contentResolver.openInputStream(uri)?.use { it.readAtMost(MAX_CALIBRATION_BYTES) }
                     ?.decodeToString()?.let(SavedCalibration::parse)
             }.getOrNull()
-            main.post { if (calibration == null || cameraOf(calibration) == null) dispatch(Event.ImportFailed) else store(calibration) }
+            main.post {
+                if (calibration != null && cameraOf(calibration) != null) {
+                    store(calibration, imported = true)
+                } else if (!calibrationUnderWay()) {
+                    dispatch(Event.ImportFailed)
+                }
+            }
         }
     }
 
+    /** A calibration is being made, or its result isn't saved yet. */
+    private fun calibrationUnderWay() = state.value.let { it.calibrating != null || it.calibrationResult != null }
+
     /** Saves [calibration] in a file, unless one has it already (imported again), and lists and chooses it. */
-    private fun store(calibration: SavedCalibration) {
+    private fun store(calibration: SavedCalibration, imported: Boolean = false) {
         io.execute {
             val (id, saved) = runCatching {
                 calibrationFiles.list().entries.firstOrNull { calibration.sameAs(it.value) }?.toPair()
@@ -1126,11 +1150,16 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             }
                 .onFailure { Log.e(TAG, "can't save the calibration", it) }
                 .getOrNull() ?: run {
-                main.post { saving = false }
+                if (!imported) main.post { saving = false }
                 return@execute
             }
             main.post {
-                saving = false
+                if (!imported) saving = false
+                // A slow import doesn't push aside the calibration begun since: it is only listed.
+                if (imported && calibrationUnderWay()) {
+                    io.execute { refreshCalibrations() }
+                    return@post
+                }
                 calibrations += id to saved
                 listed(id, saved)?.let { dispatch(Event.CalibrationSaved(it)) }
             }
@@ -1214,6 +1243,8 @@ class Controller(private val context: Context, val renderer: GlassRenderer) {
             calibrations = fitting
             dispatch(Event.CalibrationsChanged(fitting.mapNotNull { (id, c) -> listed(id, c) }.sortedByDescending { it.createdAt }))
             migrateCalibrationChoice()
+            calibrationsListed = true
+            shutterAfterClock()
         }
     }
 
