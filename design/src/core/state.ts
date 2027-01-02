@@ -72,7 +72,7 @@ export interface Permissions {
  * What the user turned on and chose. The camera is always recorded. `calibrations` is the saved
  * calibration chosen for each camera, by the camera's id, so that switching cameras and back keeps
  * it; a camera without one goes by its factory calibration. `boardSquareMm` is the board's
- * square as measured on the print, for calibrating the camera and the IMU.
+ * square, for calibrating the camera and the IMU.
  */
 export interface Settings {
   /** What the user asked for; the camera in use may differ (see cameras.ts). */
@@ -91,6 +91,7 @@ export interface Settings {
   readonly losslessImages: boolean;
   readonly calibrations: Readonly<Record<string, string>>;
   readonly boardSquareMm: number;
+  readonly boardSquareFrom: BoardSquareFrom;
   /** What a new calibration measures: the camera and the IMU, or the camera alone. Kept for the next one. */
   readonly calibrationWithImu: boolean;
 }
@@ -471,7 +472,12 @@ export type AppEvent =
   /** "Try again" on a poor result: it is dropped, and the page is as before the start. */
   | { readonly type: "tryAgain" }
   /** The square size field on the new calibration page holds a size, in mm. */
-  | { readonly type: "setBoardSquare"; readonly mm: number }
+  | {
+      readonly type: "setBoardSquare";
+      readonly mm: number;
+      /** Default "user". */
+      readonly from?: BoardSquareFrom;
+    }
   /** "Move again" on a result: only the moving about is done again, with the views as they are. */
   | { readonly type: "moveAgain" }
   /** The camera's latest frame: how many views are taken, and what it shows of the board. */
@@ -649,6 +655,16 @@ export const CALIBRATION_STILL_MS = 3_000;
 
 /** The board's squares as printed on A4 at their size, in mm, until measured. */
 export const BOARD_SQUARE_MM = 35;
+
+/**
+ * Where the square size comes from: a guess (the print's size, or a typical laptop's from one that
+ * doesn't know its screen's size), the user, or a laptop that knows its screen's size.
+ */
+export type BoardSquareFrom = "guess" | "user" | "screen";
+
+/** Whether a square size a laptop sends replaces the one there: a guess never what the user entered. */
+export const takesBoardSquare = (there: BoardSquareFrom, sent: BoardSquareFrom): boolean =>
+  sent === "screen" || there !== "user";
 
 /** The IMU's samples can be set against the camera's frames: it is on, there, allowed, and on the camera's clock. */
 export const imuUsable = (s: AppState): boolean =>
@@ -993,7 +1009,10 @@ function apply(s: AppState, e: AppEvent, ctx: Context): AppState {
 
     case "setBoardSquare":
       return e.mm > 0 && Number.isFinite(e.mm)
-        ? { ...s, settings: { ...s.settings, boardSquareMm: e.mm } }
+        ? {
+            ...s,
+            settings: { ...s.settings, boardSquareMm: e.mm, boardSquareFrom: e.from ?? "user" },
+          }
         : s;
 
     case "moveAgain": {

@@ -1050,6 +1050,15 @@ li.done .step-icon {
   height: 19px;
 }
 
+.board-steps li.done {
+  color: #6e6e73;
+}
+
+.board-steps li.done .step-icon {
+  background: #e3f7e8;
+  color: #1f8a3b;
+}
+
 /* The text follows the board: the title first, then a step at a time. */
 .board-side h1,
 .board-full,

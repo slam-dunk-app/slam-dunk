@@ -554,6 +554,10 @@ fun calibrationHint(c: Calibrating): String = when {
     else -> Text.KEEP_MOVING
 }
 
+/** The square size as the calibration page shows it: an exact one always with a decimal, "28.0". */
+fun boardSquareText(s: Settings): String =
+    if (s.boardSquareFrom == BoardSquareFrom.SCREEN) fixed(s.boardSquareMm, 1) else s.boardSquareMm.toBigDecimal().stripTrailingZeros().toPlainString()
+
 /** The square size typed on the calibration page, in mm, with a point or a comma; null if it isn't one. */
 fun boardSquareMm(text: String): Double? {
     val trimmed = text.trim()
@@ -629,11 +633,16 @@ data class Step(val id: Id, val name: String, val detail: String) {
 
 /**
  * What to do, on the new calibration page: only what the kind of calibration chosen needs. What
- * to do when is said again while calibrating ([calibrationHint]).
+ * to do when is said again while calibrating ([calibrationHint]). A square size that a laptop worked
+ * out from its screen needs no ruler.
  */
-fun calibrationSteps(withImu: Boolean): List<Step> = listOf(
+fun calibrationSteps(withImu: Boolean, squareFrom: BoardSquareFrom): List<Step> = listOf(
     Step(Step.Id.BOARD, "Show the board on a laptop", "In the hub, click Calibration board."),
-    Step(Step.Id.SQUARE, "Measure square size", "With a ruler: one side of a large black square."),
+    if (squareFrom == BoardSquareFrom.SCREEN) {
+        Step(Step.Id.SQUARE, "Check square size", "Worked out from the laptop's screen. Measure it if it looks wrong.")
+    } else {
+        Step(Step.Id.SQUARE, "Measure square size", "With a ruler: one side of a large black square.")
+    },
     Step(Step.Id.POINT, "Point the camera at the board", "From about 30 cm. Green dots show it's detected."),
     Step(
         Step.Id.VIEWS, "Take $CALIBRATION_VIEWS different views",

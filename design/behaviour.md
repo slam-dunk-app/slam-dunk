@@ -929,6 +929,10 @@ as it is. The calibration page then opens again with that camera open and in
 view. If the camera being calibrated goes, or can't record any more, the
 calibration and a result that isn't saved go with it.
 
+The record button waits for a camera that is just opening, as it is after
+giving up: the recording starts once the camera has told its clock, well under
+a second later, because without it there would be no other sensors in it.
+
 **Before:** a segmented control, **Camera** or **Camera and IMU**, kept for
 the next time (Camera and IMU at first), with what it finds below, a line for
 the lens ("Lens: focal length, optical centre, distortion") and, with the IMU,
@@ -944,7 +948,11 @@ steps, numbered, only those the choice needs: a title
 - With the IMU, the second has a field for the side of a large black square in
   mm, as measured with a ruler (35 until measured; printers scale a little, and
   the IMU needs the board's true size to tell the distance between it and the
-  camera). It is kept for the next calibration, and shows red
+  camera). A connected laptop that knows its screen's size sends the exact size
+  of the board it shows: the field takes it, with one decimal ("28.0"), until
+  something is typed, and the step is then **Check square size**, "Worked out
+  from the laptop's screen. Measure it if it looks wrong." One that doesn't know
+  it sends a guess, which never replaces a size that was typed. The size is kept for the next calibration, and shows red
   (`color.text.danger`) while it doesn't hold a size (a number above 0, with a
   point or a comma); Start then does nothing but focus it.
 

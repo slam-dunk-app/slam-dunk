@@ -505,8 +505,8 @@ class CalibrationTest {
 
     @Test
     fun `the steps are only those the kind of calibration needs`() {
-        assertEquals(Step.Id.entries, calibrationSteps(withImu = true).map { it.id })
-        assertEquals(listOf(Step.Id.BOARD, Step.Id.POINT, Step.Id.VIEWS), calibrationSteps(withImu = false).map { it.id })
+        assertEquals(Step.Id.entries, calibrationSteps(withImu = true, BoardSquareFrom.GUESS).map { it.id })
+        assertEquals(listOf(Step.Id.BOARD, Step.Id.POINT, Step.Id.VIEWS), calibrationSteps(withImu = false, BoardSquareFrom.GUESS).map { it.id })
     }
 
     @Test
@@ -603,4 +603,30 @@ class CalibrationTest {
         assertEquals(emptyList(), ownValues(OwnValues()))
     }
 
+    @Test
+    fun `a laptop's guess of the square size never replaces what the user entered`() {
+        val s = Settings()
+        assertTrue(takesBoardSquare(s.boardSquareFrom, BoardSquareFrom.GUESS))
+        // Also when it is the print's size.
+        val entered = run(state(), 0 to Event.SetBoardSquare(BOARD_SQUARE_MM)).settings
+        assertFalse(takesBoardSquare(entered.boardSquareFrom, BoardSquareFrom.GUESS))
+        assertTrue(takesBoardSquare(entered.boardSquareFrom, BoardSquareFrom.SCREEN))
+        // Shown in another size, a board once measured is no longer that large.
+        assertTrue(takesBoardSquare(BoardSquareFrom.SCREEN, BoardSquareFrom.GUESS))
+    }
+
+    @Test
+    fun `a size worked out from the screen needs no ruler`() {
+        fun step(from: BoardSquareFrom) = calibrationSteps(withImu = true, from).single { it.id == Step.Id.SQUARE }.name
+        assertEquals("Check square size", step(BoardSquareFrom.SCREEN))
+        assertEquals("Measure square size", step(BoardSquareFrom.GUESS))
+        assertEquals("Measure square size", step(BoardSquareFrom.USER))
+    }
+
+    @Test
+    fun `an exact square size always shows a decimal`() {
+        assertEquals("28.0", boardSquareText(Settings(boardSquareMm = 28.0, boardSquareFrom = BoardSquareFrom.SCREEN)))
+        assertEquals("28", boardSquareText(Settings(boardSquareMm = 28.0)))
+        assertEquals("34.8", boardSquareText(Settings(boardSquareMm = 34.8, boardSquareFrom = BoardSquareFrom.USER)))
+    }
 }

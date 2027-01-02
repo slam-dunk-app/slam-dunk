@@ -9,6 +9,7 @@ import {
   calibrationInUse,
   calibrationCameras,
   calibrationName,
+  boardSquareText,
   calibrationSteps,
   calibrationValues,
   cameraLabel,
@@ -696,7 +697,7 @@ function calibrationStart(s: AppState): HTMLElement {
             step: "any",
             required: true,
             inputmode: "decimal",
-            value: String(s.settings.boardSquareMm),
+            value: boardSquareText(s.settings),
             "aria-label": TEXT.boardSquare,
             "data-key": "board-square",
           }),
@@ -745,7 +746,7 @@ function calibrationStart(s: AppState): HTMLElement {
     h(
       "ol",
       { class: "rows steps" },
-      ...calibrationSteps(withImu).map((step, i) =>
+      ...calibrationSteps(withImu, s.settings.boardSquareFrom).map((step, i) =>
         h(
           "li",
           { class: "row step" },

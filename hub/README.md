@@ -45,8 +45,9 @@ the top right shows the phone's connection; click it for the details.
 screen with the board the recording app calibrates the camera with, and keeps
 the screen on. With the phone connected and the list of recordings open, the
 board opens by itself when you tap Calibrate in the app, and closes
-when you're done. The calibration itself runs on the phone:
-[docs/calibration.md](../docs/calibration.md).
+when you're done. The hub also sends the phone the size of the board's squares,
+and shows it; where it can't tell, it asks you to measure them. The calibration
+itself runs on the phone: [docs/calibration.md](../docs/calibration.md).
 
 ## Settings
 

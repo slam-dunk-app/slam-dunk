@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   boardSquareMm,
+  boardSquareText,
   calibrationCount,
   calibrationDetail,
   calibrationName,
@@ -21,6 +22,8 @@ import {
 } from "./content.ts";
 import {
   BOARD_SQUARE_MM,
+  type BoardSquareFrom,
+  takesBoardSquare,
   CALIBRATION_MIN_VIEWS,
   CALIBRATION_MOTION_MS,
   CALIBRATION_STILL_MS,
@@ -323,6 +326,23 @@ describe("moving about, with the IMU", () => {
 });
 
 describe("the square size", () => {
+  it("a laptop sends as a guess never replaces what the user entered", () => {
+    expect(takesBoardSquare("guess", "guess")).toBe(true);
+    const entered = run(state(), [[0, { type: "setBoardSquare", mm: BOARD_SQUARE_MM }]]).settings;
+    expect(takesBoardSquare(entered.boardSquareFrom, "guess")).toBe(false);
+    expect(takesBoardSquare(entered.boardSquareFrom, "screen")).toBe(true);
+    expect(takesBoardSquare("screen", "guess")).toBe(true);
+  });
+
+  it("always shows a decimal if it is exact", () => {
+    const { settings } = state();
+    const text = (boardSquareMm: number, boardSquareFrom: BoardSquareFrom) =>
+      boardSquareText({ ...settings, boardSquareMm, boardSquareFrom });
+    expect(text(28, "screen")).toBe("28.0");
+    expect(text(28, "guess")).toBe("28");
+    expect(text(34.8, "user")).toBe("34.8");
+  });
+
   it("is the printed one until it is measured, and is kept", () => {
     const s = onCalibrationPage();
     expect(s.settings.boardSquareMm).toBe(BOARD_SQUARE_MM);
@@ -651,14 +671,22 @@ describe("a result", () => {
 
 describe("the steps", () => {
   it("are only those the kind of calibration needs", () => {
-    expect(calibrationSteps(true).map((s) => s.id)).toEqual([
+    expect(calibrationSteps(true, "guess").map((s) => s.id)).toEqual([
       "board",
       "square",
       "point",
       "views",
       "move",
     ]);
-    expect(calibrationSteps(false).map((s) => s.id)).toEqual(["board", "point", "views"]);
+    expect(calibrationSteps(false, "guess").map((s) => s.id)).toEqual(["board", "point", "views"]);
+  });
+
+  it("need no ruler for a size worked out from the screen", () => {
+    const step = (from: BoardSquareFrom) =>
+      calibrationSteps(true, from).find((s) => s.id === "square")?.name;
+    expect(step("screen")).toBe("Check square size");
+    expect(step("guess")).toBe("Measure square size");
+    expect(step("user")).toBe("Measure square size");
   });
 });
 

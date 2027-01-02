@@ -744,6 +744,11 @@
       "state": { "page": "newCalibration" }
     },
     {
+      "name": "new-calibration-screen-size",
+      "description": "New calibration page, with the square size a connected laptop worked out.",
+      "state": { "page": "newCalibration", "screenSquareMm": 28 }
+    },
+    {
       "name": "new-calibration-camera",
       "description": "New calibration page, for the camera alone: fewer steps.",
       "state": { "page": "newCalibration", "calibrationWithImu": false }

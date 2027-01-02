@@ -37,6 +37,7 @@ import {
   grid,
   possibleRates,
   type AppState,
+  type BoardSquareFrom,
   type Calibrating,
   type Calibration,
   type CalibrationResult,
@@ -48,6 +49,7 @@ import {
   type PageId,
   type Recording,
   type Sensor,
+  type Settings,
 } from "./state.ts";
 
 export type IconName =
@@ -818,6 +820,10 @@ export function calibrationHint(c: Calibrating): string {
   return c.sight === "none" ? TEXT.keepInView : TEXT.keepMoving;
 }
 
+/** The square size as the new calibration page shows it: an exact one always with a decimal, "28.0". */
+export const boardSquareText = (s: Settings): string =>
+  s.boardSquareFrom === "screen" ? s.boardSquareMm.toFixed(1) : String(s.boardSquareMm);
+
 /** The square size typed on the calibration page, in mm, with a point or a comma; null if it isn't one. */
 export function boardSquareMm(text: string): number | null {
   const trimmed = text.trim();
@@ -896,10 +902,11 @@ export interface Step {
 
 /**
  * What to do, on the new calibration page: only what the kind of calibration chosen needs. What
- * to do when is said again while calibrating (calibrationHint). A function, not part of TEXT,
+ * to do when is said again while calibrating (calibrationHint). A square size that a laptop worked
+ * out from its screen needs no ruler. A function, not part of TEXT,
  * because it names numbers from state.ts, which itself needs this module first.
  */
-export function calibrationSteps(withImu: boolean): Step[] {
+export function calibrationSteps(withImu: boolean, squareFrom: BoardSquareFrom): Step[] {
   const steps: Step[] = [
     {
       id: "board",
@@ -908,8 +915,15 @@ export function calibrationSteps(withImu: boolean): Step[] {
     },
     {
       id: "square",
-      name: "Measure square size",
-      detail: "With a ruler: one side of a large black square.",
+      ...(squareFrom === "screen"
+        ? {
+            name: "Check square size",
+            detail: "Worked out from the laptop's screen. Measure it if it looks wrong.",
+          }
+        : {
+            name: "Measure square size",
+            detail: "With a ruler: one side of a large black square.",
+          }),
     },
     {
       id: "point",

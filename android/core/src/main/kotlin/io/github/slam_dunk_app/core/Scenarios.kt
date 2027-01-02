@@ -45,6 +45,8 @@ class Scenarios(text: String) {
         /** The camera being calibrated, by default the one in use; on the calibration page, one shown in full. */
         val calibrationCamera: String? = null,
         val calibrationWithImu: Boolean = true,
+        /** The square size a laptop worked out from its screen, in mm; null without one. */
+        val screenSquareMm: Double? = null,
         /** A calibration in progress; nothing moves it on. */
         val calibrating: CalibratingSpec? = null,
         /** A calibration worked out, on the new calibration page: the first fixture's values. */
@@ -233,6 +235,8 @@ class Scenarios(text: String) {
                 spec.imu, spec.gps, spec.magnetometer, spec.barometer, spec.frameRate, spec.cameraChoice, spec.exposure, spec.grid, spec.losslessImages,
                 spec.calibration.associate { calibrations[it].camera to calibrations[it].id },
                 calibrationWithImu = spec.calibrationWithImu,
+                boardSquareMm = spec.screenSquareMm ?: BOARD_SQUARE_MM,
+                boardSquareFrom = if (spec.screenSquareMm != null) BoardSquareFrom.SCREEN else BoardSquareFrom.GUESS,
             ),
             measurements = m,
             recordings = recordings,
@@ -335,6 +339,7 @@ class Scenarios(text: String) {
             details = s["details"]?.jsonPrimitive?.content,
             calibrationCamera = s["calibrationCamera"]?.jsonPrimitive?.content,
             calibrationWithImu = s["calibrationWithImu"]?.jsonPrimitive?.boolean ?: true,
+            screenSquareMm = s["screenSquareMm"]?.jsonPrimitive?.double,
             calibrating = s["calibrating"]?.jsonObject?.let { c ->
                 CalibratingSpec(
                     c.num("views").toInt(), named(c.str("sight"), BoardSight.entries),

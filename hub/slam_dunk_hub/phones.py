@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote, urlencode
 
+from slam_dunk_hub import screens
 from slam_dunk_hub.library import Library
 
 PORT = 47800
@@ -47,6 +48,8 @@ POLL_S = 2.0
 TIMEOUT_S = 2.0
 # How often it asks during a transfer whether the phone is being calibrated.
 HEAR_S = 1.0
+# The page says twice a second how large the board is; older than this, it's closed.
+BOARD_STALE_S = 5.0
 # hub.sh writes the laptop's network every 2 s; older than this, it has stopped.
 NETWORK_STALE_S = 10.0
 CHUNK = 1 << 20
@@ -165,8 +168,9 @@ class Client:
         """Who is there. Not signed: it tells which key to use."""
         return self._json("GET", "/v1/hello", auth=False)
 
-    def connect(self, hub_name: str) -> dict[str, Any]:
-        return self._json("POST", "/v1/connect", body={"hub_name": hub_name})
+    def connect(self, hub_name: str, board: dict[str, Any] | None = None) -> dict[str, Any]:
+        body = {"hub_name": hub_name, **({"board": board} if board else {})}
+        return self._json("POST", "/v1/connect", body=body)
 
     def recordings(self) -> list[dict[str, Any]]:
         return self._json("GET", "/v1/recordings")["recordings"]
@@ -237,6 +241,10 @@ class Phones:
         self._fetch_requests: set[tuple[str, str]] = set()
         # Whether the connected phone is being calibrated, as it last said: the page shows the board.
         self._calibrating = False
+        # The calibration board on the page, and when the page last said so: {"square_mm", "measured"}.
+        self._board: tuple[float, dict[str, Any]] | None = None
+        # Whether the phone took the board's true size: nobody needs to measure it then.
+        self._board_known = False
 
     # -- identity and pairing ---------------------------------------------------
 
@@ -310,8 +318,49 @@ class Phones:
                 {k: v for k, v in asdict(p).items() if k not in ("key", "fetched")}
                 for p in self.identity.phones
             ],
-            "status": self.status,
+            "status": {**self.status, "board_square_mm": self._board_on_phone()},
         }
+
+    # -- the calibration board --------------------------------------------------
+
+    def board(self) -> dict[str, Any] | None:
+        """The board on the page, if it's open."""
+        board = self._board
+        return board[1] if board and time.monotonic() - board[0] < BOARD_STALE_S else None
+
+    def _board_on_phone(self) -> float | None:
+        """The squares' true size, if the connected phone took it: nobody needs to measure it then."""
+        board = self.board()
+        connected = self.status.get("state") in ("connected", "busy")
+        return board["square_mm"] if board and self._board_known and connected else None
+
+    def show_board(self, square: float, screen: tuple[float, float], zoomed: bool) -> None:
+        """The page shows the board: a square's side and the screen's size, in the same pixels;
+        zoomed if the screen's may be multiplied by the page's zoom."""
+        if not (0 < square < min(screen) and max(screen) < 1e5):
+            raise ValueError("These aren't a board's sizes.")
+        true_screen = screens.unzoomed(screen) if zoomed else screen
+        mm, measured = screens.square_mm(square, true_screen or screen)
+        measured = measured and true_screen is not None
+        before, board = self.board(), {"square_mm": round(mm, 1 if measured else None), "measured": measured}
+        self._board = (time.monotonic(), board)
+        client = self._client
+        if board != before:
+            self._board_known = False  # until the phone has this one
+        if board != before and client is not None:
+            # At once, not when the worker is back from waiting at the phone.
+            try:
+                self._connect(client)
+            except (OSError, PhoneError, ValueError, http.client.HTTPException):
+                pass  # the worker sends it again
+
+    def _connect(self, client: Client) -> bool:
+        """Say hello to the phone, and how large the board is. Returns whether it's being calibrated."""
+        board = self.board()
+        answer = client.connect(self.identity.name, board)
+        # Older apps don't say either. The page may show another size by now.
+        self._board_known = bool(board and board["measured"] and answer.get("takes_board") and board == self.board())
+        return bool(answer.get("calibrating"))
 
     # -- the network ------------------------------------------------------------
 
@@ -427,8 +476,7 @@ class Phones:
         for key in keys:
             client = Client(ip, self.port, hub.id, decode_key(key))
             try:
-                # Older apps don't say.
-                self._calibrating = bool(client.connect(hub.name).get("calibrating"))
+                self._calibrating = self._connect(client)
             except PhoneError as exc:
                 if exc.status == UNPAIRED and known is not None and key == known.key:
                     # The phone removed this laptop: forget it here too, and offer the code.
@@ -458,7 +506,7 @@ class Phones:
     def _hear(self, client: Client) -> None:
         """During a transfer, which can take minutes: is the phone being calibrated now?"""
         try:
-            self._calibrating = bool(client.connect(self.identity.name).get("calibrating"))
+            self._calibrating = self._connect(client)
         except (OSError, PhoneError, ValueError, http.client.HTTPException):
             return  # the transfer itself finds out what's wrong
         self.status = {**self.status, "calibrating": self._calibrating}

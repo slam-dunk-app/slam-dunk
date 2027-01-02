@@ -71,6 +71,8 @@ export interface StateSpec {
   readonly calibrationCamera?: string;
   /** What a new calibration measures. Default true: the camera and the IMU. */
   readonly calibrationWithImu?: boolean;
+  /** The square size a laptop worked out from its screen, in mm. Default: none did. */
+  readonly screenSquareMm?: number;
   /** A calibration in progress; nothing moves it on. */
   readonly calibrating?: CalibratingSpec;
   /** A calibration worked out, on the page "newCalibration": the first fixture's values. */
@@ -345,7 +347,8 @@ export function initialState(s: Scenarios, spec: StateSpec, now: number): AppSta
         grid,
         losslessImages: spec.losslessImages ?? false,
         calibrations: chosenCalibrations(s, spec.calibration),
-        boardSquareMm: BOARD_SQUARE_MM,
+        boardSquareMm: spec.screenSquareMm ?? BOARD_SQUARE_MM,
+        boardSquareFrom: spec.screenSquareMm === undefined ? "guess" : "screen",
         calibrationWithImu: spec.calibrationWithImu ?? true,
       },
       measurements: m,

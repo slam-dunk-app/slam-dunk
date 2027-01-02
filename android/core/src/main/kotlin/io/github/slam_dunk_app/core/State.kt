@@ -82,6 +82,7 @@ data class Settings(
     val boardSquareMm: Double = BOARD_SQUARE_MM,
     /** What a new calibration measures: the camera and the IMU, or the camera alone. Kept for the next one. */
     val calibrationWithImu: Boolean = true,
+    val boardSquareFrom: BoardSquareFrom = BoardSquareFrom.GUESS,
 ) {
     /** Whether a switch is on. */
     operator fun get(s: Setting) = when (s) {
@@ -502,7 +503,7 @@ sealed interface Event {
     data object TryAgain : Event
 
     /** The square size field on the new calibration page holds a size, in mm. */
-    data class SetBoardSquare(val mm: Double) : Event
+    data class SetBoardSquare(val mm: Double, val from: BoardSquareFrom = BoardSquareFrom.USER) : Event
 
     /** "Move again" on a result: only the moving about is done again, with the views as they are. */
     data object MoveAgain : Event
@@ -707,6 +708,20 @@ const val CALIBRATION_STILL_MS = 3_000.0
 
 /** The board's squares as printed on A4 at their size, in mm, until measured. */
 const val BOARD_SQUARE_MM = 35.0
+
+/** Where the square size comes from. */
+enum class BoardSquareFrom {
+    /** The print's size, or a typical laptop's from one that doesn't know its screen's size. */
+    GUESS,
+    USER,
+
+    /** A laptop that knows its screen's size. */
+    SCREEN,
+}
+
+/** Whether a square size a laptop sends replaces the one there: a guess never what the user entered. */
+fun takesBoardSquare(there: BoardSquareFrom, sent: BoardSquareFrom): Boolean =
+    sent == BoardSquareFrom.SCREEN || there != BoardSquareFrom.USER
 
 /** The IMU's samples can be set against the camera's frames: it is on, there, allowed, and on the camera's clock. */
 fun AppState.imuUsable(): Boolean =
@@ -997,7 +1012,7 @@ private fun apply(s: AppState, e: Event, ctx: Context): AppState = when (e) {
             s
         }
 
-    is Event.SetBoardSquare -> if (e.mm > 0 && e.mm.isFinite()) s.copy(settings = s.settings.copy(boardSquareMm = e.mm)) else s
+    is Event.SetBoardSquare -> if (e.mm > 0 && e.mm.isFinite()) s.copy(settings = s.settings.copy(boardSquareMm = e.mm, boardSquareFrom = e.from)) else s
 
     Event.MoveAgain -> {
         val result = s.calibrationResult

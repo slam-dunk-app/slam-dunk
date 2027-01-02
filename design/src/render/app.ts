@@ -444,7 +444,8 @@ export class App {
         input?.focus();
         return;
       }
-      this.dispatch({ type: "setBoardSquare", mm });
+      // Left as it was, it keeps where it comes from.
+      if (input?.value !== input?.defaultValue) this.dispatch({ type: "setBoardSquare", mm });
     }
     this.dispatch({ type: "startCalibration", withImu });
   }

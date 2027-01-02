@@ -81,7 +81,9 @@ import io.github.slam_dunk_app.core.RESULT
 import io.github.slam_dunk_app.core.Step
 import io.github.slam_dunk_app.core.Text
 import io.github.slam_dunk_app.core.Viewport
+import io.github.slam_dunk_app.core.BoardSquareFrom
 import io.github.slam_dunk_app.core.boardSquareMm
+import io.github.slam_dunk_app.core.boardSquareText
 import io.github.slam_dunk_app.core.calibrationCameras
 import io.github.slam_dunk_app.core.calibrationDetail
 import io.github.slam_dunk_app.core.calibrationHint
@@ -384,12 +386,15 @@ private fun CalibrationStart(s: AppState, actions: PageActions, reducedMotion: B
     // The IMU needs to be usable: otherwise there is nothing to choose.
     val choice = s.imuUsable()
     val withImu = choice && s.settings.calibrationWithImu
-    var square by rememberSaveable { mutableStateOf(s.settings.boardSquareMm.toBigDecimal().stripTrailingZeros().toPlainString()) }
+    // Until something is typed, it follows the setting: a laptop may send the size of the board it shows.
+    var typed by rememberSaveable { mutableStateOf<String?>(null) }
+    val square = typed ?: boardSquareText(s.settings)
     val squareMm = boardSquareMm(square)
     val squareFocus = remember { FocusRequester() }
     // The size is kept as soon as it isn't being typed any more, whatever ends that.
     val keep by rememberUpdatedState {
-        if (squareMm != null && squareMm != s.settings.boardSquareMm) actions.send(Event.SetBoardSquare(squareMm))
+        val kept = s.settings.boardSquareMm == squareMm && s.settings.boardSquareFrom == BoardSquareFrom.USER
+        if (typed != null && squareMm != null && !kept) actions.send(Event.SetBoardSquare(squareMm))
     }
     DisposableEffect(Unit) { onDispose { keep() } }
 
@@ -403,7 +408,7 @@ private fun CalibrationStart(s: AppState, actions: PageActions, reducedMotion: B
     Column(Modifier.padding(top = Tokens.space.segmented.below.dp, bottom = Tokens.space.page.headerGap.dp)) {
         for (line in CALIBRATION_KINDS.first { it.withImu == withImu }.finds) Detail(line)
     }
-    Rows(calibrationSteps(withImu).withIndex().toList()) { (index, step) ->
+    Rows(calibrationSteps(withImu, s.settings.boardSquareFrom).withIndex().toList()) { (index, step) ->
         Row(
             Modifier.fillMaxWidth().heightIn(min = Tokens.size.row.minHeight.dp).padding(vertical = Tokens.space.row.paddingVertical.dp),
             horizontalArrangement = Arrangement.spacedBy(Tokens.space.page.rowGap.dp),
@@ -429,7 +434,7 @@ private fun CalibrationStart(s: AppState, actions: PageActions, reducedMotion: B
                 }
             }
             if (step.id == Step.Id.SQUARE) {
-                SquareField(square, { square = it }, valid = squareMm != null, squareFocus, onLeft = keep, Modifier.align(Alignment.CenterVertically))
+                SquareField(square, { typed = it }, valid = squareMm != null, squareFocus, onLeft = keep, Modifier.align(Alignment.CenterVertically))
             }
         }
     }

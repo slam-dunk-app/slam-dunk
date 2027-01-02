@@ -4,7 +4,7 @@
 
 import qrcode from "qrcode-generator";
 import { api, type PhonesInfo } from "./api";
-import { phoneCalibrates } from "./board";
+import { boardKnown, boardSize, phoneCalibrates } from "./board";
 import { ago, button, el, icon, mb, toast, type IconName } from "./ui";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -34,6 +34,10 @@ export function startPhones(onChange: () => void): void {
       info = await api.phones();
       render();
       phoneCalibrates(info.status.calibrating);
+      boardKnown(info.status.board_square_mm ?? null);
+      // The hub tells the phone how large the squares are. Should this fail, the next one does.
+      const size = boardSize();
+      if (size) api.board(size).catch(() => undefined);
       if (key(info) !== before) changed();
     } catch {
       // The library says that the hub can't be reached.

@@ -30,7 +30,7 @@ to it until you're done.
    click **Calibration board**: it fills the screen. With the phone connected
    to the hub, the board opens by itself when you tap Calibrate in the app,
    and closes when you're done (or a minute after losing the phone).
-   Click **Full screen** there before measuring a square: browsers allow that
+   Click **Full screen** there for the largest board: browsers allow that
    only after a click. A screen is flat by
    itself; a board that bends gives wrong values. Without the hub, **Print it
    instead** in the app opens the system's print dialog,
@@ -38,10 +38,12 @@ to it until you're done.
    and fix the print on something flat. For the camera alone any size works:
    the values don't depend on how large the board is, only on its squares
    being square.
-3. **Camera and IMU only: measure the squares.** The IMU needs the board's
-   true size: measure the side of one of the large black squares with a
-   ruler, on the screen or the print (printers scale a little; on A4 at its
-   size it is 35 mm), and enter it in mm. The app keeps it for the next time.
+3. **Camera and IMU only: the square size.** The IMU needs the board's true
+   size. With the phone connected, the hub fills it in
+   ([below](#how-it-works)); if its page still asks you to measure, or for a
+   print, measure the side of one of the large black squares with a ruler, on
+   the screen or the print (printers scale a little; on A4 at its size it is
+   35 mm), and enter it in mm. The app keeps it for the next time.
 4. **Start**, and point the camera at the board.
 5. **Take 30 views** of the board from many sides: near and far, tilted,
    and in every part of the picture, the edges too (that is where distortion
@@ -116,6 +118,16 @@ Deleting a calibration asks first. Recordings made with it keep their values.
   corners are what is measured. The app draws the board to print itself, so
   the print can't differ from what it looks for; the hub draws the same board
   (`hub/app/src/board.ts`), so a change to one needs the same in the other.
+- **Its size on a screen.** The browser knows a square's size in pixels but not
+  the screen's in millimetres. On Linux the hub reads that from the screen's
+  own description (EDID) and sends the phone the square size. Where it can't
+  (on macOS and Windows, with a screen that doesn't say, or with several it
+  can't tell apart), it isn't sure. Without the screen's size it assumes a
+  typical laptop's screen, 310 mm wide: within about a tenth for a 13 to 16
+  inch one, far off for a large monitor. Whenever it isn't sure, the hub's page
+  still asks for a measurement, and its guess never replaces a size you
+  entered. The app shows an exact size with one decimal (28.0) and a guess
+  without (28).
 - **Finding it.** OpenCV finds the markers and, between them, the corners.
   It refines each corner in a window large enough to take in the neighbouring
   markers, which pulls corners up to half a pixel off; the app refines them
