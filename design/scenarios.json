@@ -818,7 +818,7 @@
     },
     {
       "name": "calibration-import-failed",
-      "description": "The file picked to import isn't a calibration of this camera.",
+      "description": "The file picked to import isn't a calibration for this phone.",
       "state": { "page": "calibration" },
       "actions": [{ "at": 100, "event": "importFailed" }]
     },

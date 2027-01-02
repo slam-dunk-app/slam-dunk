@@ -399,6 +399,7 @@ const createApp = (spec: StateSpec): App =>
 
 const SYSTEM_ACTION = {
   share: "Share hands the recording's files to the system share sheet.",
+  shareCalibration: "Share hands the calibration's file to the system share sheet.",
   folder: "Show folder opens the recordings folder in the system's file manager.",
   download: "Download saves the recording's zip in the browser's downloads.",
   copyLink: "Copy link puts the page's address on the clipboard.",

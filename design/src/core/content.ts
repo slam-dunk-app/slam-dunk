@@ -584,9 +584,13 @@ export function feedMessage(s: AppState): FeedMessage | null {
 /** "0.31 px": a reprojection error. */
 export const formatError = (px: number): string => `${px.toFixed(2)} px`;
 
-/** "Today, 14:32 · 0.31 px · with IMU": a saved calibration, on the settings page. */
+/** "Today, 14:32 · 0.31 px · with IMU": a saved calibration, on the calibration page. */
 export const calibrationDetail = (c: Calibration, now: number): string =>
-  `${formatWhen(c.createdAt, now)} · ${formatError(c.errorPx)}${c.values.imu ? " · with IMU" : ""}`;
+  [
+    formatWhen(c.createdAt, now),
+    ...(c.errorPx === null ? [] : [formatError(c.errorPx)]),
+    ...(c.values.imu ? ["with IMU"] : []),
+  ].join(" · ");
 
 /** What a phone that reports nothing of its own gives. */
 const NOTHING_OWN: OwnValues = { intrinsics: null, distortion: null, transform: null };
@@ -658,11 +662,11 @@ function place(transform: readonly (readonly number[])[]): string | null {
 export function calibrationValues(
   v: CalibrationValues,
   own: OwnValues = NOTHING_OWN,
-  errors: { readonly errorPx: number; readonly ownErrorPx: number | null } | null = null,
+  errors: { readonly errorPx: number | null; readonly ownErrorPx: number | null } | null = null,
 ): Fact[] {
   const k = own.intrinsics;
   const facts: Fact[] = [];
-  if (errors && errors.ownErrorPx !== null) {
+  if (errors?.errorPx != null && errors.ownErrorPx !== null) {
     facts.push(fact("Error", formatError(errors.errorPx), formatError(errors.ownErrorPx)));
   }
   facts.push(
@@ -692,15 +696,19 @@ export function calibrationValues(
         imu.distanceMeasured ? (place(imu.transform) ?? "0") : "not found",
         own.transform && place(own.transform),
       ),
-      fact("Time offset", `${imu.timeOffsetMs.toFixed(1)} ms`),
+    );
+    if (imu.timeOffsetMs !== null) {
+      facts.push(fact("Time offset", `${imu.timeOffsetMs.toFixed(1)} ms`));
+    }
+  }
+  if (v.views > 0) {
+    facts.push(
+      fact(
+        "Views",
+        v.testViews > 0 ? `${v.views - v.testViews} + ${v.testViews} to test` : `${v.views}`,
+      ),
     );
   }
-  facts.push(
-    fact(
-      "Views",
-      v.testViews > 0 ? `${v.views - v.testViews} + ${v.testViews} to test` : `${v.views}`,
-    ),
-  );
   if (v.testViews > 0 && v.fitErrorPx !== null) {
     facts.push(fact("Error on the other views", formatError(v.fitErrorPx)));
   }
@@ -727,6 +735,10 @@ export function ownValues(o: OwnValues): Fact[] {
   ];
 }
 
+/** The factory calibration can be passed on: a calibration file holds a whole lens, or it isn't one. */
+export const canShareOwnValues = (o: OwnValues): boolean =>
+  o.intrinsics !== null && o.distortion !== null;
+
 /** Below "Factory calibration" on the calibration page: whether recordings can do with them. */
 export function ownValuesDetail(o: OwnValues): string {
   if (o.intrinsics) return TEXT.ownValuesDetail;
@@ -736,7 +748,11 @@ export function ownValuesDetail(o: OwnValues): string {
 /** What recordings with a camera carry: "Desk · 0.31 px", "Factory calibration"; null for nothing. */
 function calibrationOf(s: AppState, of: Camera | null): string | null {
   const chosen = chosenCalibration(s, of);
-  if (chosen) return `${chosen.name} · ${formatError(chosen.errorPx)}`;
+  if (chosen) {
+    return chosen.errorPx === null
+      ? chosen.name
+      : `${chosen.name} · ${formatError(chosen.errorPx)}`;
+  }
   return factoryValues(s, of).intrinsics ? TEXT.ownValues : null;
 }
 
@@ -1291,7 +1307,7 @@ export const TEXT = {
   save: "Save",
   discard: "Discard",
   calibrationFailed: "Calibration failed – try again with more varied views",
-  importFailed: "That file isn't a calibration of this camera",
+  importFailed: "That file isn't a calibration for this phone",
   status: {
     ok: "Status: all fine",
     warning: "Status: recording degraded",

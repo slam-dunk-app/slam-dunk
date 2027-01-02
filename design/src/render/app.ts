@@ -53,8 +53,8 @@ export interface AppOptions {
   readonly history: boolean;
   /** Share and Show folder: the platforms hand these to the system. */
   readonly onSystemAction?: (
-    action: "share" | "folder" | "download" | "copyLink" | "print" | "import",
-    recordingId?: string,
+    action: "share" | "folder" | "download" | "copyLink" | "print" | "import" | "shareCalibration",
+    id?: string,
   ) => void;
   /** Called after every change of state. */
   readonly onChange?: (state: AppState) => void;
@@ -355,6 +355,9 @@ export class App {
         break;
       case "share":
         this.#o.onSystemAction?.("share", arg);
+        break;
+      case "share-calibration":
+        this.#o.onSystemAction?.("shareCalibration", arg);
         break;
       case "folder":
         this.#o.onSystemAction?.("folder", arg || undefined);

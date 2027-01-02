@@ -13,6 +13,7 @@ import {
   calibrationValues,
   cameraLabel,
   cameraChoice,
+  canShareOwnValues,
   cameraNote,
   cameraOptions,
   capabilities,
@@ -642,7 +643,10 @@ function cameraCalibrations(
                     pill(`ask-delete:${c.id}`, "close", TEXT.keep),
                   ),
                 )
-              : pills(pill(`ask-delete:${c.id}`, "delete", TEXT.delete, " danger"))),
+              : pills(
+                  pill(`share-calibration:${c.id}`, "share", TEXT.share),
+                  pill(`ask-delete:${c.id}`, "delete", TEXT.delete, " danger"),
+                )),
         ),
       ),
       h(
@@ -660,6 +664,9 @@ function cameraCalibrations(
           ownFacts.length > 0,
         ),
         shown(ownId) && ownFacts.length > 0 && factTable(ownFacts),
+        shown(ownId) &&
+          canShareOwnValues(own) &&
+          pills(pill(`share-calibration:${ownId}`, "share", TEXT.share)),
       ),
     ),
   ];

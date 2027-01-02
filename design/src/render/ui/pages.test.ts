@@ -485,12 +485,14 @@ describe("calibration", () => {
     const el = render("calibration", { details: 0 });
     expect(el.querySelectorAll(".facts")).toHaveLength(1);
     expect(el.querySelector(".facts")?.textContent).toContain("358.2 × 357.9347.5 × 347.4");
+    expect(actions(el)).toContain("share-calibration:c0");
     expect(actions(el)).toContain("ask-delete:c0");
     expect(actions(el).some((a) => a?.startsWith("delete-calibration:"))).toBe(false);
     // The factory calibration can't be deleted.
     const own = render("calibration", { details: "own" });
     expect(own.querySelector(".facts")?.textContent).toContain("347.5 × 347.4");
     expect(actions(own).some((a) => a?.startsWith("ask-delete:"))).toBe(false);
+    expect(actions(own)).toContain("share-calibration:own:0/3");
   });
 
   it("starts from a page with the steps for what is calibrated", () => {

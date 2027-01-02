@@ -461,6 +461,18 @@ describe("saved calibrations", () => {
     expect(calibrationDetail(withImu, now)).toMatch(/ · 0\.31 px · with IMU$/);
   });
 
+  it("can be an imported factory calibration, without error, views and time offset", () => {
+    const now = Date.parse("2026-11-12T15:00:00+01:00");
+    const values = { ...lens, views: 0, imu: { ...imu, timeOffsetMs: null, squareM: null } };
+    const factory = { ...desk, createdAt: now - 60_000, errorPx: null, values };
+    expect(calibrationDetail(factory, now)).toMatch(/^Today, \d\d:\d\d · with IMU$/);
+    const labels = calibrationValues(values, undefined, factory).map((f) => f.label);
+    expect(labels).toContain("Camera from IMU (cm)");
+    for (const l of ["Error", "Views", "Time offset"]) expect(labels).not.toContain(l);
+    const s = withCalibrations([factory], factory.id);
+    expect(calibrationInUse(s)).toEqual({ text: "Desk", level: "info" });
+  });
+
   it("are chosen for recordings, or the factory calibration is", () => {
     let s = withCalibrations([wall, desk]);
     expect(chosenCalibration(s)).toBeNull();

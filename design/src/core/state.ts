@@ -197,8 +197,8 @@ export interface OwnValues {
 export interface ImuValues {
   /** T_imu_camera, 4 × 4 by rows: p_imu = T · p_camera. Its translation is zero unless `distanceMeasured`. */
   readonly transform: readonly (readonly number[])[];
-  /** The offset between the camera's clock and the IMU's, in ms. */
-  readonly timeOffsetMs: number;
+  /** The offset between the camera's clock and the IMU's, in ms; null in an imported factory calibration. */
+  readonly timeOffsetMs: number | null;
   /** False if the motion told the rotation but not the distance. */
   readonly distanceMeasured: boolean;
   /** The size of the board's squares as measured on the print, in metres. */
@@ -217,7 +217,7 @@ export interface CalibrationValues {
   /** fx, fy, cx, cy, in pixels. */
   readonly intrinsics: readonly number[];
   readonly distortion: readonly number[];
-  /** The number of views taken for it. */
+  /** The number of views taken for it; 0 for an imported factory calibration. */
   readonly views: number;
   /** Of those, the views kept out of the fit, on which its error is measured; 0 if none were. */
   readonly testViews: number;
@@ -235,8 +235,11 @@ export interface Calibration {
   readonly name: string;
   /** Wall-clock time it was made, ms since the epoch. */
   readonly createdAt: number;
-  /** Its reprojection error, in pixels: on the views kept out of the fit, if any were. */
-  readonly errorPx: number;
+  /**
+   * Its reprojection error, in pixels: on the views kept out of the fit, if any were;
+   * null for an imported factory calibration, which was measured on no views.
+   */
+  readonly errorPx: number | null;
   /** The error of the factory calibration on the same views, if the phone reports one. */
   readonly ownErrorPx: number | null;
   readonly values: CalibrationValues;
@@ -477,7 +480,7 @@ export type AppEvent =
   | { readonly type: "calibrationComputed"; readonly result: CalibrationResult | null }
   /** A calibration was saved or imported: it is listed and chosen. */
   | { readonly type: "calibrationSaved"; readonly calibration: Calibration }
-  /** The file picked to import isn't a calibration of this camera. */
+  /** The file picked to import isn't a calibration of a camera of this phone. */
   | { readonly type: "importFailed" }
   | { readonly type: "dismissCard" }
   /** Something outside the app changed: permissions in system settings, the camera got busy. */
